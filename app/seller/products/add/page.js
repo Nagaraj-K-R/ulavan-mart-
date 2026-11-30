@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -162,6 +162,57 @@ function AddProductFormContent() {
   const [stepError, setStepError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasSubmitted, setHasSubmitted] = useState(false);
+  const submitLockRef = useRef(false);
+
+  const resetAddProductForm = () => {
+    setCurrentStep(1);
+    setProductName("");
+    setProductCategory("");
+    setHasClearedCategory(false);
+    setProductSubcategory("");
+    setDynamicValues({});
+    setProductDescription("");
+    setImages([]);
+    setProductType("");
+    setPlaceOfOrigin("");
+    setProductionLocation("");
+    setMoqQty("");
+    setMoqUnit("kg");
+    setAvailability("");
+    setSpecificationsText("");
+    setPackagingDetails("");
+    setVariety("");
+    setQualityGrade("");
+    setSize("");
+    setProcessingDetails("");
+    setProcessingLocation("");
+    setManufacturingDetails("");
+    setManufacturingLocation("");
+    setCertifications([
+      {
+        id: "c1",
+        name: "",
+        number: "",
+        authority: "",
+        validFrom: "",
+        validUntil: "",
+        documentUploaded: false,
+      },
+    ]);
+    setStepError("");
+    setStatusMessage("");
+    setIsSubmitting(false);
+    setHasSubmitted(false);
+    submitLockRef.current = false;
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem("ulavan_add_product_draft");
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   // Keep subcategories & live seller profile synced
   useEffect(() => {
@@ -494,6 +545,8 @@ function AddProductFormContent() {
   };
 
   const handleSubmit = async (type) => {
+    if (submitLockRef.current || isSubmitting || hasSubmitted) return;
+
     setStepError("");
     const isDraft = type === "draft";
 
@@ -508,6 +561,7 @@ function AddProductFormContent() {
       return;
     }
 
+    submitLockRef.current = true;
     setIsSubmitting(true);
     setStatusMessage(
       isDraft
@@ -515,6 +569,7 @@ function AddProductFormContent() {
         : "Uploading assets and submitting for Admin review..."
     );
 
+    let submittedOk = false;
     try {
       const specificationsPayload = specificationsText.trim()
         ? [{ id: "s1", name: "Specifications", value: specificationsText.trim() }]
@@ -547,14 +602,17 @@ function AddProductFormContent() {
           : await createSellerProduct(formData, isDraft);
 
       if (res.success) {
+        submittedOk = true;
+        setHasSubmitted(true);
         setStatusMessage(
           isDraft
             ? "Product saved as draft successfully!"
             : "Product submitted for Admin review successfully!"
         );
         setTimeout(() => {
+          resetAddProductForm();
           router.push("/seller/products");
-        }, 1200);
+        }, 900);
       } else {
         setStatusMessage(`Error: ${res.error || res.message || "Failed to save product"}`);
       }
@@ -562,7 +620,10 @@ function AddProductFormContent() {
       console.error("Save product error:", err);
       setStatusMessage(`Error: ${err.message}`);
     } finally {
-      setIsSubmitting(false);
+      if (!submittedOk) {
+        submitLockRef.current = false;
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -602,7 +663,7 @@ function AddProductFormContent() {
 
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={isSubmitting || hasSubmitted}
             onClick={() => handleSubmit("draft")}
             className="self-start sm:self-auto px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/25 text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50 shrink-0"
           >
@@ -1127,7 +1188,7 @@ function AddProductFormContent() {
           <div className="flex flex-wrap items-center gap-2 ml-auto">
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || hasSubmitted}
               onClick={() => handleSubmit("draft")}
               className="px-4 py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -1146,7 +1207,7 @@ function AddProductFormContent() {
             ) : (
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || hasSubmitted}
                 onClick={() => handleSubmit("review")}
                 className="inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold rounded-xl transition-colors shadow-xs cursor-pointer disabled:opacity-50"
               >
