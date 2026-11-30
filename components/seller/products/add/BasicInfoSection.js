@@ -1,9 +1,9 @@
 "use client";
 
 import React from "react";
-import { getSellerCategories } from "@/services/categoryStorage";
 import SellerSelect from "../../ui/SellerSelect";
 
+// Backward-compatible exports for subscription/legacy pages
 export const PRODUCT_CATEGORIES = [
   "Agricultural Products",
   "Organic Products",
@@ -27,45 +27,36 @@ export default function BasicInfoSection({
   onProductCategoryChange,
   productSubcategory,
   onProductSubcategoryChange,
-  sellerCategories,
+  dbCategories = [],
   unlockedCategories = [],
   onLockedCategoryClick,
   productDescription,
   onProductDescriptionChange,
 }) {
-  const activeCategoriesList =
-    Array.isArray(sellerCategories) && sellerCategories.length > 0
-      ? sellerCategories.filter((c) => c.status !== "Inactive")
-      : getSellerCategories().filter((c) => c.status !== "Inactive");
-
+  const activeCategoriesList = Array.isArray(dbCategories) ? dbCategories : [];
   const unlockedSet = new Set(unlockedCategories);
-  const isSelectedCategoryUnlocked = Boolean(
-    productCategory && unlockedSet.has(productCategory)
+
+  const selectedCatObj = activeCategoriesList.find(
+    (c) => c.name === productCategory || c.id === productCategory
   );
 
-  const mappedCodes = CATEGORY_TO_STORAGE_CODES[productCategory] || [];
+  const isSelectedCategoryUnlocked = Boolean(
+    selectedCatObj && (unlockedSet.has(selectedCatObj.id) || unlockedSet.has(selectedCatObj.name))
+  );
+
   const availableSubcategories = isSelectedCategoryUnlocked
-    ? Array.from(
-        new Set(
-          activeCategoriesList
-            .filter(
-              (c) =>
-                mappedCodes.includes(c.code) ||
-                mappedCodes.includes(c.name) ||
-                c.name === productCategory ||
-                c.code === productCategory
-            )
-            .flatMap((c) => c.subcategories || [])
-        )
-      )
+    ? Array.isArray(selectedCatObj?.subcategories)
+      ? selectedCatObj.subcategories
+      : []
     : [];
 
   const categoryOptions = [
     { value: "", label: "Select a category" },
-    ...PRODUCT_CATEGORIES.map((cat) => ({
-      value: cat,
-      label: cat,
-      locked: !unlockedSet.has(cat),
+    ...activeCategoriesList.map((cat) => ({
+      value: cat.name,
+      label: cat.name,
+      locked: !(unlockedSet.has(cat.id) || unlockedSet.has(cat.name)),
+      priceRupees: cat.priceRupees || 365,
     })),
   ];
 

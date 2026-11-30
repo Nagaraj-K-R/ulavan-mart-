@@ -10,10 +10,11 @@ import {
   FileText,
   Image as ImageIcon,
 } from "lucide-react";
-import BasicInfoSection, {
-  PRODUCT_CATEGORIES,
-  CATEGORY_TO_STORAGE_CODES,
-} from "@/components/seller/products/add/BasicInfoSection";
+import BasicInfoSection from "@/components/seller/products/add/BasicInfoSection";
+import {
+  fetchActiveCategories,
+  fetchSellerUnlockedCategories,
+} from "@/services/categoryApi";
 import ProductImagesSection from "@/components/seller/products/add/ProductImagesSection";
 import CertificationsSection from "@/components/seller/products/add/CertificationsSection";
 import SellerSelect from "@/components/seller/ui/SellerSelect";
@@ -118,6 +119,9 @@ function AddProductFormContent() {
   const [productCategory, setProductCategory] = useState("");
   const [hasClearedCategory, setHasClearedCategory] = useState(false);
   const [productSubcategory, setProductSubcategory] = useState("");
+  const [dbCategories, setDbCategories] = useState([]);
+  const [unlockedCategoryIds, setUnlockedCategoryIds] = useState([]);
+  const [dynamicValues, setDynamicValues] = useState({});
   const [sellerCategories, setSellerCategories] = useState(getSellerCategories);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
   const [pendingUnlockCategory, setPendingUnlockCategory] = useState(null);
@@ -169,10 +173,23 @@ function AddProductFormContent() {
 
     let isMounted = true;
     Promise.all([
+      fetchActiveCategories().catch(() => null),
+      fetchSellerUnlockedCategories().catch(() => null),
       getSellerProfile().catch(() => null),
       fetchCurrentUserProfile().catch(() => null),
-    ]).then(([sellerRes, userRes]) => {
+    ]).then(([catsRes, unlockedRes, sellerRes, userRes]) => {
       if (!isMounted) return;
+      if (catsRes?.success && Array.isArray(catsRes.data)) {
+        setDbCategories(catsRes.data);
+      }
+      if (unlockedRes?.success) {
+        const ids = Array.isArray(unlockedRes.raw?.categoryIds)
+          ? unlockedRes.raw.categoryIds
+          : Array.isArray(unlockedRes.data)
+          ? unlockedRes.data.map((c) => c.categoryId).filter(Boolean)
+          : [];
+        setUnlockedCategoryIds(ids);
+      }
       const sellerObj =
         sellerRes?.success && sellerRes.data
           ? sellerRes.data.seller || sellerRes.data.profile || sellerRes.data.user || sellerRes.data
@@ -199,48 +216,19 @@ function AddProductFormContent() {
   }, []);
 
   const unlockedCategories = useMemo(() => {
-    const mergedUser = liveProfileUser
-      ? {
-          ...liveProfileUser,
-          ...sessionUser,
-          subType: sessionUser?.subType || liveProfileUser.subType || "",
-          sellerType: sessionUser?.sellerType || liveProfileUser.sellerType || "",
-          sellerTypes:
-            sessionUser?.sellerTypes?.length > 0
-              ? sessionUser.sellerTypes
-              : liveProfileUser.sellerTypes || null,
-          unlockedCategories: Array.from(
-            new Set([
-              ...(sessionUser?.unlockedCategories || []),
-              ...(liveProfileUser.unlockedCategories || []),
-            ])
-          ),
-          sellerData: {
-            ...(liveProfileUser.sellerData || {}),
-            ...(sessionUser?.sellerData || {}),
-          },
-        }
-      : sessionUser;
-
-    const rawUnlocked = getSellerUnlockedCategories(mergedUser, sellerCategories);
-    const rawSet = new Set(rawUnlocked);
-
-    return PRODUCT_CATEGORIES.filter((prodCat) => {
-      if (rawSet.has(prodCat)) return true;
-      const mappedCodes = CATEGORY_TO_STORAGE_CODES[prodCat] || [];
-      return mappedCodes.some((code) => rawSet.has(code));
-    });
-  }, [sessionUser, liveProfileUser, sellerCategories]);
+    const idSet = new Set(unlockedCategoryIds);
+    return dbCategories
+      .filter((cat) => idSet.has(cat.id))
+      .map((cat) => cat.name);
+  }, [dbCategories, unlockedCategoryIds]);
 
   const mappedUnlockedParam = useMemo(() => {
     if (!unlockedParam) return "";
-    if (PRODUCT_CATEGORIES.includes(unlockedParam)) return unlockedParam;
-    return (
-      PRODUCT_CATEGORIES.find((prodCat) =>
-        (CATEGORY_TO_STORAGE_CODES[prodCat] || []).includes(unlockedParam)
-      ) || ""
+    const match = dbCategories.find(
+      (c) => c.name === unlockedParam || c.id === unlockedParam || c.code === unlockedParam
     );
-  }, [unlockedParam]);
+    return match ? match.name : "";
+  }, [unlockedParam, dbCategories]);
 
   const effectiveProductCategory =
     productCategory ||
@@ -252,9 +240,22 @@ function AddProductFormContent() {
         : ""
       : "");
 
+  const selectedCategoryObj = useMemo(
+    () =>
+      dbCategories.find(
+        (c) => c.name === effectiveProductCategory || c.id === effectiveProductCategory
+      ) || null,
+    [dbCategories, effectiveProductCategory]
+  );
+
+  const dynamicFormSchema = useMemo(
+    () => (Array.isArray(selectedCategoryObj?.formSchema) ? selectedCategoryObj.formSchema : []),
+    [selectedCategoryObj]
+  );
+
   const categorySpecificFields = useMemo(
-    () => CATEGORY_FIELDS_MAP[effectiveProductCategory] || [],
-    [effectiveProductCategory]
+    () => dynamicFormSchema.map((f) => f.key),
+    [dynamicFormSchema]
   );
 
   const isOrganicCategory = effectiveProductCategory === "Organic Products";
@@ -344,9 +345,10 @@ function AddProductFormContent() {
       if (res.success && res.data?.product) {
         const p = res.data.product;
         setProductName(p.name || "");
-        setProductCategory(
-          PRODUCT_CATEGORIES.includes(p.category) ? p.category : ""
-        );
+        setProductCategory(p.category || "");
+        if (p.dynamicFields && typeof p.dynamicFields === "object") {
+          setDynamicValues(p.dynamicFields);
+        }
         setProductSubcategory(p.subcategory || p.productSubcategory || "");
         setProductType(p.productType || "");
         setVariety(p.variety || "");
@@ -518,28 +520,21 @@ function AddProductFormContent() {
         ? [{ id: "s1", name: "Specifications", value: specificationsText.trim() }]
         : [];
 
-      const hasField = (field) => categorySpecificFields.includes(field);
-
       const formData = {
         productName,
+        categoryId: selectedCategoryObj?.id || "",
         productCategory: effectiveProductCategory,
         productSubcategory,
         productType,
-        variety: hasField("variety") ? variety : "",
-        qualityGrade: hasField("qualityGrade") ? qualityGrade.trim() || "Select grade" : "Select grade",
-        size: hasField("size") ? size : "",
+        dynamicFields: dynamicValues,
         productDescription,
         images,
         placeOfOrigin,
         productionLocation,
-        processingLocation: hasField("processingLocation") ? processingLocation : "",
-        manufacturingLocation: hasField("manufacturingLocation") ? manufacturingLocation : "",
         moqQty,
         moqUnit,
         moqVariesBy: "Not specified",
         availability: availability || "Available",
-        processingDetails: hasField("processingDetails") ? processingDetails : "",
-        manufacturingDetails: hasField("manufacturingDetails") ? manufacturingDetails : "",
         packagingDetails,
         specifications: specificationsPayload,
         otherAttributes: [],
@@ -666,7 +661,7 @@ function AddProductFormContent() {
               }}
               productSubcategory={productSubcategory}
               onProductSubcategoryChange={setProductSubcategory}
-              sellerCategories={sellerCategories}
+              dbCategories={dbCategories}
               unlockedCategories={unlockedCategories}
               onLockedCategoryClick={(categoryName) => {
                 setPendingUnlockCategory(categoryName);
@@ -830,124 +825,55 @@ function AddProductFormContent() {
                 </span>
               </div>
 
-              {(categorySpecificFields.includes("variety") ||
-                categorySpecificFields.includes("qualityGrade") ||
-                categorySpecificFields.includes("size")) && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {categorySpecificFields.includes("variety") && (
-                    <div className="min-w-0">
-                      <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                        Variety
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Karuppu Kavuni"
-                        value={variety}
-                        onChange={(e) => setVariety(e.target.value)}
-                        className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
-                      />
-                    </div>
-                  )}
-
-                  {categorySpecificFields.includes("qualityGrade") && (
-                    <div className="min-w-0">
-                      <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                        Quality grade
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Grade A"
-                        value={qualityGrade}
-                        onChange={(e) => setQualityGrade(e.target.value)}
-                        className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
-                      />
-                    </div>
-                  )}
-
-                  {categorySpecificFields.includes("size") && (
-                    <div className="min-w-0">
-                      <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                        Size
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Medium, 8–10 mm"
-                        value={size}
-                        onChange={(e) => setSize(e.target.value)}
-                        className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {(categorySpecificFields.includes("processingLocation") ||
-                categorySpecificFields.includes("manufacturingLocation")) && (
+              {dynamicFormSchema.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {categorySpecificFields.includes("processingLocation") && (
-                    <div className="min-w-0">
-                      <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                        Processing location
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Where the product is processed"
-                        value={processingLocation}
-                        onChange={(e) => setProcessingLocation(e.target.value)}
-                        className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
-                      />
-                    </div>
-                  )}
+                  {dynamicFormSchema.map((field) => {
+                    const val = dynamicValues[field.key] ?? "";
+                    const handleFieldChange = (newVal) =>
+                      setDynamicValues((prev) => ({ ...prev, [field.key]: newVal }));
 
-                  {categorySpecificFields.includes("manufacturingLocation") && (
-                    <div className="min-w-0">
-                      <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                        Manufacturing location
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Where the product is manufactured"
-                        value={manufacturingLocation}
-                        onChange={(e) => setManufacturingLocation(e.target.value)}
-                        className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
+                    return (
+                      <div
+                        key={field.key}
+                        className={field.type === "textarea" ? "sm:col-span-2 min-w-0" : "min-w-0"}
+                      >
+                        <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
+                          {field.label}
+                          {field.required && <span className="text-[#C53030] ml-0.5">*</span>}
+                        </label>
 
-              {(categorySpecificFields.includes("processingDetails") ||
-                categorySpecificFields.includes("manufacturingDetails")) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {categorySpecificFields.includes("processingDetails") && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                        Processing details
-                      </label>
-                      <textarea
-                        rows={2}
-                        placeholder="How it was cleaned, milled or cold-pressed"
-                        value={processingDetails}
-                        onChange={(e) => setProcessingDetails(e.target.value)}
-                        className="w-full px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
-                      />
-                    </div>
-                  )}
-
-                  {categorySpecificFields.includes("manufacturingDetails") && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                        Manufacturing details
-                      </label>
-                      <textarea
-                        rows={2}
-                        placeholder="Manufacturing process or formulation notes"
-                        value={manufacturingDetails}
-                        onChange={(e) => setManufacturingDetails(e.target.value)}
-                        className="w-full px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
-                      />
-                    </div>
-                  )}
+                        {field.type === "select" ? (
+                          <SellerSelect
+                            value={val}
+                            onChange={handleFieldChange}
+                            options={[
+                              { value: "", label: `Select ${field.label}` },
+                              ...(Array.isArray(field.options)
+                                ? field.options.map((opt) => ({ value: opt, label: opt }))
+                                : []),
+                            ]}
+                            placeholder={`Select ${field.label}`}
+                          />
+                        ) : field.type === "textarea" ? (
+                          <textarea
+                            rows={3}
+                            value={val}
+                            onChange={(e) => handleFieldChange(e.target.value)}
+                            placeholder={`Enter ${field.label.toLowerCase()}`}
+                            className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
+                          />
+                        ) : (
+                          <input
+                            type={field.type || "text"}
+                            value={val}
+                            onChange={(e) => handleFieldChange(e.target.value)}
+                            placeholder={`Enter ${field.label.toLowerCase()}`}
+                            className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1105,36 +1031,16 @@ function AddProductFormContent() {
                       <strong className="text-[#0B3C26]">{productionLocation}</strong>
                     </div>
                   )}
-                  {categorySpecificFields.includes("variety") && variety && (
-                    <div>
-                      <span className="text-[#54754B]">Variety: </span>
-                      <strong className="text-[#0B3C26]">{variety}</strong>
-                    </div>
-                  )}
-                  {categorySpecificFields.includes("qualityGrade") && qualityGrade && (
-                    <div>
-                      <span className="text-[#54754B]">Quality grade: </span>
-                      <strong className="text-[#0B3C26]">{qualityGrade}</strong>
-                    </div>
-                  )}
-                  {categorySpecificFields.includes("size") && size && (
-                    <div>
-                      <span className="text-[#54754B]">Size: </span>
-                      <strong className="text-[#0B3C26]">{size}</strong>
-                    </div>
-                  )}
-                  {categorySpecificFields.includes("processingLocation") && processingLocation && (
-                    <div>
-                      <span className="text-[#54754B]">Processing location: </span>
-                      <strong className="text-[#0B3C26]">{processingLocation}</strong>
-                    </div>
-                  )}
-                  {categorySpecificFields.includes("manufacturingLocation") && manufacturingLocation && (
-                    <div>
-                      <span className="text-[#54754B]">Manufacturing location: </span>
-                      <strong className="text-[#0B3C26]">{manufacturingLocation}</strong>
-                    </div>
-                  )}
+                  {dynamicFormSchema.map((field) => {
+                    const val = dynamicValues[field.key];
+                    if (!val) return null;
+                    return (
+                      <div key={field.key}>
+                        <span className="text-[#54754B]">{field.label}: </span>
+                        <strong className="text-[#0B3C26]">{String(val)}</strong>
+                      </div>
+                    );
+                  })}
                   {specificationsText && (
                     <div className="sm:col-span-2">
                       <span className="text-[#54754B]">Specifications: </span>

@@ -30,6 +30,12 @@ import {
   reorderCategoryItem,
   resetCategoriesToDefault,
 } from "@/services/categoryStorage";
+import {
+  getAdminCategories,
+  createAdminCategory,
+  updateAdminCategory,
+  toggleAdminCategoryStatus,
+} from "@/services/adminApi";
 
 export default function CategoriesTab({ onNotify }) {
   // Role Tab: 'seller' | 'buyer'
@@ -49,6 +55,26 @@ export default function CategoriesTab({ onNotify }) {
   const [newCatRole, setNewCatRole] = useState("seller");
   const [newCatName, setNewCatName] = useState("");
   const [newCatSubcategories, setNewCatSubcategories] = useState("");
+
+  // Available onboarding document types Admin can require per category
+  const DOCUMENT_OPTIONS = [
+    "LAND_PROOF",
+    "ORGANIC_CERTIFICATE",
+    "GST_CERTIFICATE",
+    "FSSAI_LICENSE",
+    "FPO_CERTIFICATE",
+    "ID_PROOF",
+  ];
+
+  // Dynamic Add-Product form fields & required docs for Create Category modal
+  const [newCatDocs, setNewCatDocs] = useState([]);
+  const [customDocInput, setCustomDocInput] = useState("");
+  const [newCatOnboardingFields, setNewCatOnboardingFields] = useState([
+    { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+  ]);
+  const [newCatFields, setNewCatFields] = useState([
+    { label: "Variety", type: "text", required: true, optionsStr: "" },
+  ]);
 
   // Form State for Create Subcategory
   const [subcatRole, setSubcatRole] = useState("seller");
@@ -74,12 +100,29 @@ export default function CategoriesTab({ onNotify }) {
     { name: "Origin Geo-tag", values: "District / Taluk certification" },
   ]);
 
-  // Load and refresh categories from storage
-  const loadCategories = () => {
-    const s = getSellerCategories();
+  // Load and refresh categories from backend DB (seller) and storage (buyer)
+  const loadCategories = async () => {
     const b = getBuyerCategories();
-    setSellerCats(s);
     setBuyerCats(b);
+
+    try {
+      const res = await getAdminCategories();
+      if (res?.success && Array.isArray(res.data)) {
+        const mapped = res.data.map((cat) => ({
+          ...cat,
+          status: cat.isActive ? "Active" : "Inactive",
+          subcategories: Array.isArray(cat.subcategories) ? cat.subcategories : [],
+          requiredDocuments: Array.isArray(cat.requiredDocuments) ? cat.requiredDocuments : [],
+          formSchema: Array.isArray(cat.formSchema) ? cat.formSchema : [],
+        }));
+        setSellerCats(mapped);
+        return;
+      }
+    } catch (err) {
+      console.error("Failed to load seller categories from backend:", err);
+    }
+
+    setSellerCats(getSellerCategories());
   };
 
   useEffect(() => {
@@ -107,7 +150,20 @@ export default function CategoriesTab({ onNotify }) {
   });
 
   // Handle Toggle Active/Inactive
-  const handleToggle = (catId) => {
+  const handleToggle = async (catId) => {
+    if (activeRole === "seller") {
+      const target = sellerCats.find((c) => c.id === catId);
+      const nextActive = target ? !target.isActive : true;
+      const res = await toggleAdminCategoryStatus(catId, nextActive);
+      if (res?.success) {
+        await loadCategories();
+        if (onNotify) onNotify(`Category marked as ${nextActive ? "Active" : "Inactive"} in database.`);
+      } else if (onNotify) {
+        onNotify(res?.message || "Failed to update category status.");
+      }
+      return;
+    }
+
     const newStatus = toggleCategoryStatus(activeRole, catId);
     loadCategories();
     if (onNotify) {
@@ -136,7 +192,7 @@ export default function CategoriesTab({ onNotify }) {
   };
 
   // Handle Submit Create Category
-  const handleCreateCategory = (e) => {
+  const handleCreateCategory = async (e) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
 
@@ -144,6 +200,76 @@ export default function CategoriesTab({ onNotify }) {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+
+    if (newCatRole === "seller") {
+      const formSchema = newCatFields
+        .filter((f) => f.label.trim())
+        .map((f) => ({
+          label: f.label.trim(),
+          type: f.type || "text",
+          required: Boolean(f.required),
+          ...(f.type === "select"
+            ? {
+                options: String(f.optionsStr || "")
+                  .split(",")
+                  .map((o) => o.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+        }));
+
+      const onboardingSchema = newCatOnboardingFields
+        .filter((f) => f.label.trim())
+        .map((f) => ({
+          label: f.label.trim(),
+          type: f.type || "text",
+          required: Boolean(f.required),
+          ...(f.type === "select"
+            ? {
+                options: String(f.optionsStr || "")
+                  .split(",")
+                  .map((o) => o.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+          ...(f.type === "yesno" && f.followUpLabel?.trim()
+            ? {
+                followUpKey: f.followUpLabel
+                  .trim()
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "_"),
+                followUpLabel: f.followUpLabel.trim(),
+              }
+            : {}),
+        }));
+
+      const res = await createAdminCategory({
+        name: newCatName.trim(),
+        subcategories: subList.length > 0 ? subList : ["General Agricultural Produce"],
+        requiredDocuments: newCatDocs,
+        formSchema,
+        onboardingSchema,
+        planId: "SELLER_ANNUAL",
+      });
+
+      if (res?.success) {
+        await loadCategories();
+        setShowAddCatModal(false);
+        setNewCatName("");
+        setNewCatSubcategories("");
+        setNewCatDocs([]);
+        setNewCatOnboardingFields([
+          { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+        ]);
+        setNewCatFields([{ label: "Variety", type: "text", required: true, optionsStr: "" }]);
+        if (onNotify) {
+          onNotify(`Created "${res.data.name}" in database with ${formSchema.length} dynamic field(s)!`);
+        }
+      } else if (onNotify) {
+        onNotify(res?.message || "Failed to create category.");
+      }
+      return;
+    }
 
     const created = createCategoryItem(newCatRole, {
       name: newCatName.trim(),
@@ -686,6 +812,287 @@ export default function CategoriesTab({ onNotify }) {
                   Separate each subcategory with a comma (,). These appear dynamically in the onboarding form.
                 </p>
               </div>
+
+              {newCatRole === "seller" && (
+                <div className="space-y-4 pt-2 border-t border-gray-100">
+                  {/* Required Onboarding Documents */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
+                      Required Onboarding Documents
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DOCUMENT_OPTIONS.map((doc) => {
+                        const checked = newCatDocs.includes(doc);
+                        return (
+                          <button
+                            key={doc}
+                            type="button"
+                            onClick={() =>
+                              setNewCatDocs((prev) =>
+                                prev.includes(doc) ? prev.filter((d) => d !== doc) : [...prev, doc]
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
+                              checked
+                                ? "bg-[#174B35] text-white border-[#174B35]"
+                                : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
+                            }`}
+                          >
+                            {doc}
+                          </button>
+                        );
+                      })}
+                      {newCatDocs
+                        .filter((doc) => !DOCUMENT_OPTIONS.includes(doc))
+                        .map((doc) => (
+                          <button
+                            key={doc}
+                            type="button"
+                            onClick={() => setNewCatDocs((prev) => prev.filter((d) => d !== doc))}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-[#174B35] text-white border-[#174B35] cursor-pointer"
+                            title="Click to remove"
+                          >
+                            {doc} ×
+                          </button>
+                        ))}
+                    </div>
+
+                    {/* Add any custom document type beyond the 6 defaults */}
+                    <div className="flex gap-2 mt-2">
+                      <input
+                        type="text"
+                        placeholder="Add custom doc (e.g. APEDA Certificate, Trade License)"
+                        value={customDocInput}
+                        onChange={(e) => setCustomDocInput(e.target.value)}
+                        className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const code = customDocInput
+                            .trim()
+                            .toUpperCase()
+                            .replace(/[^A-Z0-9]+/g, "_")
+                            .replace(/^_+|_+$/g, "");
+                          if (!code) return;
+                          setNewCatDocs((prev) => (prev.includes(code) ? prev : [...prev, code]));
+                          setCustomDocInput("");
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-xs font-bold cursor-pointer"
+                      >
+                        + Add Doc
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Dynamic Seller Onboarding Compliance Questions */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
+                        Seller Onboarding Compliance Fields
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewCatOnboardingFields((prev) => [
+                            ...prev,
+                            { label: "", type: "yesno", required: false, optionsStr: "", followUpLabel: "" },
+                          ])
+                        }
+                        className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
+                      >
+                        + Add Question
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                      {newCatOnboardingFields.map((field, idx) => (
+                        <div key={idx} className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/70 space-y-2">
+                          <div className="grid grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Question (e.g. Do you have FSSAI?)"
+                              value={field.label}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewCatOnboardingFields((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, label: val } : f))
+                                );
+                              }}
+                              className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            />
+                            <select
+                              value={field.type}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewCatOnboardingFields((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, type: val } : f))
+                                );
+                              }}
+                              className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            >
+                              <option value="yesno">Yes / No</option>
+                              <option value="text">Text</option>
+                              <option value="select">Dropdown</option>
+                              <option value="number">Number</option>
+                            </select>
+                            <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={field.required}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setNewCatOnboardingFields((prev) =>
+                                    prev.map((f, i) => (i === idx ? { ...f, required: checked } : f))
+                                  );
+                                }}
+                              />
+                              Req
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewCatOnboardingFields((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {field.type === "yesno" && (
+                            <input
+                              type="text"
+                              placeholder="If Yes, ask for (optional, e.g. FSSAI License Number)"
+                              value={field.followUpLabel || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewCatOnboardingFields((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, followUpLabel: val } : f))
+                                );
+                              }}
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            />
+                          )}
+
+                          {field.type === "select" && (
+                            <input
+                              type="text"
+                              placeholder="Dropdown options (comma separated)"
+                              value={field.optionsStr || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewCatOnboardingFields((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, optionsStr: val } : f))
+                                );
+                              }}
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Dynamic Add-Product Form Fields Builder */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
+                        Add-Product Dynamic Fields
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewCatFields((prev) => [
+                            ...prev,
+                            { label: "", type: "text", required: false, optionsStr: "" },
+                          ])
+                        }
+                        className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
+                      >
+                        + Add Field
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {newCatFields.map((field, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2"
+                        >
+                          <div className="grid grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Field label (e.g. Moisture %)"
+                              value={field.label}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewCatFields((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, label: val } : f))
+                                );
+                              }}
+                              className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            />
+                            <select
+                              value={field.type}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewCatFields((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, type: val } : f))
+                                );
+                              }}
+                              className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            >
+                              <option value="text">Text</option>
+                              <option value="number">Number</option>
+                              <option value="select">Dropdown</option>
+                              <option value="textarea">Textarea</option>
+                              <option value="date">Date</option>
+                            </select>
+                            <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={field.required}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setNewCatFields((prev) =>
+                                    prev.map((f, i) => (i === idx ? { ...f, required: checked } : f))
+                                  );
+                                }}
+                              />
+                              Req
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewCatFields((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {field.type === "select" && (
+                            <input
+                              type="text"
+                              placeholder="Dropdown options (comma separated: Grade A, Grade B)"
+                              value={field.optionsStr}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewCatFields((prev) =>
+                                  prev.map((f, i) => (i === idx ? { ...f, optionsStr: val } : f))
+                                );
+                              }}
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Live Info Banner */}
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px] text-emerald-900 font-medium flex items-start gap-2.5">

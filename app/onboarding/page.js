@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, Suspense } from "react";
+import { useState, useRef, useEffect, useMemo, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -15,6 +15,7 @@ import { useSessionUser } from "@/services/sessionAuth";
 import PaymentView from "@/components/onboarding/PaymentView";
 import BrandLogo from "@/components/ui/BrandLogo";
 import { getSellerCategories, getBuyerCategories } from "@/services/categoryStorage";
+import { fetchActiveCategories } from "@/services/categoryApi";
 import {
   getSellerUnlockedCategories,
   updateSellerProfile,
@@ -313,19 +314,35 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const selectedCustomSellerTypes = selectedSellerTypes.filter((t) => !SELLER_TYPES.includes(t));
   const activeCustomSellerType = selectedCustomSellerTypes[0] || "";
 
-  // Live dynamic categories synchronized with Admin Portal
-  const [dynamicSellerCats, setDynamicSellerCats] = useState(getSellerCategories);
+  // Live dynamic categories loaded from PostgreSQL (Seller) and storage (Buyer)
+  const [dynamicSellerCats, setDynamicSellerCats] = useState([]);
   const [dynamicBuyerCats, setDynamicBuyerCats] = useState(getBuyerCategories);
+  const [isSellerCatDropdownOpen, setIsSellerCatDropdownOpen] = useState(false);
+  const [sellerCatSearch, setSellerCatSearch] = useState("");
 
   useEffect(() => {
-    const handleCategorySync = () => {
-      setDynamicSellerCats(getSellerCategories());
+    let isMounted = true;
+    const handleCategorySync = async () => {
       setDynamicBuyerCats(getBuyerCategories());
+      try {
+        const res = await fetchActiveCategories();
+        if (isMounted && res?.success && Array.isArray(res.data)) {
+          setDynamicSellerCats(res.data);
+          return;
+        }
+      } catch (err) {
+        console.error("Failed to fetch seller categories from DB:", err);
+      }
+      if (isMounted) {
+        setDynamicSellerCats(getSellerCategories());
+      }
     };
+
     handleCategorySync();
     window.addEventListener("ulavan_categories_updated", handleCategorySync);
     window.addEventListener("storage", handleCategorySync);
     return () => {
+      isMounted = false;
       window.removeEventListener("ulavan_categories_updated", handleCategorySync);
       window.removeEventListener("storage", handleCategorySync);
     };
@@ -336,10 +353,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     .map((c) => c.code || c.name);
   const finalBuyerTypes = Array.from(new Set([...displayedBuyerTypes, ...BUYER_TYPES]));
 
-  const displayedSellerTypes = dynamicSellerCats
-    .filter((c) => c.status === "Active")
-    .map((c) => c.code || c.name);
-  const finalSellerTypes = Array.from(new Set([...displayedSellerTypes, ...SELLER_TYPES]));
+  // Seller onboarding now uses unified PostgreSQL category names directly
+  const finalSellerTypes = dynamicSellerCats
+    .filter((c) => c.isActive !== false && c.status !== "Inactive")
+    .map((c) => c.name);
 
   // Already purchased classifications when adding another classification from Seller Portal
   const existingPurchasedRoles = isUnlockMode
@@ -438,26 +455,66 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     handleSellerTypeToggle(type);
   };
 
-  // Combined document requirement flags across all selected seller classifications
-  const needLandProof = role === "seller" && hasSellerRole("Farmer");
-  const needFpoCert = role === "seller" && hasSellerRole("Agricultural Producer");
-  const needOrganicCert = role === "seller" && hasSellerRole("Organic Producer");
-  const needIdProof =
-    role === "seller" && (hasSellerRole("Other") || selectedCustomSellerTypes.length > 0);
-  const needBankPassbook = role === "seller" && selectedCustomSellerTypes.length > 0;
-  const needFssaiCert =
-    role === "seller" &&
-    ((hasSellerRole("Ingredient Producer") && sellerData.ingHasFssai === "Yes") ||
-      hasSellerRole("Manufacturer") ||
-      hasSellerRole("Value-Added Manufacturer"));
-  const needGstCert =
-    role === "seller" &&
-    (hasSellerRole("Raw-Material Provider") ||
-      hasSellerRole("Ingredient Producer") ||
-      hasSellerRole("Manufacturer") ||
-      hasSellerRole("Other") ||
-      (selectedCustomSellerTypes.length > 0 && sellerData.otherIsGst === "Yes") ||
-      (hasSellerRole("Agricultural Producer") && sellerData.fpoIsGst === "Yes"));
+  // Collect all requiredDocuments from the selected PostgreSQL categories
+  const selectedCategoryDocs = useMemo(() => {
+    const selectedSet = new Set(selectedSellerTypes.map((s) => String(s).toLowerCase()));
+    const docs = new Set();
+    for (const cat of dynamicSellerCats) {
+      const matches =
+        selectedSet.has(String(cat.name || "").toLowerCase()) ||
+        selectedSet.has(String(cat.code || "").toLowerCase()) ||
+        selectedSet.has(String(cat.id || "").toLowerCase());
+      if (matches && Array.isArray(cat.requiredDocuments)) {
+        cat.requiredDocuments.forEach((d) => docs.add(String(d).toUpperCase()));
+      }
+    }
+    return docs;
+  }, [dynamicSellerCats, selectedSellerTypes]);
+
+  const needLandProof = role === "seller" && selectedCategoryDocs.has("LAND_PROOF");
+  const needFpoCert = role === "seller" && selectedCategoryDocs.has("FPO_CERTIFICATE");
+  const needOrganicCert = role === "seller" && selectedCategoryDocs.has("ORGANIC_CERTIFICATE");
+  const needIdProof = role === "seller" && selectedCategoryDocs.has("ID_PROOF");
+  const needBankPassbook = false;
+  const needFssaiCert = role === "seller" && selectedCategoryDocs.has("FSSAI_LICENSE");
+  const needGstCert = role === "seller" && selectedCategoryDocs.has("GST_CERTIFICATE");
+
+  // Any custom document types configured by Admin beyond the 6 built-in ones
+  const customRequiredDocs = useMemo(() => {
+    if (role !== "seller") return [];
+    const builtIn = new Set([
+      "LAND_PROOF",
+      "FPO_CERTIFICATE",
+      "ORGANIC_CERTIFICATE",
+      "ID_PROOF",
+      "BANK_PASSBOOK",
+      "FSSAI_LICENSE",
+      "GST_CERTIFICATE",
+    ]);
+    return Array.from(selectedCategoryDocs).filter((doc) => !builtIn.has(doc));
+  }, [role, selectedCategoryDocs]);
+
+  // Deduplicated compliance questions from all selected PostgreSQL categories
+  const dynamicOnboardingFields = useMemo(() => {
+    const selectedSet = new Set(selectedSellerTypes.map((s) => String(s).toLowerCase()));
+    const seenKeys = new Set();
+    const fields = [];
+    for (const cat of dynamicSellerCats) {
+      const matches =
+        selectedSet.has(String(cat.name || "").toLowerCase()) ||
+        selectedSet.has(String(cat.code || "").toLowerCase()) ||
+        selectedSet.has(String(cat.id || "").toLowerCase());
+      if (matches && Array.isArray(cat.onboardingSchema)) {
+        for (const f of cat.onboardingSchema) {
+          if (f?.key && !seenKeys.has(f.key)) {
+            seenKeys.add(f.key);
+            fields.push(f);
+          }
+        }
+      }
+    }
+    return fields;
+  }, [dynamicSellerCats, selectedSellerTypes]);
 
   // Stage 4: Razorpay Payment States
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
@@ -655,6 +712,12 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     if (needFssaiCert && !uploadedDocs["FSSAI_LICENSE"]) {
       setFormError("Please upload your FSSAI Food Safety License Certificate to continue.");
       return;
+    }
+    for (const customDoc of customRequiredDocs) {
+      if (!uploadedDocs[customDoc]) {
+        setFormError(`Please upload ${customDoc.replace(/_/g, " ")} to continue.`);
+        return;
+      }
     }
 
     if (isUnlockMode) {
@@ -1560,21 +1623,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               {/* ======================================================== */}
               {role === "seller" && (
                 <div className="space-y-6">
-                  {/* 8 Seller Types Selection Pills / Cards */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2.5">
+                  {/* 1. Static Business / Farm Identity (First field) */}
+                  <FormInput
+                    label="Business / Farm / Enterprise Name"
+                    required
+                    placeholder="e.g. Kongu Organic Farms / Salem Agro Ltd"
+                    value={sellerData.otherSellerName}
+                    onChange={(e) => setSellerData((p) => ({ ...p, otherSellerName: e.target.value }))}
+                  />
+
+                  {/* 2. Seller Classification Multi-Select Dropdown (scales cleanly for any number of Admin categories) */}
+                  <div className="relative">
+                    <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <label htmlFor="seller-classification" className="block text-sm font-bold text-gray-800">
-                          Seller Classification <span className="text-red-500">*</span>
+                          Seller Classification / Categories <span className="text-red-500">*</span>
                         </label>
                         <button
                           type="button"
                           onClick={() => setShowMultiRoleModal(true)}
                           className="text-xs text-gray-500 hover:text-[#174B35] flex items-center gap-1 transition-colors cursor-pointer"
-                          title="Click to view multi-role pricing"
+                          title="Click to view multi-category pricing"
                         >
                           <span className="w-3.5 h-3.5 rounded-full border border-gray-400 text-[10px] flex items-center justify-center font-bold text-gray-500 leading-none">i</span>
-                          <span>You can select multiple roles that apply to you</span>
+                          <span>You can select multiple categories</span>
                         </button>
                       </div>
                       <span className="text-xs font-semibold text-gray-600 bg-gray-100 px-2.5 py-1 rounded-full shrink-0">
@@ -1582,35 +1654,105 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      {finalSellerTypes.map((type) => {
-                        const isAlreadyPurchased = isUnlockMode && existingPurchasedRoles.includes(type);
-                        const isSelected = selectedSellerTypes.includes(type);
-                        return (
+                    {/* Dropdown Trigger */}
+                    <button
+                      id="seller-classification"
+                      type="button"
+                      onClick={() => setIsSellerCatDropdownOpen((prev) => !prev)}
+                      className="w-full min-h-[46px] px-4 py-2.5 bg-white border border-gray-300 hover:border-[#174B35] rounded-xl flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                    >
+                      <span className={`text-sm ${selectedSellerTypes.length > 0 ? "text-gray-900 font-semibold" : "text-gray-400"}`}>
+                        {selectedSellerTypes.length > 0
+                          ? `${selectedSellerTypes.length} ${selectedSellerTypes.length === 1 ? "category" : "categories"} selected`
+                          : "Select categories you want to sell in..."}
+                      </span>
+                      <span className="text-xs text-gray-500 font-bold">
+                        {isSellerCatDropdownOpen ? "▲" : "▼"}
+                      </span>
+                    </button>
+
+                    {/* Selected Category Chips */}
+                    {selectedSellerTypes.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mt-2.5">
+                        {selectedSellerTypes.map((type) => {
+                          const isAlreadyPurchased = isUnlockMode && existingPurchasedRoles.includes(type);
+                          return (
+                            <span
+                              key={type}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#174B35] text-white"
+                            >
+                              <span>{type}</span>
+                              {!isAlreadyPurchased && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSellerTypeToggle(type)}
+                                  className="hover:text-emerald-200 font-extrabold cursor-pointer"
+                                  aria-label={`Remove ${type}`}
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Dropdown Menu */}
+                    {isSellerCatDropdownOpen && (
+                      <div className="mt-2 bg-white border border-gray-200 rounded-2xl shadow-lg p-3 space-y-2 z-30 relative">
+                        <input
+                          type="text"
+                          value={sellerCatSearch}
+                          onChange={(e) => setSellerCatSearch(e.target.value)}
+                          placeholder="Search categories..."
+                          className="w-full px-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#174B35]"
+                        />
+                        <div className="max-h-56 overflow-y-auto divide-y divide-gray-100">
+                          {finalSellerTypes
+                            .filter((t) => t.toLowerCase().includes(sellerCatSearch.trim().toLowerCase()))
+                            .map((type) => {
+                              const isAlreadyPurchased = isUnlockMode && existingPurchasedRoles.includes(type);
+                              const isSelected = selectedSellerTypes.includes(type);
+                              return (
+                                <label
+                                  key={type}
+                                  className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                                    isAlreadyPurchased
+                                      ? "opacity-75 cursor-default bg-emerald-50/50"
+                                      : "hover:bg-emerald-50/60 cursor-pointer"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      disabled={isAlreadyPurchased}
+                                      onChange={() => handleSellerTypeToggle(type)}
+                                      className="w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                                    />
+                                    <span className="font-semibold text-gray-800">{type}</span>
+                                  </div>
+                                  {isAlreadyPurchased && (
+                                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#174B35]/10 text-[#174B35]">
+                                      Active
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                        </div>
+                        <div className="pt-2 border-t border-gray-100 flex justify-end">
                           <button
-                            key={type}
                             type="button"
-                            onClick={() => handleSellerTypeToggle(type)}
-                            disabled={isAlreadyPurchased}
-                            title={isAlreadyPurchased ? "Already active on your account" : undefined}
-                            className={`p-3 rounded-2xl border text-center text-xs sm:text-sm font-bold transition-all flex flex-col items-center justify-center gap-1 min-h-[50px] ${
-                              isAlreadyPurchased
-                                ? "bg-emerald-50/90 text-[#174B35] border-emerald-300 cursor-default opacity-90"
-                                : isSelected
-                                  ? "bg-[#174B35] text-white border-[#174B35] shadow-sm shadow-emerald-900/20 scale-[1.02] cursor-pointer"
-                                  : "bg-white hover:bg-emerald-50/50 text-gray-700 hover:text-[#174B35] border-gray-200/90 hover:border-[#174B35]/40 shadow-2xs cursor-pointer"
-                            }`}
+                            onClick={() => setIsSellerCatDropdownOpen(false)}
+                            className="px-4 py-1.5 rounded-xl bg-[#174B35] text-white text-xs font-bold cursor-pointer"
                           >
-                            <span className="leading-tight">{type}</span>
-                            {isAlreadyPurchased && (
-                              <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-[#174B35]/10 text-[#174B35]">
-                                Active
-                              </span>
-                            )}
+                            Done
                           </button>
-                        );
-                      })}
-                    </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Sub-form 1: Farmer */}
@@ -2074,111 +2216,100 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     </div>
                   )}
 
-                  {/* Sub-form: Dynamic Custom Category Added via Admin Portal */}
-                  {selectedCustomSellerTypes.length > 0 && (
+                  {/* Dynamic Category Compliance Questions (Admin-controlled via onboarding_schema) */}
+                  {dynamicOnboardingFields.length > 0 && (
                     <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                          <span>{activeCustomSellerType} Specialized Form</span>
-                        </div>
+                        <span className="text-xs font-bold text-[#174B35] uppercase tracking-wider">
+                          Compliance &amp; License Details
+                        </span>
                         <span className="text-[10px] font-bold text-emerald-800 bg-[#E8F0E3] px-2 py-0.5 rounded-md border border-[#729B59]/40">
-                          Admin Synced Category
+                          Category Requirements
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <FormInput
-                          label="Farm / Enterprise Legal Name"
-                          required
-                          placeholder={`e.g. Kongu ${activeCustomSellerType} Collective`}
-                          value={sellerData.otherSellerName}
-                          onChange={(e) => setSellerData((p) => ({ ...p, otherSellerName: e.target.value }))}
-                        />
-                        <FormInput
-                          label="Primary Agricultural Activity"
-                          placeholder="e.g. Cultivation, processing & direct producer supply"
-                          value={sellerData.otherActivity}
-                          onChange={(e) => setSellerData((p) => ({ ...p, otherActivity: e.target.value }))}
-                        />
-                      </div>
+                        {dynamicOnboardingFields.map((field) => {
+                          const val = sellerData.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "");
+                          const setFieldVal = (nextVal) =>
+                            setSellerData((p) => ({
+                              ...p,
+                              onboardingDetails: { ...(p.onboardingDetails || {}), [field.key]: nextVal },
+                            }));
 
-                      {/* Dynamic subcategory pills if configured by Admin */}
-                      {selectedSellerCategoryObj?.subcategories?.length > 0 && (
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Available Crops / Produce / Products:
-                          </label>
-                          <div className="flex flex-wrap gap-2">
-                            {selectedSellerCategoryObj.subcategories.map((sub) => {
-                              const isChecked = sellerData.farmerCrops?.includes(sub);
-                              return (
-                                <button
-                                  key={sub}
-                                  type="button"
-                                  onClick={() => {
-                                    setSellerData((prev) => {
-                                      const current = prev.farmerCrops || [];
-                                      const next = current.includes(sub)
-                                        ? current.filter((c) => c !== sub)
-                                        : [...current, sub];
-                                      return { ...prev, farmerCrops: next };
-                                    });
-                                  }}
-                                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${isChecked
-                                      ? "bg-[#174B35] text-white border-[#174B35] shadow-xs"
-                                      : "bg-white text-gray-700 border-gray-200 hover:border-[#174B35]/40"
-                                    }`}
-                                >
-                                  {isChecked && "✓ "}
-                                  {sub}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                          if (field.type === "yesno") {
+                            const followUpVal = field.followUpKey
+                              ? sellerData.onboardingDetails?.[field.followUpKey] ?? ""
+                              : "";
+                            return (
+                              <div key={field.key} className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                                <div>
+                                  <label className="block text-sm font-bold text-gray-800 mb-2">
+                                    {field.label}
+                                    {field.required && <span className="text-rose-500 ml-0.5">*</span>}
+                                  </label>
+                                  <div className="flex items-center gap-6 h-11">
+                                    {["Yes", "No"].map((opt) => (
+                                      <label key={opt} className="inline-flex items-center gap-2 cursor-pointer select-none">
+                                        <input
+                                          type="radio"
+                                          name={`onb_${field.key}`}
+                                          value={opt}
+                                          checked={val === opt}
+                                          onChange={() => setFieldVal(opt)}
+                                          className="w-4 h-4 text-[#174B35] accent-[#174B35] cursor-pointer"
+                                        />
+                                        <span className="text-sm font-semibold text-gray-800">{opt}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Are you GST Registered?
-                          </label>
-                          <div className="flex items-center gap-6 h-11">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="customSellerIsGst"
-                                value="Yes"
-                                checked={sellerData.otherIsGst === "Yes"}
-                                onChange={() => setSellerData((p) => ({ ...p, otherIsGst: "Yes" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
+                                {val === "Yes" && field.followUpKey && (
+                                  <FormInput
+                                    label={field.followUpLabel || "License / Registration Number"}
+                                    required={field.required}
+                                    placeholder={`Enter ${field.followUpLabel || "number"}`}
+                                    value={followUpVal}
+                                    onChange={(e) =>
+                                      setSellerData((p) => ({
+                                        ...p,
+                                        onboardingDetails: {
+                                          ...(p.onboardingDetails || {}),
+                                          [field.followUpKey]: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                  />
+                                )}
+                              </div>
+                            );
+                          }
+
+                          if (field.type === "select") {
+                            return (
+                              <FormSelect
+                                key={field.key}
+                                label={field.label}
+                                required={field.required}
+                                value={val}
+                                onChange={(e) => setFieldVal(e.target.value)}
+                                options={(field.options || []).map((o) => ({ value: o, label: o }))}
                               />
-                              <span className="text-sm font-semibold text-gray-800">Yes</span>
-                            </label>
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="customSellerIsGst"
-                                value="No"
-                                checked={sellerData.otherIsGst === "No"}
-                                onChange={() => setSellerData((p) => ({ ...p, otherIsGst: "No", otherGstin: "" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">No</span>
-                            </label>
-                          </div>
-                        </div>
+                            );
+                          }
 
-                        {sellerData.otherIsGst === "Yes" && (
-                          <FormInput
-                            label="GSTIN (15 Digits)"
-                            required
-                            maxLength={15}
-                            placeholder="e.g. 33AAAAA0000A1Z5"
-                            value={sellerData.otherGstin}
-                            onChange={(e) => setSellerData((p) => ({ ...p, otherGstin: e.target.value.toUpperCase() }))}
-                          />
-                        )}
+                          return (
+                            <FormInput
+                              key={field.key}
+                              type={field.type || "text"}
+                              label={field.label}
+                              required={field.required}
+                              value={val}
+                              onChange={(e) => setFieldVal(e.target.value)}
+                            />
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -2445,6 +2576,34 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     }
                   />
                 )}
+
+                {/* Dynamic Custom Documents configured by Admin */}
+                {customRequiredDocs.map((docType) => {
+                  const readableTitle = docType
+                    .replace(/_/g, " ")
+                    .toLowerCase()
+                    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+                  return (
+                    <DocumentUploader
+                      key={docType}
+                      documentType={docType}
+                      title={readableTitle}
+                      description={`Upload valid ${readableTitle} required for your selected category.`}
+                      required
+                      uploadedDoc={uploadedDocs[docType]}
+                      onUploadSuccess={(doc) =>
+                        setUploadedDocs((prev) => ({ ...prev, [docType]: doc }))
+                      }
+                      onRemove={() =>
+                        setUploadedDocs((prev) => {
+                          const next = { ...prev };
+                          delete next[docType];
+                          return next;
+                        })
+                      }
+                    />
+                  );
+                })}
               </div>
 
               {/* Action Bar */}
@@ -2510,7 +2669,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               </div>
 
               <div className="space-y-4">
-                {/* Account Credentials Card */}
+                {/* Account Credentials Card (Buyer only) */}
+                {role !== "seller" && (
                 <div className="p-5 sm:p-6 rounded-3xl bg-white border border-gray-200/80 shadow-2xs space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-gray-100">
                     <span className="text-sm sm:text-base font-bold text-gray-900">
@@ -2577,6 +2737,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Classification Card */}
                 <div className="p-5 sm:p-6 rounded-3xl bg-white border border-gray-200/80 shadow-2xs space-y-4">
@@ -2730,227 +2891,47 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      {hasSellerRole("Farmer") && (
-                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
-                          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3" />
-                            </svg>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <span className="text-xs text-gray-400 block font-normal">Farm Name</span>
-                            <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                              {sellerData.farmerFarmName}
-                            </span>
-                          </div>
+                      {/* Business / Farm / Enterprise Name */}
+                      <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5" />
+                          </svg>
                         </div>
-                      )}
-                      {hasSellerRole("Agricultural Producer") && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">FPO / Cooperative</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.fpoName} ({sellerData.fpoStructure})
-                              </span>
-                            </div>
-                          </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Registration Number</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.fpoIsRegistered === "Yes" && sellerData.fpoRegNumber
-                                  ? sellerData.fpoRegNumber
-                                  : "Not Registered"}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                      {hasSellerRole("Organic Producer") && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 19V6m0 0l-4 4m4-4l4 4M5 21h14" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Organic Farm</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.organicFarmName} • {sellerData.organicCertStatus}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">License / Scope Number</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.organicHasLicense === "Yes" && sellerData.organicScopeNumber
-                                  ? sellerData.organicScopeNumber
-                                  : "No License"}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                      {hasSellerRole("Raw-Material Provider") && (
-                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
-                          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
-                            </svg>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <span className="text-xs text-gray-400 block font-normal">Business / Provider Name</span>
-                            <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                              {sellerData.rawProviderName}
-                            </span>
-                          </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="text-xs text-gray-400 block font-normal">Business / Farm / Enterprise Name</span>
+                          <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
+                            {sellerData.otherSellerName || "—"}
+                          </span>
                         </div>
-                      )}
-                      {hasSellerRole("Ingredient Producer") && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
+                      </div>
+
+                      {/* Dynamic Compliance & License Details */}
+                      {dynamicOnboardingFields.map((field) => {
+                        const ans = sellerData.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "—");
+                        const followUpVal = field.followUpKey ? sellerData.onboardingDetails?.[field.followUpKey] : "";
+                        return (
+                          <div
+                            key={field.key}
+                            className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs"
+                          >
                             <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                               </svg>
                             </div>
                             <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Enterprise Name</span>
+                              <span className="text-xs text-gray-400 block font-normal">{field.label}</span>
                               <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.ingProducerName}
+                                {ans}
+                                {ans === "Yes" && followUpVal ? ` (${followUpVal})` : ""}
                               </span>
                             </div>
                           </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">FSSAI License</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.ingHasFssai === "Yes" && sellerData.ingFssaiNumber
-                                  ? sellerData.ingFssaiNumber
-                                  : "No FSSAI License"}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                      {hasSellerRole("Manufacturer") && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Company Name</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.mfgSellerName}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">FSSAI &amp; GSTIN</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.mfgHasFssai === "Yes" && sellerData.mfgFssaiNumber ? `FSSAI: ${sellerData.mfgFssaiNumber}` : "No FSSAI"}
-                                {" • "}
-                                {sellerData.mfgIsGst === "Yes" && sellerData.mfgGstin ? `GST: ${sellerData.mfgGstin}` : "No GST"}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                      {hasSellerRole("Value-Added Manufacturer") && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Brand Name</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.vaBrandName}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">FSSAI License</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.vaHasFssai === "Yes" && sellerData.vaFssaiNumber
-                                  ? sellerData.vaFssaiNumber
-                                  : "No FSSAI License"}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                      {hasSellerRole("Other") && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Enterprise Name</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.otherSellerName || "N/A"}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">GSTIN & Activity</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {sellerData.otherIsGst === "Yes" && sellerData.otherGstin ? sellerData.otherGstin : "Not GST Registered"}
-                                {sellerData.otherActivity ? ` • ${sellerData.otherActivity}` : ""}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
+                        );
+                      })}
+
+                      {/* Full Location Details */}
                       <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
                         <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2960,8 +2941,16 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                         </div>
                         <div className="min-w-0 flex-1">
                           <span className="text-xs text-gray-400 block font-normal">Farm / Unit Location</span>
-                          <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                            {resolvedSellerData.village}, {resolvedSellerData.district}, Tamil Nadu
+                          <span className="text-xs sm:text-sm font-semibold text-gray-900 block">
+                            {[
+                              resolvedSellerData.farmAddress,
+                              resolvedSellerData.village,
+                              resolvedSellerData.district,
+                              "Tamil Nadu",
+                              resolvedSellerData.pinCode ? `PIN: ${resolvedSellerData.pinCode}` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(", ")}
                           </span>
                         </div>
                       </div>

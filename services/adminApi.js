@@ -72,3 +72,44 @@ export async function getSellerDocuments(userId) {
     method: "GET",
   });
 }
+
+/**
+ * Fetch all categories (active + inactive) for Admin Portal
+ */
+export async function getAdminCategories() {
+  return apiFetch("/api/v1/admin/categories", {
+    method: "GET",
+  });
+}
+
+/**
+ * Create a new category with subcategories, requiredDocuments, and dynamic formSchema
+ */
+export async function createAdminCategory(payload) {
+  return apiFetch("/api/v1/admin/categories", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Update an existing category's details or dynamic formSchema
+ */
+export async function updateAdminCategory(categoryId, payload) {
+  const cleanId = encodeURIComponent(String(categoryId || "").trim());
+  return apiFetch(`/api/v1/admin/categories/${cleanId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Toggle category active/inactive status (soft disable — never breaks existing products)
+ */
+export async function toggleAdminCategoryStatus(categoryId, isActive) {
+  const cleanId = encodeURIComponent(String(categoryId || "").trim());
+  return apiFetch(`/api/v1/admin/categories/${cleanId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ isActive }),
+  });
+}
