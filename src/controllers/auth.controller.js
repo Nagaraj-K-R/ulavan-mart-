@@ -69,6 +69,8 @@ export const login = async (req, res, next) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Login failed.',
+      ...(err.code && { code: err.code }),
+      ...(err.sellerStatus && { sellerStatus: err.sellerStatus }),
     });
   }
 };

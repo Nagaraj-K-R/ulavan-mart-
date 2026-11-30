@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import * as userRepository from '../repositories/user.repository.js';
 import * as otpRepository from '../repositories/otp.repository.js';
+import * as profileRepository from '../repositories/profile.repository.js';
 import { sendVerificationEmail } from './email.service.js';
 
 // Configuration constants
@@ -571,9 +572,32 @@ export const loginUserService = async ({ email, identifier, password } = {}) => 
     throw error;
   }
 
+  // Enforce Admin Approval Gate for Seller accounts
+  const [sellerState, buyerProfile] = await Promise.all([
+    profileRepository.getSellerApprovalState(user.id, user),
+    profileRepository.findBuyerByUserId(user.id),
+  ]);
+
+  const isBuyerAccount = Boolean(user.buyerOnboarded || user.buyerPaid || buyerProfile);
+
+  if (sellerState.hasSellerProfile && !isBuyerAccount && !sellerState.sellerApproved) {
+    const msg =
+      sellerState.sellerStatus === 'Rejected'
+        ? 'Your seller account application was rejected by the Admin. Login access is disabled.'
+        : sellerState.sellerStatus === 'Suspended'
+          ? 'Your seller account has been suspended by the Admin. Please contact support.'
+          : 'Your seller account is awaiting Admin approval. You can log in once the Admin approves your account.';
+
+    const error = new Error(msg);
+    error.statusCode = 403;
+    error.code = 'SELLER_APPROVAL_REQUIRED';
+    error.sellerStatus = sellerState.sellerStatus;
+    throw error;
+  }
+
   const token = generateAuthToken(user);
 
-  console.log(`[AUTH] User logged in: ${user.name} (Seller: ${user.sellerOnboarded}, Buyer: ${user.buyerOnboarded})`);
+  console.log(`[AUTH] User logged in: ${user.name} (Seller: ${user.sellerOnboarded}, SellerApproved: ${sellerState.sellerApproved}, Buyer: ${user.buyerOnboarded})`);
 
   return {
     success: true,
@@ -586,6 +610,8 @@ export const loginUserService = async ({ email, identifier, password } = {}) => 
       email: user.email,
       mobile: user.mobile,
       sellerOnboarded: Boolean(user.sellerOnboarded),
+      sellerApproved: Boolean(sellerState.sellerApproved),
+      sellerStatus: sellerState.sellerStatus,
       buyerOnboarded: Boolean(user.buyerOnboarded),
       sellerPaid: Boolean(user.sellerPaid),
       buyerPaid: Boolean(user.buyerPaid),

@@ -453,7 +453,7 @@ export const getAllSellersService = async () => {
     const uiStatus =
       details.adminStatus ||
       (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
-      (sp.sellerPaid ? 'Approved' : 'Pending Review');
+      'Pending Review';
 
     const address =
       sp.farmAddress ||
@@ -540,7 +540,7 @@ export const getAllSellersService = async () => {
         subscription: u.sellerPaid ? 'Active (₹365/Yr)' : 'Pending / Trial',
         status:
           (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
-          (u.sellerPaid ? 'Approved' : 'Pending Review'),
+          'Pending Review',
         address: 'Tamil Nadu',
         productsOffered: 'Direct Agricultural Harvest',
         certifications,

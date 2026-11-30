@@ -26,6 +26,8 @@ export const getUserStatusService = async (userId) => {
     throw error;
   }
 
+  const sellerState = await profileRepository.getSellerApprovalState(userId, user);
+
   const statusPayload = {
     id: user.id,
     userId: user.id,
@@ -39,6 +41,8 @@ export const getUserStatusService = async (userId) => {
     isPaid: Boolean(user.sellerPaid || user.buyerPaid),
     onboarded: Boolean(user.sellerOnboarded || user.buyerOnboarded),
     sellerOnboarded: Boolean(user.sellerOnboarded),
+    sellerApproved: Boolean(sellerState.sellerApproved),
+    sellerStatus: sellerState.sellerStatus,
     buyerOnboarded: Boolean(user.buyerOnboarded),
     sellerPaid: Boolean(user.sellerPaid),
     buyerPaid: Boolean(user.buyerPaid),
@@ -196,6 +200,19 @@ export const getSellerDashboardService = async (userId) => {
 
   if (!user.sellerOnboarded) {
     const error = new Error('Access Denied: Please complete seller onboarding first.');
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const sellerState = await profileRepository.getSellerApprovalState(userId, user);
+  if (!sellerState.sellerApproved) {
+    const msg =
+      sellerState.sellerStatus === 'Rejected'
+        ? 'Access Denied: Your seller application was rejected by the Admin.'
+        : sellerState.sellerStatus === 'Suspended'
+          ? 'Access Denied: Your seller account is suspended by the Admin.'
+          : 'Access Denied: Your seller account is pending Admin approval.';
+    const error = new Error(msg);
     error.statusCode = 403;
     throw error;
   }
