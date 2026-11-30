@@ -299,8 +299,21 @@ export async function createSellerProduct(formData, isDraft = false) {
       }
     }
 
-    // 3. Assemble clean backend payload
+    // 3. Assemble clean backend payload (omit null placeholder keys)
     const { sellerId: activeSellerId } = getClientSession();
+    const originLocation = {};
+    if (formData.placeOfOrigin?.trim()) originLocation.placeOfOrigin = formData.placeOfOrigin.trim();
+    if (formData.productionLocation?.trim()) originLocation.productionLocation = formData.productionLocation.trim();
+
+    const moq = {
+      unit: formData.moqUnit || "kg",
+      availability: formData.availability || "Available",
+    };
+    if (formData.moqQty) moq.quantity = Number(formData.moqQty);
+
+    const processing = {};
+    if (formData.packagingDetails?.trim()) processing.packagingDetails = formData.packagingDetails.trim();
+
     const payload = {
       status: isDraft ? "DRAFT" : "SUBMITTED",
       sellerId: formData.sellerId || activeSellerId || undefined,
@@ -310,34 +323,13 @@ export async function createSellerProduct(formData, isDraft = false) {
       dynamicFields: formData.dynamicFields || {},
       subcategory: formData.productSubcategory || formData.subcategory || null,
       productType: formData.productType?.trim() || null,
-      variety: formData.variety?.trim() || null,
-      qualityGrade: formData.qualityGrade !== "Select grade" ? formData.qualityGrade : null,
-      size: formData.size?.trim() || null,
       description: formData.productDescription?.trim() || formData.description?.trim() || "",
       images: uploadedImages,
-      originLocation: {
-        placeOfOrigin: formData.placeOfOrigin?.trim() || null,
-        productionLocation: formData.productionLocation?.trim() || null,
-        processingLocation: formData.processingLocation?.trim() || null,
-        manufacturingLocation: formData.manufacturingLocation?.trim() || null,
-        sellerLocation: formData.sellerLocation?.trim() || null,
-      },
-      moq: {
-        quantity: formData.moqQty ? Number(formData.moqQty) : null,
-        unit: formData.moqUnit || "kg",
-        variesBy: formData.moqVariesBy !== "Not specified" ? formData.moqVariesBy : null,
-        availability: formData.availability || "Available",
-      },
-      processing: {
-        processingDetails: formData.processingDetails?.trim() || null,
-        manufacturingDetails: formData.manufacturingDetails?.trim() || null,
-        packagingDetails: formData.packagingDetails?.trim() || null,
-      },
+      originLocation,
+      moq,
+      processing,
       specifications: Array.isArray(formData.specifications)
         ? formData.specifications.filter((s) => s.name?.trim() && s.value?.trim())
-        : [],
-      otherAttributes: Array.isArray(formData.otherAttributes)
-        ? formData.otherAttributes.filter((a) => a.name?.trim() && a.value?.trim())
         : [],
       certifications: uploadedCertifications,
     };
