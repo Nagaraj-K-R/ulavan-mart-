@@ -3,7 +3,7 @@ import * as profileRepository from '../repositories/profile.repository.js';
 import * as applicationRepository from '../repositories/application.repository.js';
 import * as userRepository from '../repositories/user.repository.js';
 import * as documentRepository from '../repositories/document.repository.js';
-import * as sellerCategoryRepository from '../repositories/sellerCategory.repository.js';
+import * as categoryRepository from '../repositories/category.repository.js';
 
 /**
  * 8 Dynamic Seller Classification Categories
@@ -41,7 +41,7 @@ export const BUYER_TYPES = Object.freeze({
 export const resolveCategoryIds = async (input, cachedCategories = null) => {
   const activeCategories = Array.isArray(cachedCategories) && cachedCategories.length > 0
     ? cachedCategories
-    : await sellerCategoryRepository.findAllActiveWithPlans();
+    : await categoryRepository.findAllActiveWithPlans();
 
   if (!input) {
     return activeCategories.length > 0 ? [activeCategories[0].id] : [];
@@ -201,16 +201,16 @@ export const extractCategoryDataForCode = (code, profile = {}) => {
 export const extractSellerProfile = async (subType, profile = {}, cachedCategories = null) => {
   const activeCategories = Array.isArray(cachedCategories) && cachedCategories.length > 0
     ? cachedCategories
-    : await sellerCategoryRepository.findAllActiveWithPlans();
+    : await categoryRepository.findAllActiveWithPlans();
 
   const rawCategoryInput =
     profile.categoryIds ||
     profile.selectedCategories ||
+    profile.selectedSellerTypes ||
     subType ||
     profile.sellerType ||
-    'Farmer';
+    '';
   const categoryIds = await resolveCategoryIds(rawCategoryInput, activeCategories);
-  const primarySellerType = String(subType || profile.sellerType || 'Farmer').trim();
 
   // Common location fields
   const district = profile.district ? String(profile.district).trim() : null;
@@ -218,26 +218,32 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
   const pinCode = profile.pinCode || profile.pincode ? String(profile.pinCode || profile.pincode).trim() : null;
   const farmAddress = profile.farmAddress || profile.address ? String(profile.farmAddress || profile.address).trim() : null;
 
-  // Extract category data dynamically by looping directly through active categories from the database
-  const categoryDetails = {};
+  // Store dynamic onboarding compliance answers + category snapshots cleanly in categoryDetails
+  const onboardingDetails =
+    profile.onboardingDetails && typeof profile.onboardingDetails === 'object'
+      ? profile.onboardingDetails
+      : {};
+
+  const categoryDetails = {
+    ...onboardingDetails,
+  };
 
   for (const category of activeCategories) {
-    // Only package categories that the seller selected in categoryIds
-    if (!categoryIds.includes(category.id)) {
-      continue;
-    }
-
+    if (!categoryIds.includes(category.id)) continue;
     const catData = extractCategoryDataForCode(category.code, profile);
-    if (catData && Object.keys(catData).length > 0) {
-      categoryDetails[category.id] = {
-        categoryId: category.id,
-        ...catData,
-      };
-    }
+    categoryDetails[category.id] = {
+      categoryId: category.id,
+      categoryName: category.name,
+      ...(catData || {}),
+    };
   }
 
-  // Derive unified businessName from profile or the first matching category details
-  let businessName = profile.businessName?.trim() || profile.farmName?.trim() || '';
+  // Derive unified businessName from static input or legacy category details
+  let businessName =
+    profile.businessName?.trim() ||
+    profile.otherSellerName?.trim() ||
+    profile.farmName?.trim() ||
+    '';
   if (!businessName) {
     for (const catId of categoryIds) {
       const details = categoryDetails[catId];
@@ -258,25 +264,31 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
   }
   if (!businessName) businessName = 'Agri Enterprise';
 
-  // Derive compliance flags across all selected categories
-  let isGst = false;
-  let gstin = null;
-  let fssaiNumber = null;
+  // Derive compliance flags across dynamic onboardingDetails or legacy fields
+  let isGst =
+    onboardingDetails.isGstRegistered === 'Yes' ||
+    onboardingDetails.are_you_gst_registered === 'Yes' ||
+    profile.otherIsGst === 'Yes';
+  let gstin =
+    onboardingDetails.gstin ||
+    onboardingDetails.gstin_number ||
+    profile.gstin ||
+    profile.otherGstin ||
+    null;
+  let fssaiNumber =
+    onboardingDetails.fssaiNumber ||
+    onboardingDetails.fssai_license_number ||
+    profile.fssaiNumber ||
+    null;
 
   for (const details of Object.values(categoryDetails)) {
+    if (!details || typeof details !== 'object') continue;
     if (details.mfgIsGst === 'Yes' || details.otherIsGst === 'Yes') isGst = true;
-    if (details.mfgGstin) gstin = details.mfgGstin;
+    if (details.mfgGstin && !gstin) gstin = details.mfgGstin;
     if (details.otherGstin && !gstin) gstin = details.otherGstin;
-    if (details.ingFssaiNumber) fssaiNumber = details.ingFssaiNumber;
+    if (details.ingFssaiNumber && !fssaiNumber) fssaiNumber = details.ingFssaiNumber;
     if (details.mfgFssaiNumber && !fssaiNumber) fssaiNumber = details.mfgFssaiNumber;
     if (details.vaFssaiNumber && !fssaiNumber) fssaiNumber = details.vaFssaiNumber;
-  }
-
-  if (primaryProducts) {
-    categoryDetails.productsOffered = primaryProducts;
-  }
-  if (capacity) {
-    categoryDetails.capacity = capacity;
   }
 
   return {

@@ -220,6 +220,11 @@ export const initAllTables = async () => {
         END IF;
       END $$;
 
+      -- edit start here
+      -- Drop old role-checking trigger before altering seller_type column
+      DROP TRIGGER IF EXISTS trg_seller_profiles_check_categories ON public.seller_profiles;
+      -- edit done here
+
       -- Support multi-category array column in seller_profiles and wider payment plans
       ALTER TABLE public.seller_profiles 
         ALTER COLUMN seller_type TYPE VARCHAR(50)[] 
@@ -400,49 +405,9 @@ export const initAllTables = async () => {
         is_active = EXCLUDED.is_active,
         updated_at = NOW();
 
-      -- Seller Categories Table linked to membership_plans via Foreign Key
-      CREATE TABLE IF NOT EXISTS public.seller_categories (
-        id VARCHAR(50) PRIMARY KEY,
-        code VARCHAR(50) UNIQUE NOT NULL,
-        name VARCHAR(100) NOT NULL,
-        plan_id VARCHAR(50) NOT NULL,
-        required_documents JSONB NOT NULL DEFAULT '[]',
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
-        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-        CONSTRAINT fk_seller_categories_plan FOREIGN KEY (plan_id)
-          REFERENCES public.membership_plans(id)
-          ON UPDATE CASCADE
-          ON DELETE RESTRICT
-      );
-
       -- Ensure metadata column exists on payments for category breakdown snapshots
       ALTER TABLE public.payments
       ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}';
-
-      -- Seed 8 Default Seller Classifications Linked to SELLER_ANNUAL
-      INSERT INTO public.seller_categories (
-        id, code, name, plan_id, required_documents, is_active
-      ) VALUES
-        ('CAT-SEL-01', 'Farmer', 'Farmer & Agricultural Cultivators', 'SELLER_ANNUAL', '["LAND_PROOF"]'::jsonb, TRUE),
-        ('CAT-SEL-02', 'Agricultural Producer', 'Agricultural Producer (FPO / Society)', 'SELLER_ANNUAL', '["FPO_CERTIFICATE"]'::jsonb, TRUE),
-        ('CAT-SEL-03', 'Organic Producer', 'Organic Producer', 'SELLER_ANNUAL', '["ORGANIC_CERTIFICATE"]'::jsonb, TRUE),
-        ('CAT-SEL-04', 'Raw-Material Provider', 'Raw-Material Provider', 'SELLER_ANNUAL', '["GST_CERTIFICATE"]'::jsonb, TRUE),
-        ('CAT-SEL-05', 'Ingredient Producer', 'Ingredient Producer', 'SELLER_ANNUAL', '["FSSAI_LICENSE"]'::jsonb, TRUE),
-        ('CAT-SEL-06', 'Manufacturer', 'Manufacturer', 'SELLER_ANNUAL', '["FSSAI_LICENSE", "GST_CERTIFICATE"]'::jsonb, TRUE),
-        ('CAT-SEL-07', 'Value-Added Manufacturer', 'Value-Added Manufacturer', 'SELLER_ANNUAL', '["FSSAI_LICENSE"]'::jsonb, TRUE),
-        ('CAT-SEL-08', 'Other', 'Other Agri Enterprises', 'SELLER_ANNUAL', '["ID_PROOF", "GST_CERTIFICATE"]'::jsonb, TRUE)
-      ON CONFLICT (id) DO UPDATE SET
-        code = EXCLUDED.code,
-        name = EXCLUDED.name,
-        plan_id = EXCLUDED.plan_id,
-        required_documents = EXCLUDED.required_documents,
-        is_active = EXCLUDED.is_active,
-        updated_at = NOW();
-
-      CREATE INDEX IF NOT EXISTS idx_seller_categories_code ON public.seller_categories(code);
-      CREATE INDEX IF NOT EXISTS idx_seller_categories_plan_id ON public.seller_categories(plan_id);
-      CREATE INDEX IF NOT EXISTS idx_seller_categories_active ON public.seller_categories(is_active);
 
       -- Admin Users Table (Isolated from marketplace users; no name/title columns)
       CREATE TABLE IF NOT EXISTS public.admin_users (
@@ -470,58 +435,233 @@ export const initAllTables = async () => {
       CREATE INDEX IF NOT EXISTS idx_products_status ON public.products(status);
       CREATE INDEX IF NOT EXISTS idx_products_name ON public.products(name);
 
-      -- Foreign Key Trigger on seller_profiles.seller_type
-      CREATE OR REPLACE FUNCTION check_seller_type_category_fk()
-      RETURNS TRIGGER AS $$
-      DECLARE
-        invalid_category text;
-      BEGIN
-        IF NEW.seller_type IS NOT NULL AND array_length(NEW.seller_type, 1) > 0 THEN
-          SELECT item INTO invalid_category
-          FROM unnest(NEW.seller_type) AS item
-          WHERE item NOT IN (
-            SELECT id FROM public.seller_categories
-            UNION
-            SELECT code FROM public.seller_categories
-          )
-          LIMIT 1;
-
-          IF invalid_category IS NOT NULL THEN
-            RAISE EXCEPTION 'Foreign Key Violation: Category "%" does not exist in seller_categories table.', invalid_category
-              USING ERRCODE = 'foreign_key_violation';
-          END IF;
-        END IF;
-
-        RETURN NEW;
-      END;
-      $$ LANGUAGE plpgsql;
-
+      -- Removed legacy seller_categories triggers & functions (replaced by product_categories)
       DROP TRIGGER IF EXISTS trg_seller_profiles_check_categories ON public.seller_profiles;
+      -- edit start here 
+            -- 1. Upgrade product_categories into the single master table for Onboarding, Add Product & Admin
+      ALTER TABLE public.product_categories
+        ADD COLUMN IF NOT EXISTS code VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS plan_id VARCHAR(50) NOT NULL DEFAULT 'SELLER_ANNUAL',
+        ADD COLUMN IF NOT EXISTS subcategories JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS required_documents JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS form_schema JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS onboarding_schema JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL;
 
-      CREATE TRIGGER trg_seller_profiles_check_categories
-      BEFORE INSERT OR UPDATE OF seller_type ON public.seller_profiles
-      FOR EACH ROW EXECUTE FUNCTION check_seller_type_category_fk();
+      -- Ensure code is unique when populated
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_product_categories_code ON public.product_categories(code);
 
-      -- Prevent deleting referenced categories in seller_categories
-      CREATE OR REPLACE FUNCTION prevent_seller_category_delete()
-      RETURNS TRIGGER AS $$
+      -- 2. Seed/Update the 5 core BRD categories with default subcategories, docs, and dynamic form fields
+      INSERT INTO public.product_categories (
+        id, code, name, description, plan_id, subcategories, required_documents, form_schema, sort_order, is_active
+      ) VALUES
+        (
+          'cat_agricultural_products',
+          'AGRICULTURAL_PRODUCTS',
+          'Agricultural Products',
+          'Primary agricultural produce obtained directly from farming and cultivation.',
+          'SELLER_ANNUAL',
+          '["Paddy / Rice", "Banana", "Mango", "Tomato", "Onion", "Coconut", "Turmeric", "Millets", "Groundnut", "Vegetables", "Fruits"]'::jsonb,
+          '["LAND_PROOF"]'::jsonb,
+          '[
+            {"key":"variety","label":"Variety / Cultivar","type":"text","required":true},
+            {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Grade A","Grade B","Grade C"],"required":true},
+            {"key":"size","label":"Size / Weight Range","type":"text","required":false}
+          ]'::jsonb,
+          1,
+          TRUE
+        ),
+        (
+          'cat_organic_products',
+          'ORGANIC_PRODUCTS',
+          'Organic Products',
+          'Certified organic agricultural and food products.',
+          'SELLER_ANNUAL',
+          '["Certified Organic Vegetables", "NPOP Spices", "Native Heritage Rice", "Country Jaggery & Palm Sugar"]'::jsonb,
+          '["ORGANIC_CERTIFICATE"]'::jsonb,
+          '[
+            {"key":"variety","label":"Variety","type":"text","required":true},
+            {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Grade A","Grade B","Grade C"],"required":true},
+            {"key":"size","label":"Size","type":"text","required":false},
+            {"key":"processingDetails","label":"Processing Details","type":"textarea","required":false}
+          ]'::jsonb,
+          2,
+          TRUE
+        ),
+        (
+          'cat_raw_materials',
+          'AGRICULTURAL_RAW_MATERIALS',
+          'Agricultural Raw Materials',
+          'Agricultural products sourced as inputs for processing or manufacturing.',
+          'SELLER_ANNUAL',
+          '["Oilseeds & Copra", "Raw Spices & Pepper", "Dry Chillies", "Raw Cotton & Agro Fibres", "Sugarcane Stalks"]'::jsonb,
+          '["GST_CERTIFICATE"]'::jsonb,
+          '[
+            {"key":"variety","label":"Variety","type":"text","required":false},
+            {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Grade A","Grade B","Grade C"],"required":true},
+            {"key":"size","label":"Size / Mesh","type":"text","required":false},
+            {"key":"moisturePercent","label":"Moisture %","type":"number","required":false}
+          ]'::jsonb,
+          3,
+          TRUE
+        ),
+        (
+          'cat_derived_ingredients',
+          'AGRICULTURE_DERIVED_INGREDIENTS',
+          'Agriculture-Derived Ingredients',
+          'Flours, starches, natural colours, spices, and ingredients derived from agri produce.',
+          'SELLER_ANNUAL',
+          '["Cold Pressed Oils", "Flours & Mixes", "Spice Powders & Masalas", "Natural Tapioca Starch", "Herbal Extracts"]'::jsonb,
+          '["FSSAI_LICENSE"]'::jsonb,
+          '[
+            {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Food Grade","Export Grade","Industrial Grade"],"required":true},
+            {"key":"processingDetails","label":"Processing Method","type":"textarea","required":true},
+            {"key":"processingLocation","label":"Processing Location","type":"text","required":false}
+          ]'::jsonb,
+          4,
+          TRUE
+        ),
+        (
+          'cat_value_added',
+          'VALUE_ADDED_PRODUCTS',
+          'Value-Added Products',
+          'Finished, processed, or packaged food and value-added agricultural products.',
+          'SELLER_ANNUAL',
+          '["Millet Pasta & Noodles", "Traditional Pickles", "Banana & Tapioca Chips", "Fruit Jams & Concentrates", "Herbal Health Mixes"]'::jsonb,
+          '["FSSAI_LICENSE"]'::jsonb,
+          '[
+            {"key":"processingDetails","label":"Processing Details","type":"textarea","required":true},
+            {"key":"manufacturingDetails","label":"Manufacturing Details","type":"textarea","required":true},
+            {"key":"manufacturingLocation","label":"Manufacturing Location","type":"text","required":false},
+            {"key":"shelfLife","label":"Shelf Life (Months)","type":"number","required":false}
+          ]'::jsonb,
+          5,
+          TRUE
+        )
+      ON CONFLICT (id) DO UPDATE SET
+        code = EXCLUDED.code,
+        name = EXCLUDED.name,
+        description = EXCLUDED.description,
+        plan_id = EXCLUDED.plan_id,
+        subcategories = EXCLUDED.subcategories,
+        required_documents = EXCLUDED.required_documents,
+        form_schema = EXCLUDED.form_schema,
+        sort_order = EXCLUDED.sort_order,
+        updated_at = NOW();
+
+      -- Seed default onboarding_schema (compliance questions only, no product fields) for core categories
+      UPDATE public.product_categories SET onboarding_schema = '[
+        {"key":"hasLandProof","label":"Do you have Land / Patta Proof?","type":"yesno","required":true}
+      ]'::jsonb WHERE id = 'cat_agricultural_products' AND onboarding_schema = '[]'::jsonb;
+
+      UPDATE public.product_categories SET onboarding_schema = '[
+        {"key":"organicCertStatus","label":"Organic Certification Status","type":"select","options":["Certified Organic (NPOP)","PGS-India Certified","In Conversion"],"required":true},
+        {"key":"hasOrganicLicense","label":"Do you have Organic License Number?","type":"yesno","required":false,"followUpKey":"organicScopeNumber","followUpLabel":"Organic Scope / Certificate Number"}
+      ]'::jsonb WHERE id = 'cat_organic_products' AND onboarding_schema = '[]'::jsonb;
+
+      UPDATE public.product_categories SET onboarding_schema = '[
+        {"key":"isGstRegistered","label":"Are you GST Registered?","type":"yesno","required":true,"followUpKey":"gstin","followUpLabel":"GSTIN Number"}
+      ]'::jsonb WHERE id = 'cat_raw_materials' AND onboarding_schema = '[]'::jsonb;
+
+      UPDATE public.product_categories SET onboarding_schema = '[
+        {"key":"hasFssai","label":"Do you have FSSAI Food License?","type":"yesno","required":true,"followUpKey":"fssaiNumber","followUpLabel":"FSSAI License Number"},
+        {"key":"isGstRegistered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin","followUpLabel":"GSTIN Number"}
+      ]'::jsonb WHERE id IN ('cat_derived_ingredients', 'cat_value_added') AND onboarding_schema = '[]'::jsonb;
+
+      -- 3. Create seller_category_access to track paid/unlocked categories per seller
+      CREATE TABLE IF NOT EXISTS public.seller_category_access (
+        id VARCHAR(64) PRIMARY KEY,
+        seller_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        category_id VARCHAR(64) NOT NULL REFERENCES public.product_categories(id) ON DELETE RESTRICT,
+        payment_id VARCHAR(64),
+        status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+        unlocked_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+        expires_at TIMESTAMP WITH TIME ZONE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+        UNIQUE (seller_id, category_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_seller_cat_access_seller ON public.seller_category_access(seller_id);
+      CREATE INDEX IF NOT EXISTS idx_seller_cat_access_category ON public.seller_category_access(category_id);
+
+      -- 4. Link products to product_categories.id, add subcategory and dynamic_fields JSONB storage
+      ALTER TABLE public.products
+        ADD COLUMN IF NOT EXISTS category_id VARCHAR(64) REFERENCES public.product_categories(id) ON DELETE RESTRICT,
+        ADD COLUMN IF NOT EXISTS subcategory VARCHAR(100),
+        ADD COLUMN IF NOT EXISTS dynamic_fields JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+      -- Backfill category_id for any legacy products created before category_id existed
+      UPDATE public.products p
+      SET category_id = pc.id
+      FROM public.product_categories pc
+      WHERE p.category_id IS NULL
+        AND LOWER(TRIM(p.category)) = LOWER(TRIM(pc.name));
+
+      CREATE INDEX IF NOT EXISTS idx_products_category_id ON public.products(category_id);
+      CREATE INDEX IF NOT EXISTS idx_products_subcategory ON public.products(subcategory);
+      CREATE INDEX IF NOT EXISTS idx_products_dynamic_fields ON public.products USING gin (dynamic_fields);
+
+      -- 5. Production Alignment: Missing timestamps, Foreign Keys & Query Indexes
+      ALTER TABLE public.documents
+        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_documents_user_id ON public.documents(user_id);
+      CREATE INDEX IF NOT EXISTS idx_documents_type ON public.documents(document_type);
+      CREATE INDEX IF NOT EXISTS idx_payments_user_id ON public.payments(user_id);
+      CREATE INDEX IF NOT EXISTS idx_payments_status ON public.payments(status);
+      CREATE INDEX IF NOT EXISTS idx_seller_cat_access_seller_status ON public.seller_category_access(seller_id, status);
+
+      -- Enforce Foreign Key: product_categories.plan_id -> membership_plans.id
+      DO $$
       BEGIN
-        IF EXISTS (
-          SELECT 1 FROM public.seller_profiles 
-          WHERE OLD.id = ANY(seller_type) OR OLD.code = ANY(seller_type)
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'fk_product_categories_plan'
         ) THEN
-          RAISE EXCEPTION 'Foreign Key Violation: Cannot delete category "%" because it is referenced in seller_profiles.', OLD.id
-            USING ERRCODE = 'foreign_key_violation';
+          ALTER TABLE public.product_categories
+            ADD CONSTRAINT fk_product_categories_plan FOREIGN KEY (plan_id)
+            REFERENCES public.membership_plans(id)
+            ON UPDATE CASCADE
+            ON DELETE RESTRICT;
         END IF;
-        RETURN OLD;
-      END;
-      $$ LANGUAGE plpgsql;
+      END $$;
 
-      DROP TRIGGER IF EXISTS trg_prevent_seller_category_delete ON public.seller_categories;
+      -- Nullify any orphaned payment_id before enforcing FK: seller_category_access.payment_id -> payments.id
+      UPDATE public.seller_category_access
+      SET payment_id = NULL
+      WHERE payment_id IS NOT NULL
+        AND payment_id NOT IN (SELECT id FROM public.payments);
 
-      CREATE TRIGGER trg_prevent_seller_category_delete
-      BEFORE DELETE ON public.seller_categories
-      FOR EACH ROW EXECUTE FUNCTION prevent_seller_category_delete();
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'fk_seller_cat_access_payment'
+        ) THEN
+          ALTER TABLE public.seller_category_access
+            ADD CONSTRAINT fk_seller_cat_access_payment FOREIGN KEY (payment_id)
+            REFERENCES public.payments(id)
+            ON DELETE SET NULL;
+        END IF;
+      END $$;
+
+      -- 6. Drop obsolete seller_categories table, legacy triggers/functions, and dead user columns
+      DROP TRIGGER IF EXISTS trg_seller_profiles_check_categories ON public.seller_profiles;
+      DROP TABLE IF EXISTS public.seller_categories CASCADE;
+      DROP FUNCTION IF EXISTS check_seller_type_category_fk() CASCADE;
+      DROP FUNCTION IF EXISTS prevent_seller_category_delete() CASCADE;
+
+      ALTER TABLE public.users
+        DROP COLUMN IF EXISTS sub_type,
+        DROP COLUMN IF EXISTS application_id;
+
+      -- Drop legacy product columns now handled dynamically via products.dynamic_fields
+      ALTER TABLE public.products
+        DROP COLUMN IF EXISTS variety,
+        DROP COLUMN IF EXISTS quality_grade,
+        DROP COLUMN IF EXISTS size,
+        DROP COLUMN IF EXISTS other_attributes;
+      -- edit end here 
     `);
 
     console.log('[DATABASE] Migration completed successfully in Supabase.');

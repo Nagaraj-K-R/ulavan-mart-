@@ -1,10 +1,22 @@
 import crypto from 'node:crypto';
 import * as productRepository from '../repositories/product.repository.js';
 import * as userRepository from '../repositories/user.repository.js';
+import * as categoryRepository from '../repositories/category.repository.js';
+import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 import { supabase } from '../config/supabase.js';
 
 const IMAGES_BUCKET = 'product_images';
 const CERTIFICATES_BUCKET = 'product_certificates';
+
+const compactObj = (obj = {}) => {
+  const clean = {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (v !== null && v !== undefined && String(v).trim() !== '') {
+      clean[k] = typeof v === 'string' ? v.trim() : v;
+    }
+  }
+  return clean;
+};
 
 /**
  * Service: Create a new product listing (Draft or Submitted for Review)
@@ -20,7 +32,7 @@ export const createProductService = async (sellerId, payload = {}) => {
   }
 
   const cleanName = String(payload.name || payload.productName || '').trim();
-  const cleanCategory = String(payload.category || payload.productCategory || '').trim();
+  const cleanCategoryInput = String(payload.categoryId || payload.category || payload.productCategory || '').trim();
 
   if (!cleanName) {
     const error = new Error('Product name is required.');
@@ -28,7 +40,7 @@ export const createProductService = async (sellerId, payload = {}) => {
     throw error;
   }
 
-  if (!cleanCategory) {
+  if (!cleanCategoryInput) {
     const error = new Error('Product category is required.');
     error.statusCode = 400;
     throw error;
@@ -39,43 +51,106 @@ export const createProductService = async (sellerId, payload = {}) => {
   const allowedStatuses = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'PUBLISHED', 'REJECTED', 'INACTIVE'];
   const status = allowedStatuses.includes(rawStatus) ? rawStatus : 'DRAFT';
 
+  // Resolve authoritative category from product_categories by id, code, or name
+  const allCategories = await categoryRepository.findAllActiveWithPlans();
+  const normInput = cleanCategoryInput.toLowerCase();
+  const matchedCategory = allCategories.find(
+    (c) =>
+      String(c.id).toLowerCase() === normInput ||
+      String(c.code || '').toLowerCase() === normInput ||
+      String(c.name).toLowerCase() === normInput
+  );
+
+  if (!matchedCategory) {
+    const error = new Error('Selected product category is invalid or inactive.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // Enforce category unlock & required dynamic fields when submitting for review
+  const dynamicFields =
+    payload.dynamicFields && typeof payload.dynamicFields === 'object' && !Array.isArray(payload.dynamicFields)
+      ? payload.dynamicFields
+      : {};
+
+  if (status === 'SUBMITTED') {
+    const hasAccess = await sellerCategoryAccessRepo.hasCategoryAccess(sellerId, matchedCategory.id);
+    if (!hasAccess) {
+      const error = new Error(`Category "${matchedCategory.name}" is locked. Please unlock it before submitting.`);
+      error.statusCode = 403;
+      error.code = 'CATEGORY_LOCKED';
+      throw error;
+    }
+
+    // Validate Admin-configured required fields from category.formSchema
+    const schema = Array.isArray(matchedCategory.formSchema) ? matchedCategory.formSchema : [];
+    for (const field of schema) {
+      if (field.required) {
+        const val = dynamicFields[field.key];
+        if (val === undefined || val === null || String(val).trim() === '') {
+          const error = new Error(`Field "${field.label}" is required for ${matchedCategory.name}.`);
+          error.statusCode = 400;
+          throw error;
+        }
+      }
+    }
+  }
+
+  const cleanCategory = matchedCategory.name;
+
+  // Idempotency guard: prevent accidental double-click duplicate creation within 10 seconds
+  const recentMatches = await productRepository.findBySeller(sellerId, { search: cleanName });
+  const nowMs = Date.now();
+  const recentDuplicate = recentMatches.find(
+    (p) =>
+      String(p.name || '').trim().toLowerCase() === cleanName.toLowerCase() &&
+      p.categoryId === matchedCategory.id &&
+      p.status === status &&
+      p.createdAt &&
+      nowMs - new Date(p.createdAt).getTime() < 10000
+  );
+  if (recentDuplicate) {
+    return {
+      success: true,
+      message: status === 'SUBMITTED' ? 'Product submitted for review successfully.' : 'Product saved as draft.',
+      product: recentDuplicate,
+    };
+  }
+
   // Section 1: Basic Information
+  const subcategory = payload.subcategory || payload.productSubcategory ? String(payload.subcategory || payload.productSubcategory).trim() : null;
   const productType = payload.productType ? String(payload.productType).trim() : null;
-  const variety = payload.variety ? String(payload.variety).trim() : null;
-  const qualityGrade = payload.qualityGrade ? String(payload.qualityGrade).trim() : null;
-  const size = payload.size ? String(payload.size).trim() : null;
   const description = String(payload.description || payload.productDescription || '').trim();
 
   // Section 2: Product Images Gallery
   const images = Array.isArray(payload.images) ? payload.images : [];
 
-  // Section 3: Origin and Location
-  const originLocation = payload.originLocation || {
-    placeOfOrigin: payload.placeOfOrigin || null,
-    productionLocation: payload.productionLocation || null,
-    processingLocation: payload.processingLocation || null,
-    manufacturingLocation: payload.manufacturingLocation || null,
-    sellerLocation: payload.sellerLocation || null,
-  };
+  // Section 3: Origin and Location (strip null/empty keys)
+  const originLocation = compactObj(
+    payload.originLocation || {
+      placeOfOrigin: payload.placeOfOrigin,
+      productionLocation: payload.productionLocation,
+    }
+  );
 
-  // Section 4: Minimum Order Quantity & Availability
-  const moq = payload.moq || {
-    quantity: payload.moqQuantity || payload.quantity || null,
-    unit: payload.moqUnit || payload.unit || 'kg',
-    variesBy: payload.moqVariesBy || payload.variesBy || null,
-    availability: payload.availability || 'Available',
-  };
+  // Section 4: Minimum Order Quantity & Availability (strip null/empty keys)
+  const moq = compactObj(
+    payload.moq || {
+      quantity: payload.moqQuantity || payload.quantity,
+      unit: payload.moqUnit || payload.unit || 'kg',
+      availability: payload.availability || 'Available',
+    }
+  );
 
-  // Section 5: Processing, Manufacturing & Packaging
-  const processing = payload.processing || {
-    processingDetails: payload.processingDetails || null,
-    manufacturingDetails: payload.manufacturingDetails || null,
-    packagingDetails: payload.packagingDetails || null,
-  };
+  // Section 5: Packaging details (strip null/empty keys)
+  const processing = compactObj(
+    payload.processing || {
+      packagingDetails: payload.packagingDetails,
+    }
+  );
 
-  // Section 6: Dynamic Specifications and Other Attributes
+  // Section 6: Specifications
   const specifications = Array.isArray(payload.specifications) ? payload.specifications : [];
-  const otherAttributes = Array.isArray(payload.otherAttributes) ? payload.otherAttributes : [];
 
   // Section 7: Certifications
   const certifications = Array.isArray(payload.certifications) ? payload.certifications : [];
@@ -86,18 +161,17 @@ export const createProductService = async (sellerId, payload = {}) => {
     id: productId,
     sellerId,
     name: cleanName,
+    categoryId: matchedCategory.id,
     category: cleanCategory,
+    subcategory,
+    dynamicFields,
     productType,
-    variety,
-    qualityGrade,
-    size,
     description: description || 'No description provided.',
     status,
     originLocation,
     moq,
     processing,
     specifications,
-    otherAttributes,
     images,
     certifications,
   });
@@ -204,18 +278,20 @@ export const updateProductService = async (id, sellerId, payload = {}) => {
 
   if (payload.name || payload.productName) updateData.name = String(payload.name || payload.productName).trim();
   if (payload.category || payload.productCategory) updateData.category = String(payload.category || payload.productCategory).trim();
+  if (payload.subcategory !== undefined || payload.productSubcategory !== undefined) {
+    updateData.subcategory = payload.subcategory || payload.productSubcategory || null;
+  }
+  if (payload.dynamicFields && typeof payload.dynamicFields === 'object') {
+    updateData.dynamicFields = payload.dynamicFields;
+  }
   if (payload.productType !== undefined) updateData.productType = payload.productType;
-  if (payload.variety !== undefined) updateData.variety = payload.variety;
-  if (payload.qualityGrade !== undefined) updateData.qualityGrade = payload.qualityGrade;
-  if (payload.size !== undefined) updateData.size = payload.size;
   if (payload.description || payload.productDescription) updateData.description = String(payload.description || payload.productDescription).trim();
   if (payload.status) updateData.status = String(payload.status).toUpperCase();
 
-  if (payload.originLocation) updateData.originLocation = payload.originLocation;
-  if (payload.moq) updateData.moq = payload.moq;
-  if (payload.processing) updateData.processing = payload.processing;
+  if (payload.originLocation) updateData.originLocation = compactObj(payload.originLocation);
+  if (payload.moq) updateData.moq = compactObj(payload.moq);
+  if (payload.processing) updateData.processing = compactObj(payload.processing);
   if (payload.specifications) updateData.specifications = payload.specifications;
-  if (payload.otherAttributes) updateData.otherAttributes = payload.otherAttributes;
   if (payload.images) updateData.images = payload.images;
   if (payload.certifications) updateData.certifications = payload.certifications;
 

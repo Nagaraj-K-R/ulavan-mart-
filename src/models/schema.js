@@ -59,6 +59,7 @@ export const documents = pgTable('documents', {
   mimeType: varchar('mime_type', { length: 50 }).notNull(),
   status: varchar('status', { length: 30 }).default('UPLOADED').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 /**
@@ -69,7 +70,6 @@ export const documents = pgTable('documents', {
 export const buyerProfiles = pgTable('buyer_profiles', {
   id: varchar('id', { length: 64 }).primaryKey(),
   userId: varchar('user_id', { length: 64 }).references(() => users.id).unique().notNull(),
-  buyerType: varchar('buyer_type', { length: 255 }).notNull(),
   buyerType: varchar('buyer_type', { length: 255 }).notNull(),
 
   // Unified Identity & Brand
@@ -138,7 +138,6 @@ export const applications = pgTable('applications', {
   id: varchar('id', { length: 64 }).primaryKey(),
   userId: varchar('user_id', { length: 64 }).references(() => users.id).notNull(),
   role: varchar('role', { length: 30 }).notNull(),
-  subType: varchar('sub_type', { length: 255 }).notNull(),
   subType: varchar('sub_type', { length: 255 }).notNull(),
   profilePayload: jsonb('profile_payload').default({}),
   documents: jsonb('documents'),
@@ -211,31 +210,55 @@ export const membershipPlans = pgTable('membership_plans', {
 });
 
 /**
- * 9. Seller Categories Table
- * Authoritative master taxonomy for seller classifications linked to membership plans via Foreign Key.
+ * 9. Product Categories Table (Unified Master Category Schema)
+ * Stores Admin-managed categories, subcategories, pricing plan link,
+ * onboarding required documents, onboarding compliance fields, and dynamic Add-Product form fields.
  */
-export const sellerCategories = pgTable('seller_categories', {
-  id: varchar('id', { length: 50 }).primaryKey(),
-  code: varchar('code', { length: 50 }).unique().notNull(),
-  name: varchar('name', { length: 100 }).notNull(),
-  planId: varchar('plan_id', { length: 50 }).references(() => membershipPlans.id, { onDelete: 'restrict', onUpdate: 'cascade' }).notNull(),
+export const productCategories = pgTable('product_categories', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  // Unique short code used for URLs/slugs and backward compatibility
+  code: varchar('code', { length: 64 }).unique(),
+  name: varchar('name', { length: 100 }).notNull().unique(),
+  description: text('description'),
+  // Links this category to a membership_plans row for Razorpay pricing
+  planId: varchar('plan_id', { length: 50 }).references(() => membershipPlans.id, {
+    onDelete: 'restrict',
+    onUpdate: 'cascade',
+  }).default('SELLER_ANNUAL').notNull(),
+  // List of subcategory strings managed by Admin (e.g. ["Paddy / Rice", "Millets"])
+  subcategories: jsonb('subcategories').default([]).notNull(),
+  // Document types required during Seller Onboarding when this category is selected
   requiredDocuments: jsonb('required_documents').default([]).notNull(),
+  // Dynamic form field definitions rendered in Add Product Step 2
+  formSchema: jsonb('form_schema').default([]).notNull(),
+  // Dynamic compliance/onboarding field definitions rendered in Seller Onboarding
+  onboardingSchema: jsonb('onboarding_schema').default([]).notNull(),
+  // Controls display order in Onboarding, Add Product, and Buyer filters
+  sortOrder: integer('sort_order').default(0).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 /**
- * 10. Product Categories Table
- * Dynamic categories loaded from the database so Admins can add or update them.
+ * 11. Seller Category Access Table
+ * Tracks which categories each seller has paid for / unlocked,
+ * supporting per-category unlocking, expiry, and renewal.
  */
-export const productCategories = pgTable('product_categories', {
+export const sellerCategoryAccess = pgTable('seller_category_access', {
   id: varchar('id', { length: 64 }).primaryKey(),
-  name: varchar('name', { length: 100 }).notNull().unique(),
-  description: text('description'),
-  isActive: boolean('is_active').default(true).notNull(),
+  sellerId: varchar('seller_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  categoryId: varchar('category_id', { length: 64 }).references(() => productCategories.id, { onDelete: 'restrict' }).notNull(),
+  // Links back to the payment record that unlocked this category
+  paymentId: varchar('payment_id', { length: 64 }).references(() => payments.id, { onDelete: 'set null' }),
+  status: varchar('status', { length: 30 }).default('ACTIVE').notNull(),
+  unlockedAt: timestamp('unlocked_at').defaultNow().notNull(),
+  expiresAt: timestamp('expires_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+// --- edited end here 
+
 
 /**
  * 10. Products Table
@@ -247,11 +270,15 @@ export const products = pgTable('products', {
   id: varchar('id', { length: 64 }).primaryKey(),
   sellerId: varchar('seller_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
   name: varchar('name', { length: 255 }).notNull(),
+  // edit start
+    // Foreign key to product_categories.id so renaming a category never breaks existing products
+  categoryId: varchar('category_id', { length: 64 }).references(() => productCategories.id, { onDelete: 'restrict' }),
+  // Stores key-value answers for Admin-defined dynamic fields from category.form_schema
+  dynamicFields: jsonb('dynamic_fields').default({}).notNull(),
+  // edit end here 
   category: varchar('category', { length: 100 }).notNull(),
+  subcategory: varchar('subcategory', { length: 100 }),
   productType: varchar('product_type', { length: 100 }),
-  variety: varchar('variety', { length: 100 }),
-  qualityGrade: varchar('quality_grade', { length: 50 }),
-  size: varchar('size', { length: 100 }),
   description: text('description').notNull(),
   status: varchar('status', { length: 30 }).default('DRAFT').notNull(),
 
@@ -261,12 +288,11 @@ export const products = pgTable('products', {
   // Section 4: Minimum Order Quantity & Availability
   moq: jsonb('moq').default({}).notNull(),
 
-  // Section 5: Processing, Manufacturing and Packaging
+  // Section 5: Packaging details
   processing: jsonb('processing').default({}).notNull(),
 
-  // Section 6: Dynamic Specifications and Other Attributes
+  // Section 6: Specifications
   specifications: jsonb('specifications').default([]).notNull(),
-  otherAttributes: jsonb('other_attributes').default([]).notNull(),
 
   // Section 2: Product Images Gallery
   images: jsonb('images').default([]).notNull(),

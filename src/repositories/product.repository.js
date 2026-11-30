@@ -63,7 +63,7 @@ export const findBySeller = async (sellerId, filters = {}) => {
       or(
         ilike(products.name, term),
         ilike(products.productType, term),
-        ilike(products.variety, term)
+        ilike(products.subcategory, term)
       )
     );
   }
@@ -177,7 +177,7 @@ export const findPublicApproved = async (filters = {}) => {
       or(
         ilike(products.name, term),
         ilike(products.productType, term),
-        ilike(products.variety, term)
+        ilike(products.subcategory, term)
       )
     );
   }

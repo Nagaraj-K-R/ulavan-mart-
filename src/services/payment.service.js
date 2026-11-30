@@ -3,13 +3,13 @@ import { razorpayClient, getRazorpayKeyId } from '../config/razorpay.js';
 import * as planRepository from '../repositories/plan.repository.js';
 import * as paymentRepository from '../repositories/payment.repository.js';
 import * as userRepository from '../repositories/user.repository.js';
-import * as sellerCategoryRepository from '../repositories/sellerCategory.repository.js';
 import * as applicationRepository from '../repositories/application.repository.js';
 import {
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from '../utils/cryptoSecurity.js';
-
+import * as categoryRepository from '../repositories/category.repository.js';
+import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 /**
  * Format paise into decimal Rupee string (e.g. 36500 -> "365.00")
  * @param {number} paise
@@ -132,16 +132,9 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
       },
     };
   }
-
+  // edit start here
   // Seller Payment Flow
-  if (user.sellerPaid) {
-    const error = new Error('You already have an active Seller membership. Duplicate payment rejected.');
-    error.statusCode = 409;
-    error.code = 'MEMBERSHIP_ALREADY_ACTIVE';
-    throw error;
-  }
-
-  // 2. Resolve target seller classifications
+  // 1. Resolve target categories from request or latest onboarding application
   let targetCategories = [];
   if (Array.isArray(categories) && categories.length > 0) {
     targetCategories = categories;
@@ -151,22 +144,49 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     // Zero Client Trust fallback: check user's latest submitted application
     const latestApp = await applicationRepository.findLatestByUserId(userId);
     if (latestApp && String(latestApp.role).toUpperCase() === 'SELLER') {
-      if (Array.isArray(latestApp.profilePayload?.selectedSellerTypes) && latestApp.profilePayload.selectedSellerTypes.length > 0) {
-        targetCategories = latestApp.profilePayload.selectedSellerTypes;
-      } else if (Array.isArray(latestApp.profilePayload?.selectedCategories) && latestApp.profilePayload.selectedCategories.length > 0) {
+      if (Array.isArray(latestApp.profilePayload?.selectedCategories) && latestApp.profilePayload.selectedCategories.length > 0) {
         targetCategories = latestApp.profilePayload.selectedCategories;
       } else if (Array.isArray(latestApp.profilePayload?.categoryIds) && latestApp.profilePayload.categoryIds.length > 0) {
         targetCategories = latestApp.profilePayload.categoryIds;
+      } else if (Array.isArray(latestApp.profilePayload?.selectedSellerTypes) && latestApp.profilePayload.selectedSellerTypes.length > 0) {
+        targetCategories = latestApp.profilePayload.selectedSellerTypes;
       } else if (latestApp.subType) {
         targetCategories = String(latestApp.subType).split(',').map((s) => s.trim()).filter(Boolean);
       }
     }
   }
 
-  // 3. Query authoritative category and plan pricing from Supabase PostgreSQL
-  let matchedCategories = [];
-  if (targetCategories.length > 0) {
-    matchedCategories = await sellerCategoryRepository.findByCodesOrNamesWithPlans(targetCategories);
+  // 2. Match target categories against unified product_categories table
+  const allActiveCategories = await categoryRepository.findAllActiveWithPlans();
+  const normalizedTargetSet = new Set(
+    targetCategories.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+  );
+
+  let matchedCategories = allActiveCategories.filter((cat) => {
+    const idMatch = normalizedTargetSet.has(String(cat.id || '').trim().toLowerCase());
+    const codeMatch = normalizedTargetSet.has(String(cat.code || '').trim().toLowerCase());
+    const nameMatch = normalizedTargetSet.has(String(cat.name || '').trim().toLowerCase());
+    return idMatch || codeMatch || nameMatch;
+  });
+
+  // 3. Duplicate protection: filter out categories the seller has ALREADY unlocked
+  const alreadyUnlocked = await sellerCategoryAccessRepo.findActiveBySellerId(userId);
+  const unlockedIdSet = new Set(alreadyUnlocked.map((u) => u.categoryId));
+
+  if (matchedCategories.length > 0) {
+    matchedCategories = matchedCategories.filter((cat) => !unlockedIdSet.has(cat.id));
+    if (matchedCategories.length === 0) {
+      const error = new Error('You have already unlocked all selected categories.');
+      error.statusCode = 409;
+      error.code = 'CATEGORIES_ALREADY_UNLOCKED';
+      throw error;
+    }
+  } else if (user.sellerPaid) {
+    // Only block if no new categories were requested AND seller already paid
+    const error = new Error('You already have an active Seller membership. Duplicate payment rejected.');
+    error.statusCode = 409;
+    error.code = 'MEMBERSHIP_ALREADY_ACTIVE';
+    throw error;
   }
 
   let totalAmountPaise = 0;
@@ -403,6 +423,24 @@ export const verifyRazorpayPaymentService = async ({
         sellerPaid: true,
       });
       console.log(`[PAYMENT] Activated SELLER account for user ${userId}. (sellerPaid=true, sellerOnboarded=true)`);
+
+      // Grant access in seller_category_access for every category paid in this order
+      const breakdownItems = Array.isArray(paymentRecord.metadata?.breakdown)
+        ? paymentRecord.metadata.breakdown
+        : [];
+      const paidCategoryIds = breakdownItems
+        .map((item) => item.id)
+        .filter((id) => typeof id === 'string' && id.startsWith('cat_'));
+
+      if (paidCategoryIds.length > 0) {
+        await sellerCategoryAccessRepo.grantCategoryAccess({
+          sellerId: userId,
+          categoryIds: paidCategoryIds,
+          paymentId: confirmedPayment.id,
+          durationDays: 365,
+        });
+        console.log(`[PAYMENT] Unlocked ${paidCategoryIds.length} category(s) for seller ${userId}:`, paidCategoryIds);
+      }
     }
   } catch (userErr) {
     console.warn(`[PAYMENT] Failed to update onboarding status for user ${userId}:`, userErr.message);

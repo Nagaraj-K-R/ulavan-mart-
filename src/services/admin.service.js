@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import * as adminRepository from '../repositories/admin.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
+import * as categoryRepository from '../repositories/category.repository.js';
 
 dotenv.config();
 
@@ -431,16 +432,23 @@ export const getAllSellersService = async () => {
 
   const sellerUserIds = new Set();
 
+  const allCategories = await categoryRepository.findAllWithPlans().catch(() => []);
+  const categoryNameMap = new Map();
+  for (const cat of allCategories) {
+    categoryNameMap.set(cat.id, cat.name);
+    if (cat.code) categoryNameMap.set(cat.code, cat.name);
+  }
+
   const formattedSellers = sellers.map((sp) => {
     sellerUserIds.add(sp.userId);
     const details = sp.categoryDetails || {};
     const app = latestAppByUser.get(sp.userId);
 
     const sellerTypes = Array.isArray(sp.sellerType)
-      ? sp.sellerType.map((code) => SELLER_CATEGORY_LABELS[code] || code)
+      ? sp.sellerType.map((code) => categoryNameMap.get(code) || SELLER_CATEGORY_LABELS[code] || code)
       : sp.sellerType
-      ? [SELLER_CATEGORY_LABELS[sp.sellerType] || sp.sellerType]
-      : ['Farmer & Cultivators'];
+      ? [categoryNameMap.get(sp.sellerType) || SELLER_CATEGORY_LABELS[sp.sellerType] || sp.sellerType]
+      : ['Agricultural Products'];
 
     const uiStatus =
       details.adminStatus ||

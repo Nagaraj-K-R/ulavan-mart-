@@ -1,7 +1,16 @@
 import crypto from 'node:crypto';
-import { eq, desc, and, or } from 'drizzle-orm';
+import { eq, desc, and, or, inArray } from 'drizzle-orm';
 import { db } from '../config/db.js';
-import { buyerProfiles, sellerProfiles, users, applications, documents } from '../models/schema.js';
+import {
+  buyerProfiles,
+  sellerProfiles,
+  users,
+  applications,
+  documents,
+  productCategories,
+  membershipPlans,
+  sellerCategoryAccess,
+} from '../models/schema.js';
 
 /**
  * Repository: Profile Data Access Layer
@@ -73,7 +82,7 @@ export const findSellerByUserId = async (userId) => {
 };
 
 /**
- * Find seller profile by user ID joined with authoritative seller_categories and membership_plans
+ * Find seller profile by user ID joined with unlocked product_categories & membership_plans
  * @param {string} userId
  * @returns {Promise<object|null>}
  */
@@ -81,29 +90,55 @@ export const findSellerWithCategories = async (userId) => {
   const profile = await findSellerByUserId(userId);
   if (!profile) return null;
 
-  const rawCats = Array.isArray(profile.sellerType)
-    ? profile.sellerType
-    : typeof profile.sellerType === 'string'
-      ? profile.sellerType.replace(/[{}]/g, '').split(',').map((s) => s.trim()).filter(Boolean)
-      : [];
+  // Prefer authoritative unlocked categories from seller_category_access
+  let connectedCategories = await db
+    .select({
+      id: productCategories.id,
+      code: productCategories.code,
+      name: productCategories.name,
+      planId: productCategories.planId,
+      requiredDocuments: productCategories.requiredDocuments,
+      planName: membershipPlans.name,
+      priceInPaise: membershipPlans.priceInPaise,
+      currency: membershipPlans.currency,
+      durationDays: membershipPlans.durationDays,
+    })
+    .from(sellerCategoryAccess)
+    .innerJoin(productCategories, eq(sellerCategoryAccess.categoryId, productCategories.id))
+    .leftJoin(membershipPlans, eq(productCategories.planId, membershipPlans.id))
+    .where(and(eq(sellerCategoryAccess.sellerId, userId), eq(sellerCategoryAccess.status, 'ACTIVE')));
 
-  let connectedCategories = [];
-  if (rawCats.length > 0) {
-    connectedCategories = await db
-      .select({
-        id: sellerCategories.id,
-        code: sellerCategories.code,
-        name: sellerCategories.name,
-        planId: sellerCategories.planId,
-        requiredDocuments: sellerCategories.requiredDocuments,
-        planName: membershipPlans.name,
-        priceInPaise: membershipPlans.priceInPaise,
-        currency: membershipPlans.currency,
-        durationDays: membershipPlans.durationDays,
-      })
-      .from(sellerCategories)
-      .innerJoin(membershipPlans, eq(sellerCategories.planId, membershipPlans.id))
-      .where(or(inArray(sellerCategories.id, rawCats), inArray(sellerCategories.code, rawCats)));
+  // Fallback: resolve from profile.sellerType if payment hasn't created access rows yet
+  if (connectedCategories.length === 0) {
+    const rawCats = Array.isArray(profile.sellerType)
+      ? profile.sellerType
+      : typeof profile.sellerType === 'string'
+        ? profile.sellerType.replace(/[{}]/g, '').split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+
+    if (rawCats.length > 0) {
+      connectedCategories = await db
+        .select({
+          id: productCategories.id,
+          code: productCategories.code,
+          name: productCategories.name,
+          planId: productCategories.planId,
+          requiredDocuments: productCategories.requiredDocuments,
+          planName: membershipPlans.name,
+          priceInPaise: membershipPlans.priceInPaise,
+          currency: membershipPlans.currency,
+          durationDays: membershipPlans.durationDays,
+        })
+        .from(productCategories)
+        .leftJoin(membershipPlans, eq(productCategories.planId, membershipPlans.id))
+        .where(
+          or(
+            inArray(productCategories.id, rawCats),
+            inArray(productCategories.code, rawCats),
+            inArray(productCategories.name, rawCats)
+          )
+        );
+    }
   }
 
   return {
