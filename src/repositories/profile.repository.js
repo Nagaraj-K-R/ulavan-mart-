@@ -351,15 +351,46 @@ export const findAllSellersWithUserDetails = async () => {
  * @returns {Promise<object|null>}
  */
 export const updateSellerById = async (id, updateData = {}) => {
-  const [existing] = await db
-    .select({
-      id: sellerProfiles.id,
-      userId: sellerProfiles.userId,
-      categoryDetails: sellerProfiles.categoryDetails,
-    })
-    .from(sellerProfiles)
-    .where(eq(sellerProfiles.id, id))
-    .limit(1);
+  let existing = null;
+  const cleanId = String(id || '').trim();
+
+  if (cleanId.startsWith('USR_')) {
+    const prefix = cleanId.replace(/^USR_/, '').toLowerCase();
+    const allUsers = await db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(or(eq(users.sellerOnboarded, true), eq(users.sellerPaid, true)));
+    const matchedUser = allUsers.find(
+      (u) => u.id.replace('usr_', '').slice(0, 8).toLowerCase() === prefix
+    );
+    if (matchedUser) {
+      const existingProfile = await findSellerByUserId(matchedUser.id);
+      if (existingProfile) {
+        existing = existingProfile;
+      } else {
+        const created = await upsertSeller(matchedUser.id, {
+          businessName: updateData.businessName || matchedUser.name || 'Registered Cultivator',
+          district: updateData.district || 'Tamil Nadu',
+          sellerType: ['Farmer'],
+          categoryDetails: {
+            ...(updateData.status ? { adminStatus: updateData.status } : {}),
+          },
+        });
+        existing = created;
+      }
+    }
+  } else {
+    const [found] = await db
+      .select({
+        id: sellerProfiles.id,
+        userId: sellerProfiles.userId,
+        categoryDetails: sellerProfiles.categoryDetails,
+      })
+      .from(sellerProfiles)
+      .where(eq(sellerProfiles.id, cleanId))
+      .limit(1);
+    existing = found || null;
+  }
 
   if (!existing) return null;
 
@@ -398,7 +429,7 @@ export const updateSellerById = async (id, updateData = {}) => {
   const [updated] = await db
     .update(sellerProfiles)
     .set(updatePayload)
-    .where(eq(sellerProfiles.id, id))
+    .where(eq(sellerProfiles.id, existing.id))
     .returning({
       id: sellerProfiles.id,
       userId: sellerProfiles.userId,
@@ -423,17 +454,108 @@ export const updateSellerById = async (id, updateData = {}) => {
             ? 'SUSPENDED'
             : 'PENDING_REVIEW';
 
-    await db
-      .update(applications)
-      .set({ overallStatus: normalizedAppStatus, updatedAt: now })
+    const existingApps = await db
+      .select({ id: applications.id })
+      .from(applications)
       .where(
         and(
           eq(applications.userId, existing.userId),
           eq(applications.role, 'SELLER')
         )
-      );
+      )
+      .limit(1);
+
+    if (existingApps.length > 0) {
+      await db
+        .update(applications)
+        .set({ overallStatus: normalizedAppStatus, updatedAt: now })
+        .where(
+          and(
+            eq(applications.userId, existing.userId),
+            eq(applications.role, 'SELLER')
+          )
+        );
+    } else {
+      await db.insert(applications).values({
+        id: `US_SELLER_${crypto.randomInt(100000, 999999)}`,
+        userId: existing.userId,
+        role: 'SELLER',
+        subType: 'Farmer',
+        profilePayload: {},
+        documents: {},
+        overallStatus: normalizedAppStatus,
+        adminComments: `Seller status updated to ${status} by Admin.`,
+        submittedAt: now,
+        updatedAt: now,
+      });
+    }
   }
 
   return updated || null;
+};
+
+/**
+ * Resolve authoritative seller onboarding & Admin approval status for a userId.
+ * Returns { hasSellerProfile, sellerApproved, sellerStatus }.
+ * A seller is approved ONLY if Admin set status to Approved / APPROVED.
+ * @param {string} userId
+ * @param {object} [userRecord]
+ */
+export const getSellerApprovalState = async (userId, userRecord = null) => {
+  const [sellerProfile, sellerAppRows] = await Promise.all([
+    findSellerByUserId(userId),
+    db
+      .select({
+        id: applications.id,
+        overallStatus: applications.overallStatus,
+      })
+      .from(applications)
+      .where(
+        and(
+          eq(applications.userId, userId),
+          eq(applications.role, 'SELLER')
+        )
+      )
+      .orderBy(desc(applications.submittedAt))
+      .limit(1),
+  ]);
+
+  const sellerApp = sellerAppRows[0] || null;
+  const hasSellerProfile = Boolean(
+    userRecord?.sellerOnboarded ||
+    userRecord?.sellerPaid ||
+    sellerProfile ||
+    sellerApp
+  );
+
+  if (!hasSellerProfile) {
+    return {
+      hasSellerProfile: false,
+      sellerApproved: false,
+      sellerStatus: null,
+    };
+  }
+
+  const adminStatusRaw = sellerProfile?.categoryDetails?.adminStatus;
+  const appStatusRaw = sellerApp?.overallStatus
+    ? String(sellerApp.overallStatus).toUpperCase()
+    : null;
+
+  let sellerStatus = 'Pending Review';
+  if (adminStatusRaw) {
+    sellerStatus = adminStatusRaw;
+  } else if (appStatusRaw === 'APPROVED') {
+    sellerStatus = 'Approved';
+  } else if (appStatusRaw === 'REJECTED') {
+    sellerStatus = 'Rejected';
+  } else if (appStatusRaw === 'SUSPENDED') {
+    sellerStatus = 'Suspended';
+  }
+
+  return {
+    hasSellerProfile: true,
+    sellerApproved: sellerStatus === 'Approved',
+    sellerStatus,
+  };
 };
 
