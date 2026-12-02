@@ -9,13 +9,16 @@ import {
   Package,
   Mail,
   CreditCard,
+  LockOpen,
   Bell,
   User,
   Settings,
   X,
   LogOut,
   ChevronRight,
+  ShoppingBag,
 } from "lucide-react";
+import { fetchCurrentUserProfile } from "@/services/paymentApi";
 
 export default function SellerSidebar({
   isOpen = false,
@@ -37,6 +40,29 @@ export default function SellerSidebar({
     }
     if (onClose) onClose();
     router.push("/login");
+  };
+
+  const handleSwitchToBuyer = async () => {
+    let isBuyerReady = false;
+    try {
+      const res = await fetchCurrentUserProfile();
+      if (res?.success && res.user) {
+        isBuyerReady = Boolean(res.user.buyerOnboarded || res.user.buyerPaid);
+      }
+    } catch {
+      // fallback to session storage
+    }
+    if (!isBuyerReady && typeof window !== "undefined") {
+      try {
+        const raw = sessionStorage.getItem("ulavan_user");
+        const u = raw ? JSON.parse(raw) : null;
+        isBuyerReady = Boolean(u?.buyerOnboarded || u?.buyerPaid);
+      } catch {
+        // ignore
+      }
+    }
+    if (onClose) onClose();
+    router.push(isBuyerReady ? "/buyer" : "/onboarding?role=buyer&step=1");
   };
 
   const navGroups = [
@@ -65,8 +91,13 @@ export default function SellerSidebar({
       label: "Account",
       items: [
         {
-          name: "Subscription & billing",
+          name: "Subscription",
           href: "/seller/subscription",
+          icon: LockOpen,
+        },
+        {
+          name: "Billing",
+          href: "/seller/billing",
           icon: CreditCard,
         },
         {
@@ -173,8 +204,20 @@ export default function SellerSidebar({
         ))}
       </nav>
 
-      {/* Sidebar Footer: Warm Cream Seller Card */}
-      <div className="p-3.5 border-t border-[#F5F5EB] shrink-0">
+      {/* Sidebar Footer: Switch to Buyer + Warm Cream Seller Card */}
+      <div className="p-3.5 border-t border-[#F5F5EB] shrink-0 space-y-2">
+        <button
+          type="button"
+          onClick={handleSwitchToBuyer}
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#ECF9C4] hover:bg-[#C5F340] text-[#0B3C26] border border-[#C5E37A] text-xs font-extrabold transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <ShoppingBag className="w-3.5 h-3.5 text-[#2D8A3E]" />
+            <span>Buyer Portal / Switch Role</span>
+          </span>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+        </button>
+
         <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-[#F5F5EB] border border-[#0B3C26]/10">
           <div className="w-9 h-9 rounded-xl bg-[#0B3C26] text-[#C5F340] font-extrabold text-xs flex items-center justify-center shrink-0">
             {(sellerName || "S").slice(0, 2).toUpperCase()}

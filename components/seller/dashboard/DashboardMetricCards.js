@@ -18,8 +18,8 @@ export default function DashboardMetricCards({ metrics }) {
       iconClass: "bg-[#ECF9C4] text-[#0B3C26]",
     },
     {
-      title: "Subscription",
-      href: "/seller/subscription",
+      title: "Billing & Plans",
+      href: "/seller/billing",
       icon: CreditCard,
       isStatus: true,
       value: metrics.subscription?.status || "Active",

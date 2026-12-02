@@ -110,19 +110,20 @@ export async function getEnquiryById(enquiryId) {
  * Seller responds to an existing enquiry strictly via backend API
  */
 export async function respondToEnquiry(enquiryId, responseInput) {
-  if (!responseInput.responseMessage || responseInput.responseMessage.trim().length < 3) {
+  const text =
+    typeof responseInput === "string"
+      ? responseInput
+      : responseInput?.responseMessage || responseInput?.message || "";
+  if (!text || text.trim().length < 2) {
     return { success: false, error: "Please enter a response message." };
   }
 
-  const payload = {
-    responseMessage: responseInput.responseMessage.trim(),
-    quotedPrice: responseInput.quotedPrice ? Number(responseInput.quotedPrice) : undefined,
-    availableQuantity: responseInput.availableQuantity || undefined,
-  };
-
-  return apiFetch(`/api/v1/enquiries/${encodeURIComponent(enquiryId)}/respond`, {
+  return apiFetch(`/api/v1/enquiries/${encodeURIComponent(enquiryId)}/messages`, {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      message: text.trim(),
+      senderRole: "SELLER",
+    }),
   });
 }
 

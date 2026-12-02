@@ -66,7 +66,14 @@ export function useRazorpayPayment() {
             : ["Farmer"];
 
         // 2. Step 1: Create Order on Backend (/api/v1/payments/create-order)
-        const orderRes = await createRazorpayOrder(activeCategories);
+        const resolvedPlanId = isBuyer
+          ? planId || "BUYER_ANNUAL"
+          : planId || "SELLER_ANNUAL";
+        const orderRes = await createRazorpayOrder(
+          isBuyer
+            ? { planId: resolvedPlanId }
+            : { planId: resolvedPlanId, categories: activeCategories }
+        );
 
         // Handle HTTP 409 Conflict: user already has an active membership for this role
         if (

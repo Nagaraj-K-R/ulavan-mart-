@@ -58,10 +58,23 @@ export const PRICING_PLANS = {
  * Calls POST /api/v1/payments/create-order with { categories: selectedCategories }
  * Backend fetches price from database, creates Razorpay order, returns { orderId, amount, currency, keyId, plan }
  */
-export async function createRazorpayOrder(selectedCategories = []) {
-  const categoriesList = Array.isArray(selectedCategories)
-    ? selectedCategories
-    : selectedCategories?.categories || (typeof selectedCategories === "string" ? [selectedCategories] : []);
+export async function createRazorpayOrder(input = []) {
+  const isPlanPayload =
+    input && typeof input === "object" && !Array.isArray(input) && input.planId;
+
+  if (isPlanPayload) {
+    return apiFetch("/api/v1/payments/create-order", {
+      method: "POST",
+      body: JSON.stringify({
+        planId: input.planId,
+        ...(Array.isArray(input.categories) ? { categories: input.categories } : {}),
+      }),
+    });
+  }
+
+  const categoriesList = Array.isArray(input)
+    ? input
+    : input?.categories || (typeof input === "string" ? [input] : []);
 
   return apiFetch("/api/v1/payments/create-order", {
     method: "POST",
@@ -124,3 +137,5 @@ export async function getPaymentHistory() {
     error: res.error || "Failed to fetch payment history.",
   };
 }
+
+export const fetchPaymentHistory = getPaymentHistory;

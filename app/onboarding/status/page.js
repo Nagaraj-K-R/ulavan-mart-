@@ -27,11 +27,21 @@ function ApplicationStatusContent() {
 
   const isBuyerApp = appId?.toUpperCase().includes("BUYER");
 
+  const role =
+    statusData?.payload?.role ||
+    (statusData?.buyerStatus && statusData?.sellerStatus
+      ? "BOTH"
+      : statusData?.sellerStatus
+      ? "SELLER"
+      : statusData
+      ? "BUYER"
+      : "SELLER");
+
   useEffect(() => {
-    if (isBuyerApp) {
+    if (isBuyerApp || (!isLoading && statusData && role === "BUYER")) {
       router.replace("/");
     }
-  }, [isBuyerApp, router]);
+  }, [isBuyerApp, isLoading, statusData, role, router]);
 
   useEffect(() => {
     let isSubscribed = true;
@@ -114,11 +124,7 @@ function ApplicationStatusContent() {
     );
   }
 
-  const role = statusData?.payload?.role || (statusData?.buyerStatus && statusData?.sellerStatus ? "BOTH" : statusData?.sellerStatus ? "SELLER" : "BUYER");
-  if (role === "BUYER") {
-    if (typeof window !== "undefined") {
-      router.replace("/");
-    }
+  if (statusData && role === "BUYER") {
     return null;
   }
   const isBoth = role === "BOTH";

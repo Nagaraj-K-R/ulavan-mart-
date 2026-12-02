@@ -31,7 +31,7 @@ export default function SubscriptionBanner({
 
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-3.5 shrink-0">
           <Link
-            href="/seller/subscription"
+            href="/seller/billing"
             className="flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-white border border-white/15 transition-colors"
           >
             <div className="relative w-12 h-12 flex items-center justify-center shrink-0">

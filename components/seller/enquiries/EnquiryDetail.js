@@ -52,14 +52,41 @@ export default function EnquiryDetail({
         </div>
       </div>
 
-      {/* Buyer Message Card */}
+      {/* Buyer Conversation Thread */}
       <div>
         <label className="block text-xs font-semibold text-[#3C5840] mb-1.5">
-          Buyer message
+          Enquiry conversation
         </label>
-        <div className="bg-[#F5F7EC] border border-[#DDE7CE] rounded-xl p-3.5 text-xs text-[#0B3C26] leading-relaxed">
-          {enquiry.message}
-        </div>
+        {Array.isArray(enquiry.messages) && enquiry.messages.length > 0 ? (
+          <div className="space-y-2 max-h-64 overflow-y-auto bg-[#F5F7EC] border border-[#DDE7CE] rounded-xl p-3.5">
+            {enquiry.messages.map((m) => {
+              const isSellerMsg = String(m.senderRole || "").toUpperCase() === "SELLER";
+              const timeStr = m.createdAt
+                ? new Date(m.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })
+                : "";
+              return (
+                <div
+                  key={m.id}
+                  className={`p-2.5 rounded-xl text-xs leading-relaxed ${
+                    isSellerMsg
+                      ? "bg-[#ECF9C4] border border-[#C5E37A] text-[#0B3C26] ml-6"
+                      : "bg-white border border-[#DDE7CE] text-[#0B3C26] mr-6"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-[#4E6D45] mb-1">
+                    <span>{isSellerMsg ? "You (Seller)" : enquiry.buyerName}</span>
+                    <span>{timeStr}</span>
+                  </div>
+                  <div>{m.message}</div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="bg-[#F5F7EC] border border-[#DDE7CE] rounded-xl p-3.5 text-xs text-[#0B3C26] leading-relaxed">
+            {enquiry.message}
+          </div>
+        )}
       </div>
 
       {/* Quantity & Intended Use */}
@@ -74,7 +101,7 @@ export default function EnquiryDetail({
         </div>
         <div>
           <span className="text-[#54754B] block text-[11px]">
-            Intended use (if given)
+            Delivery location (if given)
           </span>
           <span className="font-bold text-[#0B3C26] mt-0.5 block">
             {enquiry.intendedUse || "—"}
@@ -85,11 +112,22 @@ export default function EnquiryDetail({
       {/* Buyer Contact Details Box */}
       <div>
         <span className="block text-xs font-semibold text-[#3C5840] mb-1.5">
-          Buyer contact details
+          Buyer details
         </span>
-        <div className="bg-[#F2FAE0] border border-[#C5E37A] rounded-xl p-3 text-xs text-[#0B3C26] leading-relaxed">
-          What you can see here follows the platform&apos;s contact-visibility
-          rules, which are still to be defined.
+        <div className="bg-[#F2FAE0] border border-[#C5E37A] rounded-xl p-3 text-xs text-[#0B3C26] leading-relaxed space-y-0.5">
+          <div>
+            <strong>Location:</strong> {enquiry.buyerLocation || "India"}
+          </div>
+          {enquiry.buyerMobile && (
+            <div>
+              <strong>Mobile:</strong> {enquiry.buyerMobile}
+            </div>
+          )}
+          {enquiry.buyerEmail && (
+            <div>
+              <strong>Email:</strong> {enquiry.buyerEmail}
+            </div>
+          )}
         </div>
       </div>
 

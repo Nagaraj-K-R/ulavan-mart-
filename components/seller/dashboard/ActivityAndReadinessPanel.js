@@ -13,7 +13,7 @@ export default function ActivityAndReadinessPanel({
 
   const checklist = [
     { label: "Account verified", done: true, href: "/seller/profile" },
-    { label: "Annual seller pass active", done: true, href: "/seller/subscription" },
+    { label: "Annual seller pass active", done: true, href: "/seller/billing" },
     { label: "Publish first crop listing", done: hasProducts, href: "/seller/products/add" },
   ];
   const doneCount = checklist.filter((c) => c.done).length;

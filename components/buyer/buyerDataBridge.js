@@ -1,0 +1,208 @@
+"use client";
+
+import { fetchActiveCategories } from "@/services/categoryApi";
+import {
+  fetchMarketplaceProducts,
+  fetchBuyerAccess,
+  fetchBuyerSavedProducts,
+  toggleBuyerSavedProduct,
+  fetchBuyerProfile,
+  updateBuyerProfile,
+} from "@/services/buyerApi";
+import {
+  createEnquiry,
+  getBuyerEnquiries,
+  replyToEnquiryAsBuyer,
+} from "@/services/enquiryApi";
+import {
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  getPaymentHistory,
+  fetchCurrentUserProfile,
+} from "@/services/paymentApi";
+import { loadRazorpayScript } from "@/utils/loadRazorpay";
+
+export function createBuyerBackendBridge(navigate) {
+  const fetchInitialBundle = async () => {
+    const [
+      catsRes,
+      prodsRes,
+      accessRes,
+      savedRes,
+      enqRes,
+      profRes,
+      histRes,
+    ] = await Promise.all([
+      fetchActiveCategories().catch(() => null),
+      fetchMarketplaceProducts().catch(() => null),
+      fetchBuyerAccess().catch(() => null),
+      fetchBuyerSavedProducts().catch(() => null),
+      getBuyerEnquiries().catch(() => null),
+      fetchBuyerProfile().catch(() => null),
+      getPaymentHistory().catch(() => null),
+    ]);
+
+    const categories = Array.isArray(catsRes?.data)
+      ? catsRes.data
+      : Array.isArray(catsRes?.data?.categories)
+      ? catsRes.data.categories
+      : [];
+
+    const products = Array.isArray(prodsRes?.products) ? prodsRes.products : [];
+    const access = accessRes?.success && accessRes.data ? accessRes.data : {};
+    const savedProductIds =
+      savedRes?.success && Array.isArray(savedRes.data) ? savedRes.data : [];
+    const enquiries =
+      enqRes?.success && Array.isArray(enqRes.data) ? enqRes.data : [];
+    const profileBundle =
+      profRes?.success && profRes.data ? profRes.data : {};
+    const paymentHistory =
+      histRes?.success && Array.isArray(histRes.data) ? histRes.data : [];
+
+    return {
+      categories,
+      products,
+      access,
+      savedProductIds,
+      enquiries,
+      profileBundle,
+      paymentHistory,
+    };
+  };
+
+  const upgradeSellerSlots = async ({ buyerUser, onSuccess, onError }) => {
+    try {
+      const orderRes = await createRazorpayOrder({ planId: "BUYER_TOPUP_10" });
+      const orderData = orderRes?.data || orderRes?.raw?.data || orderRes;
+      const orderId = orderData?.orderId || orderData?.id;
+
+      if (!orderRes?.success || !orderId) {
+        throw new Error(
+          orderRes?.error || "Unable to create Razorpay order for +10 Sellers."
+        );
+      }
+
+      const razorpayKey =
+        orderData?.keyId ||
+        orderData?.key ||
+        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      const isLoaded = razorpayKey ? await loadRazorpayScript() : false;
+
+      if (
+        !isLoaded ||
+        !razorpayKey ||
+        typeof window === "undefined" ||
+        !window.Razorpay
+      ) {
+        throw new Error(
+          "Razorpay checkout could not be loaded. Check your connection and try again."
+        );
+      }
+
+      const options = {
+        key: razorpayKey,
+        amount: orderData?.amount || 1000,
+        currency: orderData?.currency || "INR",
+        name: "Ulavan Santhai",
+        description: "Add 10 More Seller Access Slots",
+        image: "/images/ulavan-santhai-emblem@2x.png",
+        order_id: orderId,
+        prefill: {
+          name: buyerUser?.name || "",
+          email: buyerUser?.email || "",
+          contact: buyerUser?.mobile || "",
+        },
+        theme: { color: "#0B3C26" },
+        handler: async function (response) {
+          try {
+            const verifyRes = await verifyRazorpayPayment({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              paymentMethod: response.method || "RAZORPAY_ONLINE",
+            });
+
+            if (!verifyRes?.success) {
+              throw new Error(
+                verifyRes?.error || "Payment verification failed."
+              );
+            }
+
+            if (onSuccess) {
+              await onSuccess({
+                transactionId:
+                  response.razorpay_payment_id ||
+                  verifyRes?.data?.paymentId ||
+                  orderId,
+              });
+            }
+          } catch (verifyErr) {
+            if (onError) {
+              onError(verifyErr?.message || "Payment verification failed.");
+            }
+          }
+        },
+        modal: {
+          ondismiss: function () {
+            if (onError) onError("");
+          },
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.open();
+    } catch (err) {
+      if (onError) {
+        onError(err?.message || "Payment initialization failed.");
+      }
+    }
+  };
+
+  const logout = () => {
+    if (typeof window !== "undefined") {
+      sessionStorage.clear();
+      localStorage.removeItem("ulavan_auth_token");
+      localStorage.removeItem("ulavan_registered_user");
+      localStorage.removeItem("token");
+      if (typeof navigate === "function") {
+        navigate("/login");
+      }
+    }
+  };
+
+  const openSellerPortal = async () => {
+    if (typeof window !== "undefined") {
+      let target = "/onboarding?role=seller&step=1";
+      try {
+        const res = await fetchCurrentUserProfile().catch(() => null);
+        if (res?.success && res.user && (res.user.sellerOnboarded || res.user.sellerPaid)) {
+          target = "/seller/dashboard";
+        } else {
+          const raw =
+            sessionStorage.getItem("ulavan_user") ||
+            sessionStorage.getItem("ulavan_registered_user") ||
+            localStorage.getItem("ulavan_registered_user");
+          const u = raw ? JSON.parse(raw) : null;
+          if (u?.sellerOnboarded || u?.sellerPaid) target = "/seller/dashboard";
+        }
+      } catch {
+        // default onboarding
+      }
+      if (typeof navigate === "function") {
+        navigate(target);
+      }
+    }
+  };
+
+  return {
+    fetchInitialBundle,
+    toggleSaved: toggleBuyerSavedProduct,
+    submitEnquiry: createEnquiry,
+    sendChatMessage: replyToEnquiryAsBuyer,
+    refreshEnquiries: getBuyerEnquiries,
+    updateProfile: updateBuyerProfile,
+    upgradeSellerSlots,
+    logout,
+    openSellerPortal,
+  };
+}

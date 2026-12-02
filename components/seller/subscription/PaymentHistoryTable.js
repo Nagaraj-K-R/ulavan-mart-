@@ -6,6 +6,7 @@ import StatusBadge from "../ui/StatusBadge";
 export default function PaymentHistoryTable({
   history = [],
   onRetryPayment,
+  onDownloadReceipt,
 }) {
   return (
     <div
@@ -62,6 +63,7 @@ export default function PaymentHistoryTable({
                   ) : (
                     <button
                       type="button"
+                      onClick={() => onDownloadReceipt && onDownloadReceipt(item)}
                       className="text-xs font-bold text-[#2D8A3E] hover:underline cursor-pointer"
                     >
                       Download receipt
@@ -119,6 +121,7 @@ export default function PaymentHistoryTable({
                       ) : (
                         <button
                           type="button"
+                          onClick={() => onDownloadReceipt && onDownloadReceipt(item)}
                           className="text-xs font-bold text-[#2D8A3E] hover:underline cursor-pointer"
                         >
                           Download receipt

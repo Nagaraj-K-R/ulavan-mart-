@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import "@/components/buyer/buyer.css";
 import { initBuyerRuntime } from "@/components/buyer/buyerRuntime";
 
 export default function BuyerPortal({ initialPage = "home", initialProductId = null }) {
+  const router = useRouter();
+
   useEffect(() => {
-    initBuyerRuntime(initialPage, initialProductId);
-  }, [initialPage, initialProductId]);
+    initBuyerRuntime(initialPage, initialProductId, (path) => router.push(path));
+  }, [initialPage, initialProductId, router]);
 
   return (
     <>

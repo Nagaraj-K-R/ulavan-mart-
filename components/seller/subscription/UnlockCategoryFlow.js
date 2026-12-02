@@ -6,127 +6,61 @@ import { ArrowLeft, CheckCircle2, FileCheck2, ShieldCheck } from "lucide-react";
 import DocumentUploader from "@/components/forms/DocumentUploader";
 import SellerSelect from "../ui/SellerSelect";
 
-export const STANDARD_SELLER_TYPES = [
-  "Farmer",
-  "Agricultural Producer",
-  "Organic Producer",
-  "Raw-Material Provider",
-  "Ingredient Producer",
-  "Manufacturer",
-  "Value-Added Manufacturer",
-  "Other",
-  "Agricultural Products",
-  "Organic Products",
-  "Agricultural Raw Materials",
-  "Agriculture-Derived Ingredients",
-  "Value-Added Products",
-];
-
 /**
- * Resolves required verification documents for unlocking a Seller classification.
+ * Resolves required verification documents dynamically from the Admin-configured
+ * PostgreSQL category (`requiredDocuments` array).
  */
-export function getUnlockDocRequirements(
-  category,
-  { hasFssai = "No", hasGst = "No" } = {}
-) {
-  if (!category) return [];
-  const isCustom = !STANDARD_SELLER_TYPES.includes(category);
-  const docs = [];
+export function getUnlockDocRequirements(categoryOrObj) {
+  if (!categoryOrObj || typeof categoryOrObj !== "object") return [];
+  const rawDocs = Array.isArray(categoryOrObj.requiredDocuments)
+    ? categoryOrObj.requiredDocuments
+    : [];
 
-  if (category === "Farmer" || category === "Agricultural Products") {
-    docs.push({
-      docType: "LAND_PROOF",
-      title: "Patta / Chitta Document",
-      description:
-        "Upload your official Patta / Chitta document for farm cultivation verification.",
-      required: true,
-    });
-  }
-
-  if (category === "Agricultural Producer") {
-    docs.push({
-      docType: "FPO_CERTIFICATE",
-      title: "FPO / Cooperative Registration Certificate",
-      description: "Certificate of Incorporation or Society Registration proof.",
-      required: true,
-    });
-  }
-
-  if (category === "Organic Producer" || category === "Organic Products") {
-    docs.push({
-      docType: "ORGANIC_CERTIFICATE",
-      title: "Organic Certification Document (NPOP / PGS-India)",
-      description:
-        "Upload valid NPOP scope certificate from an accredited organic certification agency.",
-      required: true,
-    });
-  }
-
-  if (category === "Other" || isCustom) {
-    docs.push({
-      docType: "ID_PROOF",
-      title:
-        category === "Other"
-          ? "PAN Card / Government Identity Proof"
-          : "Identity Proof (Aadhaar Card / Voter ID / PAN)",
-      description:
-        category === "Other"
-          ? "Upload valid Business or Proprietor PAN Card proof."
-          : "Government identity proof of the account owner or registered business.",
-      required: true,
-    });
-  }
-
-  if (isCustom) {
-    docs.push({
-      docType: "BANK_PASSBOOK",
-      title: "Bank Account Passbook / Cancelled Cheque",
-      description:
-        "Required for direct farm-gate settlement with buyers with 0% platform commission.",
-      required: true,
-    });
-  }
-
-  if (
-    category === "Manufacturer" ||
-    category === "Value-Added Manufacturer" ||
-    category === "Value-Added Products" ||
-    ((category === "Ingredient Producer" ||
-      category === "Agriculture-Derived Ingredients") &&
-      hasFssai === "Yes")
-  ) {
-    docs.push({
-      docType: "FSSAI_LICENSE",
-      title: "FSSAI Food Safety License Certificate",
-      description:
-        "Mandatory state or central FSSAI registration certificate for food products.",
-      required: true,
-    });
-  }
-
-  if (
-    category === "Raw-Material Provider" ||
-    category === "Agricultural Raw Materials" ||
-    category === "Ingredient Producer" ||
-    category === "Agriculture-Derived Ingredients" ||
-    category === "Manufacturer" ||
-    category === "Other" ||
-    (isCustom && hasGst === "Yes") ||
-    (category === "Agricultural Producer" && hasGst === "Yes")
-  ) {
-    docs.push({
-      docType: "GST_CERTIFICATE",
-      title: "GST Registration Certificate (Form REG-06)",
-      description: "Upload valid GST registration certificate for your business.",
-      required: true,
-    });
-  }
-
-  return docs;
+  return rawDocs
+    .map((item, idx) => {
+      if (!item) return null;
+      if (typeof item === "string") {
+        const cleanTitle = item.trim();
+        if (!cleanTitle) return null;
+        const docType =
+          cleanTitle
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_")
+            .replace(/^_|_$/g, "") || `DOC_${idx + 1}`;
+        return {
+          docType,
+          title: cleanTitle,
+          description: `Upload valid ${cleanTitle} document for verification.`,
+          required: true,
+        };
+      }
+      if (typeof item === "object") {
+        const title = item.title || item.label || item.name || item.docType || `Document ${idx + 1}`;
+        const docType =
+          item.docType ||
+          item.type ||
+          title
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_")
+            .replace(/^_|_$/g, "") ||
+          `DOC_${idx + 1}`;
+        return {
+          docType,
+          title,
+          description:
+            item.description || `Upload valid ${title} document for verification.`,
+          required: item.required !== false,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
 }
 
 export default function UnlockCategoryFlow({
   unlockCategory = "",
+  categoryObj = null,
+  planPrice = "₹365",
   lockedCategoryOptions = [],
   unlockedCategories = [],
   requestedAlreadyUnlocked = false,
@@ -135,21 +69,18 @@ export default function UnlockCategoryFlow({
   uploadedDocs = {},
   onUploadSuccess,
   onRemoveDoc,
-  hasFssai = "No",
-  onHasFssaiChange,
-  hasGst = "No",
-  onHasGstChange,
+  onboardingDetails = {},
+  onOnboardingDetailChange,
+  showComplianceErrors = false,
   docRequirements = [],
+  areDocsUploaded = false,
+  missingComplianceLabels = [],
   areRequiredDocsReady = false,
   unlockResult = null,
 }) {
-  const isCustomCategory =
-    Boolean(unlockCategory) && !STANDARD_SELLER_TYPES.includes(unlockCategory);
-  const showFssaiToggle =
-    unlockCategory === "Ingredient Producer" ||
-    unlockCategory === "Agriculture-Derived Ingredients";
-  const showGstToggle =
-    unlockCategory === "Agricultural Producer" || isCustomCategory;
+  const onboardingSchema = Array.isArray(categoryObj?.onboardingSchema)
+    ? categoryObj.onboardingSchema
+    : [];
 
   if (unlockResult) {
     return (
@@ -201,13 +132,21 @@ export default function UnlockCategoryFlow({
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={onClearUnlock}
-            className="px-4 py-2.5 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer text-center"
-          >
-            Back to Subscription Overview
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onClearUnlock}
+              className="px-4 py-2.5 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer text-center"
+            >
+              Browse All Categories
+            </button>
+            <Link
+              href="/seller/billing"
+              className="px-4 py-2.5 bg-[#F5F7EC] hover:bg-[#ECF9C4] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors text-center"
+            >
+              View in Billing
+            </Link>
+          </div>
           <Link
             href={`/seller/products/add?unlocked=${encodeURIComponent(
               unlockResult.category
@@ -235,7 +174,7 @@ export default function UnlockCategoryFlow({
             </span>
           </div>
           <p className="text-xs text-[#4E6D45]">
-            Upload the required verification documents below first, then complete the ₹365 payment to unlock{" "}
+            Upload the required verification documents below first, then complete the {planPrice} payment to unlock{" "}
             <strong className="text-[#0B3C26]">{unlockCategory || "your category"}</strong>.
           </p>
         </div>
@@ -254,7 +193,7 @@ export default function UnlockCategoryFlow({
               onClick={onClearUnlock}
               className="px-3 py-1.5 rounded-xl border border-[#DDE7CE] bg-[#F5F7EC] hover:bg-[#ECF9C4] text-[11px] font-bold text-[#0B3C26] transition-colors cursor-pointer"
             >
-              Renew Plan Only
+              All Categories
             </button>
           )}
         </div>
@@ -264,40 +203,40 @@ export default function UnlockCategoryFlow({
       <div className="grid grid-cols-2 gap-2.5">
         <div
           className={`p-3 rounded-xl border flex items-center gap-2.5 ${
-            areRequiredDocsReady
+            areDocsUploaded
               ? "bg-[#F2FAE0] border-[#8DC63F]"
               : "bg-[#ECF9C4] border-[#C5E37A]"
           }`}
         >
           <span
             className={`w-6 h-6 rounded-full text-[11px] font-extrabold flex items-center justify-center shrink-0 ${
-              areRequiredDocsReady
+              areDocsUploaded
                 ? "bg-[#2D8A3E] text-white"
                 : "bg-[#0B3C26] text-white"
             }`}
           >
-            {areRequiredDocsReady ? "✓" : "1"}
+            {areDocsUploaded ? "✓" : "1"}
           </span>
           <div className="min-w-0">
             <div className="text-xs font-bold text-[#0B3C26] truncate">
               Upload Documents
             </div>
             <div className="text-[10px] text-[#4E6D45]">
-              {areRequiredDocsReady ? "Ready for payment" : "Required first"}
+              {areDocsUploaded ? "Documents uploaded" : "Required first"}
             </div>
           </div>
         </div>
 
         <div
           className={`p-3 rounded-xl border flex items-center gap-2.5 ${
-            areRequiredDocsReady
+            areDocsUploaded
               ? "bg-[#ECF9C4] border-[#C5E37A]"
               : "bg-[#F5F7EC] border-[#DDE7CE] opacity-75"
           }`}
         >
           <span
             className={`w-6 h-6 rounded-full text-[11px] font-extrabold flex items-center justify-center shrink-0 ${
-              areRequiredDocsReady
+              areDocsUploaded
                 ? "bg-[#0B3C26] text-white"
                 : "bg-[#DDE7CE] text-[#54754B]"
             }`}
@@ -306,10 +245,10 @@ export default function UnlockCategoryFlow({
           </span>
           <div className="min-w-0">
             <div className="text-xs font-bold text-[#0B3C26] truncate">
-              Pay ₹365 &amp; Unlock
+              Pay {planPrice} &amp; Unlock
             </div>
             <div className="text-[10px] text-[#4E6D45]">
-              {areRequiredDocsReady ? "Enabled on Pay card" : "Locked until docs uploaded"}
+              {areDocsUploaded ? "Enabled on Pay card" : "Locked until docs uploaded"}
             </div>
           </div>
         </div>
@@ -323,14 +262,22 @@ export default function UnlockCategoryFlow({
               <strong>{requestedAlreadyUnlocked}</strong> is already unlocked on your Seller account.
             </span>
           </div>
-          <Link
-            href={`/seller/products/add?unlocked=${encodeURIComponent(
-              requestedAlreadyUnlocked
-            )}`}
-            className="text-xs font-extrabold text-[#2D8A3E] hover:underline"
-          >
-            Use in Add Product &rarr;
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link
+              href={`/seller/products/add?unlocked=${encodeURIComponent(
+                requestedAlreadyUnlocked
+              )}`}
+              className="text-xs font-extrabold text-[#2D8A3E] hover:underline"
+            >
+              Use in Add Product &rarr;
+            </Link>
+            <Link
+              href="/seller/billing"
+              className="text-xs font-bold text-[#0B3C26] hover:underline"
+            >
+              View in Billing
+            </Link>
+          </div>
         </div>
       )}
 
@@ -378,58 +325,136 @@ export default function UnlockCategoryFlow({
         </div>
       </div>
 
-      {/* Conditional Applicability Radios matching Onboarding rules */}
-      {unlockCategory && (showFssaiToggle || showGstToggle) && (
-        <div className="p-3.5 rounded-xl bg-[#F5F7EC] border border-[#DDE7CE] space-y-3 text-xs">
-          {showFssaiToggle && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-[#0B3C26]">
-                Do you have an FSSAI Food License?
-              </span>
-              <div className="flex items-center gap-4">
-                {["Yes", "No"].map((opt) => (
-                  <label
-                    key={opt}
-                    className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-[#3C5840]"
-                  >
-                    <input
-                      type="radio"
-                      name="unlockHasFssai"
-                      checked={hasFssai === opt}
-                      onChange={() => onHasFssaiChange?.(opt)}
-                      className="accent-[#2D8A3E]"
-                    />
-                    <span>{opt}</span>
+      {/* Dynamic Admin-configured Compliance Questions (onboardingSchema) */}
+      {unlockCategory && onboardingSchema.length > 0 && (
+        <div
+          id="unlock-compliance-section"
+          className={`p-3.5 rounded-xl border space-y-3 text-xs transition-colors ${
+            showComplianceErrors && missingComplianceLabels.length > 0
+              ? "bg-[#FDF2F2] border-red-300"
+              : "bg-[#F5F7EC] border-[#DDE7CE]"
+          }`}
+        >
+          <div className="text-[11px] font-extrabold text-[#0B3C26] uppercase tracking-wide">
+            Compliance &amp; License Details
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {onboardingSchema.map((field) => {
+              const val = onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "");
+              if (field.type === "yesno") {
+                const followUpVal = field.followUpKey
+                  ? onboardingDetails?.[field.followUpKey] ?? ""
+                  : "";
+                return (
+                  <div key={field.key} className="sm:col-span-2 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#0B3C26]">
+                        {field.label}
+                        {field.required && <span className="text-[#C53030] ml-0.5">*</span>}
+                      </span>
+                      <div className="flex items-center gap-4">
+                        {["Yes", "No"].map((opt) => (
+                          <label key={opt} className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-[#3C5840]">
+                            <input
+                              type="radio"
+                              name={`unlock_${field.key}`}
+                              checked={val === opt}
+                              onChange={() => onOnboardingDetailChange?.(field.key, opt)}
+                              className="accent-[#2D8A3E]"
+                            />
+                            <span>{opt}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    {val === "Yes" && field.followUpKey && (() => {
+                      const followUpErr =
+                        showComplianceErrors && field.required && !String(followUpVal || "").trim();
+                      return (
+                        <div className="space-y-1">
+                          <input
+                            type="text"
+                            placeholder={field.followUpLabel || "Enter license / registration number"}
+                            value={followUpVal}
+                            onChange={(e) => onOnboardingDetailChange?.(field.followUpKey, e.target.value)}
+                            className={`w-full px-3 py-2 bg-white rounded-xl text-xs text-[#0B3C26] border ${
+                              followUpErr
+                                ? "border-red-400 ring-2 ring-red-100"
+                                : "border-[#D2DFC0]"
+                            }`}
+                          />
+                          {followUpErr && (
+                            <span className="text-[10px] font-semibold text-[#C53030] block">
+                              Please enter {field.followUpLabel || "this detail"}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+              }
+              if (field.type === "select") {
+                const hasErr =
+                  showComplianceErrors && field.required && !String(val || "").trim();
+                return (
+                  <div key={field.key} className="min-w-0">
+                    <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
+                      {field.label}
+                      {field.required && <span className="text-[#C53030] ml-0.5">*</span>}
+                    </label>
+                    <select
+                      value={val}
+                      onChange={(e) => onOnboardingDetailChange?.(field.key, e.target.value)}
+                      className={`w-full px-3 py-2 bg-white rounded-xl text-xs text-[#0B3C26] border ${
+                        hasErr
+                          ? "border-red-400 ring-2 ring-red-100"
+                          : "border-[#D2DFC0]"
+                      }`}
+                    >
+                      <option value="">Select {field.label}</option>
+                      {(field.options || []).map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {hasErr && (
+                      <span className="text-[10px] font-semibold text-[#C53030] mt-1 block">
+                        Please select {field.label}
+                      </span>
+                    )}
+                  </div>
+                );
+              }
+              const textErr =
+                showComplianceErrors && field.required && !String(val || "").trim();
+              return (
+                <div key={field.key} className="min-w-0">
+                  <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
+                    {field.label}
+                    {field.required && <span className="text-[#C53030] ml-0.5">*</span>}
                   </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {showGstToggle && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-[#0B3C26]">
-                Are you GST Registered?
-              </span>
-              <div className="flex items-center gap-4">
-                {["Yes", "No"].map((opt) => (
-                  <label
-                    key={opt}
-                    className="inline-flex items-center gap-1.5 cursor-pointer font-semibold text-[#3C5840]"
-                  >
-                    <input
-                      type="radio"
-                      name="unlockHasGst"
-                      checked={hasGst === opt}
-                      onChange={() => onHasGstChange?.(opt)}
-                      className="accent-[#2D8A3E]"
-                    />
-                    <span>{opt}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
+                  <input
+                    type={field.type || "text"}
+                    value={val}
+                    onChange={(e) => onOnboardingDetailChange?.(field.key, e.target.value)}
+                    placeholder={`Enter ${field.label.toLowerCase()}`}
+                    className={`w-full px-3 py-2 bg-white rounded-xl text-xs text-[#0B3C26] border ${
+                      textErr
+                        ? "border-red-400 ring-2 ring-red-100"
+                        : "border-[#D2DFC0]"
+                    }`}
+                  />
+                  {textErr && (
+                    <span className="text-[10px] font-semibold text-[#C53030] mt-1 block">
+                      Please enter {field.label}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -474,8 +499,12 @@ export default function UnlockCategoryFlow({
           }`}
         >
           {areRequiredDocsReady
-            ? `✓ Documents uploaded for "${unlockCategory}". Click "Pay ₹365 & Unlock" on the payment card to complete activation.`
-            : `Please upload the required document(s) above first. Payment will unlock automatically once verification documents are attached.`}
+            ? docRequirements.length === 0
+              ? `✓ All requirements met for "${unlockCategory}". Click "Pay ${planPrice} & Unlock" on the payment card to activate.`
+              : `✓ All documents and details completed for "${unlockCategory}". Click "Pay ${planPrice} & Unlock" on the payment card to complete activation.`
+            : areDocsUploaded && missingComplianceLabels.length > 0
+            ? `✓ Documents uploaded! Please select/fill required compliance detail(s): ${missingComplianceLabels.join(", ")} above to unlock payment.`
+            : `Please upload the required document(s) and complete required compliance details above to unlock payment.`}
         </div>
       )}
     </div>

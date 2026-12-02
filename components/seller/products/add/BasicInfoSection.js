@@ -56,7 +56,9 @@ export default function BasicInfoSection({
       value: cat.name,
       label: cat.name,
       locked: !(unlockedSet.has(cat.id) || unlockedSet.has(cat.name)),
-      priceRupees: cat.priceRupees || 365,
+      priceRupees: cat.priceInPaise
+        ? Math.round(Number(cat.priceInPaise) / 100)
+        : cat.priceRupees || 365,
     })),
   ];
 

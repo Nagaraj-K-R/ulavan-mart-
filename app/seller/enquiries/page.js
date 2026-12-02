@@ -1,20 +1,81 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { Search } from "lucide-react";
 import EnquiryList from "@/components/seller/enquiries/EnquiryList";
 import EnquiryDetail from "@/components/seller/enquiries/EnquiryDetail";
+import { getSellerEnquiries, respondToEnquiry } from "@/services/enquiryApi";
+
+function mapDbEnquiryToSellerUi(row) {
+  const rawStatus = String(row.status || "SENT").toUpperCase();
+  const status = rawStatus === "RESPONDED" ? "Replied" : "New";
+  const created = row.updatedAt || row.createdAt;
+  const dateLabel = created
+    ? new Date(created).toLocaleDateString("en-IN", { dateStyle: "medium" })
+    : "Recent";
+  const timeLabel = created
+    ? new Date(created).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
+    : "Recent";
+
+  return {
+    id: row.id,
+    buyerName: row.buyerName || "Buyer",
+    buyerType: row.buyerType || "Buyer",
+    buyerLocation: row.buyerLocation || row.deliveryLocation || "India",
+    buyerEmail: row.buyerEmail || "",
+    buyerMobile: row.buyerMobile || "",
+    productName: row.productTitle || "Product Enquiry",
+    enquiryType: row.productCategory || "Sourcing",
+    message: row.message || "",
+    quantityRequired: row.requestedQuantity || "—",
+    intendedUse: row.deliveryLocation ? `Delivery: ${row.deliveryLocation}` : "—",
+    receivedDate: dateLabel,
+    timeAgo: timeLabel,
+    status,
+    messages: Array.isArray(row.messages) ? row.messages : [],
+  };
+}
 
 export default function BuyerEnquiriesPage() {
   const [enquiries, setEnquiries] = useState([]);
-  const [selectedId, setSelectedId] = useState("enq-1");
+  const [isLoading, setIsLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState("");
   const [filterTab, setFilterTab] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [replyText, setReplyText] = useState("");
+  const [isSending, setIsSending] = useState(false);
   const [feedbackNotice, setFeedbackNotice] = useState("");
 
+  const loadEnquiries = useCallback(async () => {
+    const res = await getSellerEnquiries().catch(() => null);
+    if (res?.success && Array.isArray(res.data)) {
+      const mapped = res.data.map(mapDbEnquiryToSellerUi);
+      setEnquiries(mapped);
+      setSelectedId((prev) =>
+        prev && mapped.some((m) => m.id === prev) ? prev : mapped[0]?.id || ""
+      );
+    }
+    setIsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    const init = async () => {
+      if (!isMounted) return;
+      await loadEnquiries();
+    };
+    init();
+    const timer = setInterval(() => {
+      if (isMounted) loadEnquiries();
+    }, 15000);
+    return () => {
+      isMounted = false;
+      clearInterval(timer);
+    };
+  }, [loadEnquiries]);
+
   const selectedEnquiry = useMemo(() => {
-    return enquiries.find((e) => e.id === selectedId) || enquiries[0];
+    return enquiries.find((e) => e.id === selectedId) || enquiries[0] || null;
   }, [enquiries, selectedId]);
 
   const filteredList = useMemo(() => {
@@ -33,21 +94,25 @@ export default function BuyerEnquiriesPage() {
     });
   }, [enquiries, filterTab, searchQuery]);
 
-  const handleSendResponse = () => {
-    if (!replyText.trim()) return;
-    setEnquiries((prev) =>
-      prev.map((e) =>
-        e.id === selectedId ? { ...e, status: "Replied" } : e
-      )
-    );
-    setReplyText("");
-    setFeedbackNotice("Response sent successfully.");
-    setTimeout(() => setFeedbackNotice(""), 3500);
+  const handleSendResponse = async () => {
+    if (!replyText.trim() || !selectedEnquiry || isSending) return;
+    setIsSending(true);
+    const res = await respondToEnquiry(selectedEnquiry.id, replyText.trim());
+    setIsSending(false);
+    if (res?.success) {
+      setReplyText("");
+      setFeedbackNotice("Response sent and saved to database.");
+      await loadEnquiries();
+      setTimeout(() => setFeedbackNotice(""), 3500);
+    } else {
+      setFeedbackNotice(res?.error || "Failed to send response.");
+      setTimeout(() => setFeedbackNotice(""), 4000);
+    }
   };
 
   const handleSaveDraft = () => {
     if (!replyText.trim()) return;
-    setFeedbackNotice("Draft saved successfully.");
+    setFeedbackNotice("Draft ready. Click Send response when ready to deliver.");
     setTimeout(() => setFeedbackNotice(""), 3000);
   };
 
@@ -116,26 +181,32 @@ export default function BuyerEnquiriesPage() {
       </div>
 
       {/* Split Master-Detail Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-        <div className="lg:col-span-5 min-w-0">
-          <EnquiryList
-            enquiries={filteredList}
-            selectedId={selectedId}
-            onSelectEnquiry={setSelectedId}
-          />
+      {isLoading ? (
+        <div className="bg-white border border-[#DDE7CE] rounded-2xl p-8 text-center text-xs text-[#54754B]">
+          Loading buyer enquiries from database...
         </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+          <div className="lg:col-span-5 min-w-0">
+            <EnquiryList
+              enquiries={filteredList}
+              selectedId={selectedEnquiry?.id || ""}
+              onSelectEnquiry={setSelectedId}
+            />
+          </div>
 
-        <div className="lg:col-span-7 min-w-0">
-          <EnquiryDetail
-            enquiry={selectedEnquiry}
-            replyText={replyText}
-            onReplyChange={setReplyText}
-            feedbackNotice={feedbackNotice}
-            onSaveDraft={handleSaveDraft}
-            onSendResponse={handleSendResponse}
-          />
+          <div className="lg:col-span-7 min-w-0">
+            <EnquiryDetail
+              enquiry={selectedEnquiry}
+              replyText={replyText}
+              onReplyChange={setReplyText}
+              feedbackNotice={feedbackNotice}
+              onSaveDraft={handleSaveDraft}
+              onSendResponse={handleSendResponse}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Explanatory Footnote */}
       <p className="text-xs text-[#6B7280] leading-relaxed">

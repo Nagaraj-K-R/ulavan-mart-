@@ -299,6 +299,15 @@ function AddProductFormContent() {
     [dbCategories, effectiveProductCategory]
   );
 
+  const pendingUnlockPriceRupees = useMemo(() => {
+    if (!pendingUnlockCategory) return 365;
+    const cat = dbCategories.find(
+      (c) => c.name === pendingUnlockCategory || c.id === pendingUnlockCategory
+    );
+    if (cat?.priceInPaise) return Math.round(Number(cat.priceInPaise) / 100);
+    return cat?.priceRupees || 365;
+  }, [dbCategories, pendingUnlockCategory]);
+
   const dynamicFormSchema = useMemo(
     () => (Array.isArray(selectedCategoryObj?.formSchema) ? selectedCategoryObj.formSchema : []),
     [selectedCategoryObj]
@@ -1251,13 +1260,13 @@ function AddProductFormContent() {
                   </strong>
                   . To add products under{" "}
                   <strong className="text-[#0B3C26]">{pendingUnlockCategory}</strong>,
-                  continue to Subscription &amp; Payments to upload the required documents before paying ₹365.
+                  continue to Subscription &amp; Payments to upload the required documents before paying ₹{pendingUnlockPriceRupees}.
                 </>
               ) : (
                 <>
                   To add products under{" "}
                   <strong className="text-[#0B3C26]">{pendingUnlockCategory}</strong>,
-                  continue to Subscription &amp; Payments to upload verification documents and pay ₹365.
+                  continue to Subscription &amp; Payments to upload verification documents and pay ₹{pendingUnlockPriceRupees}.
                 </>
               )}
             </p>
@@ -1269,10 +1278,10 @@ function AddProductFormContent() {
                 </div>
               )}
               <div className="text-sm sm:text-base font-extrabold text-[#0B3C26]">
-                {pendingUnlockCategory} • ₹365
+                {pendingUnlockCategory} • ₹{pendingUnlockPriceRupees}
               </div>
               <div className="text-[11px] text-[#4E6D45] font-medium">
-                Subscription &amp; Payments &rarr; Upload Docs &rarr; Pay ₹365
+                Subscription &amp; Payments &rarr; Upload Docs &rarr; Pay ₹{pendingUnlockPriceRupees}
               </div>
             </div>
 

@@ -1,85 +1,99 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import CurrentSubscriptionCard from "@/components/seller/subscription/CurrentSubscriptionCard";
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { LockOpen, ArrowRight, CheckCircle2, Receipt, FileCheck2 } from "lucide-react";
 import RenewPlanCard from "@/components/seller/subscription/RenewPlanCard";
-import PaymentFlowSteps from "@/components/seller/subscription/PaymentFlowSteps";
-import PaymentResultCards from "@/components/seller/subscription/PaymentResultCards";
-import PaymentHistoryTable from "@/components/seller/subscription/PaymentHistoryTable";
 import UnlockCategoryFlow, {
   getUnlockDocRequirements,
 } from "@/components/seller/subscription/UnlockCategoryFlow";
-import {
-  PRODUCT_CATEGORIES,
-  CATEGORY_TO_STORAGE_CODES,
-} from "@/components/seller/products/add/BasicInfoSection";
 import { useSessionUser } from "@/services/sessionAuth";
 import {
-  getDynamicSellerProfile,
-  getSellerProfile,
-  getSellerUnlockedCategories,
-  updateSellerProfile,
-} from "@/services/sellerApi";
-import { getSellerCategories } from "@/services/categoryStorage";
+  fetchActiveCategories,
+  fetchSellerUnlockedCategories,
+} from "@/services/categoryApi";
+import { getSellerProfile, updateSellerProfile } from "@/services/sellerApi";
 import { submitApplication } from "@/services/onboardingApi";
 import {
   createRazorpayOrder,
   verifyRazorpayPayment,
-  submitRolePayment,
   fetchCurrentUserProfile,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
 
 function SellerSubscriptionContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const unlockParam = searchParams.get("unlock") || "";
 
   const sessionUser = useSessionUser();
-  const [sellerCategories, setSellerCategories] = useState(getSellerCategories);
+  const [dbCategories, setDbCategories] = useState([]);
+  const [isLoadingCategories, setIsLoadingCategories] = useState(true);
+  const [unlockedCategoryIds, setUnlockedCategoryIds] = useState([]);
+  const [categorySubscriptions, setCategorySubscriptions] = useState([]);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
 
-  // Sync dynamic admin categories + live backend seller profile
-  useEffect(() => {
-    const syncCategories = () => {
-      setSellerCategories(getSellerCategories());
-    };
-    window.addEventListener("ulavan_categories_updated", syncCategories);
-    window.addEventListener("storage", syncCategories);
-
-    let isMounted = true;
-    Promise.all([
+  const loadSubscriptionData = useCallback(async () => {
+    const [catRes, unlockedRes, sellerRes, userRes] = await Promise.all([
+      fetchActiveCategories().catch(() => null),
+      fetchSellerUnlockedCategories().catch(() => null),
       getSellerProfile().catch(() => null),
       fetchCurrentUserProfile().catch(() => null),
-    ]).then(([sellerRes, userRes]) => {
+    ]);
+
+    const cats = Array.isArray(catRes?.data)
+      ? catRes.data
+      : Array.isArray(catRes?.data?.categories)
+      ? catRes.data.categories
+      : [];
+    setDbCategories(cats);
+
+    const unlockedIds =
+      unlockedRes?.raw?.categoryIds ||
+      (Array.isArray(unlockedRes?.data)
+        ? unlockedRes.data.map((item) => item.categoryId).filter(Boolean)
+        : []);
+    setUnlockedCategoryIds(unlockedIds);
+
+    const subs = Array.isArray(unlockedRes?.raw?.subscriptions)
+      ? unlockedRes.raw.subscriptions
+      : [];
+    setCategorySubscriptions(subs);
+
+    const sellerObj =
+      sellerRes?.success && sellerRes.data
+        ? sellerRes.data.seller ||
+          sellerRes.data.profile ||
+          sellerRes.data.user ||
+          sellerRes.data
+        : null;
+    const userObj = userRes?.success && userRes.user ? userRes.user : null;
+
+    if (sellerObj || userObj) {
+      setLiveProfileUser({
+        ...(userObj || {}),
+        ...(sellerObj || {}),
+        sellerData: {
+          ...(userObj?.sellerData || {}),
+          ...(sellerObj?.sellerData || {}),
+        },
+      });
+    }
+    setIsLoadingCategories(false);
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    const init = async () => {
       if (!isMounted) return;
-      const sellerObj =
-        sellerRes?.success && sellerRes.data
-          ? sellerRes.data.seller ||
-            sellerRes.data.profile ||
-            sellerRes.data.user ||
-            sellerRes.data
-          : null;
-      const userObj = userRes?.success && userRes.user ? userRes.user : null;
-
-      if (sellerObj || userObj) {
-        setLiveProfileUser({
-          ...(userObj || {}),
-          ...(sellerObj || {}),
-          sellerData: {
-            ...(userObj?.sellerData || {}),
-            ...(sellerObj?.sellerData || {}),
-          },
-        });
-      }
-    });
-
+      await loadSubscriptionData();
+    };
+    init();
     return () => {
       isMounted = false;
-      window.removeEventListener("ulavan_categories_updated", syncCategories);
-      window.removeEventListener("storage", syncCategories);
     };
-  }, []);
+  }, [loadSubscriptionData]);
 
   const mergedUser = useMemo(() => {
     if (!liveProfileUser) return sessionUser;
@@ -92,12 +106,6 @@ function SellerSubscriptionContent() {
         sessionUser?.sellerTypes?.length > 0
           ? sessionUser.sellerTypes
           : liveProfileUser.sellerTypes || null,
-      unlockedCategories: Array.from(
-        new Set([
-          ...(sessionUser?.unlockedCategories || []),
-          ...(liveProfileUser.unlockedCategories || []),
-        ])
-      ),
       sellerData: {
         ...(liveProfileUser.sellerData || {}),
         ...(sessionUser?.sellerData || {}),
@@ -105,432 +113,446 @@ function SellerSubscriptionContent() {
     };
   }, [sessionUser, liveProfileUser]);
 
-  const profile = useMemo(
-    () => getDynamicSellerProfile(mergedUser),
-    [mergedUser]
+  const unlockedIdSet = useMemo(
+    () => new Set(unlockedCategoryIds),
+    [unlockedCategoryIds]
   );
 
-  const unlockedCategories = useMemo(() => {
-    const rawUnlocked = getSellerUnlockedCategories(mergedUser, sellerCategories);
-    const rawSet = new Set(rawUnlocked);
+  const expiredCategoryNameSet = useMemo(
+    () =>
+      new Set(
+        categorySubscriptions
+          .filter((s) => s.isExpired && s.name)
+          .map((s) => s.name)
+      ),
+    [categorySubscriptions]
+  );
 
-    return PRODUCT_CATEGORIES.filter((prodCat) => {
-      if (rawSet.has(prodCat)) return true;
-      const mappedCodes = CATEGORY_TO_STORAGE_CODES[prodCat] || [];
-      return mappedCodes.some((code) => rawSet.has(code));
-    });
-  }, [mergedUser, sellerCategories]);
+  const unlockedCategories = useMemo(
+    () =>
+      dbCategories
+        .filter((cat) => unlockedIdSet.has(cat.id))
+        .map((cat) => cat.name),
+    [dbCategories, unlockedIdSet]
+  );
 
-  const lockedCategoryOptions = useMemo(() => {
-    const unlockedSet = new Set(unlockedCategories);
-    return PRODUCT_CATEGORIES.filter((name) => !unlockedSet.has(name)).map(
-      (name) => ({ value: name, label: name })
-    );
-  }, [unlockedCategories]);
+  const lockedCategoryCards = useMemo(
+    () => dbCategories.filter((cat) => !unlockedIdSet.has(cat.id)),
+    [dbCategories, unlockedIdSet]
+  );
+
+  const lockedCategoryOptions = useMemo(
+    () =>
+      lockedCategoryCards.map((cat) => ({
+        value: cat.name,
+        label: cat.name,
+      })),
+    [lockedCategoryCards]
+  );
 
   const normalizedUnlockParam = useMemo(() => {
-    if (!unlockParam) return "";
-    if (PRODUCT_CATEGORIES.includes(unlockParam)) return unlockParam;
-    return (
-      PRODUCT_CATEGORIES.find((prodCat) =>
-        (CATEGORY_TO_STORAGE_CODES[prodCat] || []).includes(unlockParam)
-      ) || ""
+    if (!unlockParam || dbCategories.length === 0) return "";
+    const target = unlockParam.trim().toLowerCase();
+    const matched = dbCategories.find(
+      (cat) =>
+        cat.name?.trim().toLowerCase() === target ||
+        cat.code?.trim().toLowerCase() === target ||
+        cat.id?.trim().toLowerCase() === target
     );
-  }, [unlockParam]);
+    return matched ? matched.name : "";
+  }, [unlockParam, dbCategories]);
 
-  // Manual selection overrides URL param cleanly; "__NONE__" switches back to renewal mode
-  const [manualUnlockCategory, setManualUnlockCategory] = useState(null);
+  // Scope manual selection & unlock result to current URL param so stale state never overrides ?unlock=
+  const [manualSelection, setManualSelection] = useState(null);
   const [uploadedDocs, setUploadedDocs] = useState({});
-  const [hasFssai, setHasFssai] = useState("No");
-  const [hasGst, setHasGst] = useState("No");
+  const [onboardingDetails, setOnboardingDetails] = useState({});
+  const [showComplianceErrors, setShowComplianceErrors] = useState(false);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentNotice, setPaymentNotice] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [unlockResult, setUnlockResult] = useState(null);
-  const [extraHistory, setExtraHistory] = useState([]);
 
-  // Restore local session payment records safely after mount
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    let isMounted = true;
-    Promise.resolve().then(() => {
-      if (!isMounted) return;
-      try {
-        const storedHistory = sessionStorage.getItem("ulavan_seller_payment_history");
-        if (storedHistory) {
-          const parsed = JSON.parse(storedHistory);
-          if (Array.isArray(parsed)) {
-            setExtraHistory(parsed);
-          }
-        }
-      } catch {
-        // ignore invalid stored history
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const effectiveManualCategory =
+    manualSelection && manualSelection.forParam === unlockParam
+      ? manualSelection.value
+      : null;
+
+  const activeUnlockResult =
+    unlockResult && unlockResult.forParam === unlockParam ? unlockResult : null;
 
   const activeUnlockCategory = useMemo(() => {
-    if (unlockResult) return unlockResult.category;
-    if (manualUnlockCategory === "__NONE__") return "";
-    if (manualUnlockCategory) return manualUnlockCategory;
+    if (activeUnlockResult) return activeUnlockResult.category;
+    if (effectiveManualCategory === "__NONE__") return "";
+    if (effectiveManualCategory) return effectiveManualCategory;
     if (normalizedUnlockParam && !unlockedCategories.includes(normalizedUnlockParam)) {
       return normalizedUnlockParam;
     }
     return "";
-  }, [manualUnlockCategory, normalizedUnlockParam, unlockedCategories, unlockResult]);
+  }, [
+    effectiveManualCategory,
+    normalizedUnlockParam,
+    unlockedCategories,
+    activeUnlockResult,
+  ]);
 
   const requestedAlreadyUnlocked =
-    !unlockResult &&
-    !manualUnlockCategory &&
+    !activeUnlockResult &&
+    !effectiveManualCategory &&
     Boolean(normalizedUnlockParam) &&
     unlockedCategories.includes(normalizedUnlockParam)
       ? normalizedUnlockParam
       : "";
 
+  const activeUnlockCategoryObj = useMemo(() => {
+    if (!activeUnlockCategory) return null;
+    return (
+      dbCategories.find((cat) => cat.name === activeUnlockCategory) || null
+    );
+  }, [dbCategories, activeUnlockCategory]);
+
+  const activeCategoryPriceRupees = useMemo(() => {
+    if (activeUnlockCategoryObj?.priceInPaise) {
+      return Math.round(Number(activeUnlockCategoryObj.priceInPaise) / 100);
+    }
+    return 365;
+  }, [activeUnlockCategoryObj]);
+
+  const planPriceLabel = `₹${activeCategoryPriceRupees}`;
+
   const docRequirements = useMemo(
-    () => getUnlockDocRequirements(activeUnlockCategory, { hasFssai, hasGst }),
-    [activeUnlockCategory, hasFssai, hasGst]
+    () => getUnlockDocRequirements(activeUnlockCategoryObj),
+    [activeUnlockCategoryObj]
+  );
+
+  const areDocsUploaded = useMemo(() => {
+    if (!activeUnlockCategoryObj) return false;
+    return docRequirements
+      .filter((d) => d.required)
+      .every((d) => Boolean(uploadedDocs[d.docType]));
+  }, [activeUnlockCategoryObj, docRequirements, uploadedDocs]);
+
+  const complianceChecklist = useMemo(() => {
+    if (!activeUnlockCategoryObj) return [];
+    const schema = Array.isArray(activeUnlockCategoryObj.onboardingSchema)
+      ? activeUnlockCategoryObj.onboardingSchema
+      : [];
+    return schema
+      .filter((f) => f.required)
+      .map((f) => {
+        let completed = false;
+        let label = f.label || f.key;
+        if (f.type === "yesno") {
+          const val = onboardingDetails?.[f.key] ?? "No";
+          if (val === "Yes" && f.followUpKey) {
+            completed = Boolean(String(onboardingDetails?.[f.followUpKey] ?? "").trim());
+            if (!completed) {
+              label = f.followUpLabel || f.label || f.key;
+            }
+          } else {
+            completed = true;
+          }
+        } else {
+          completed = Boolean(String(onboardingDetails?.[f.key] ?? "").trim());
+        }
+        return {
+          key: f.key,
+          label,
+          completed,
+        };
+      });
+  }, [activeUnlockCategoryObj, onboardingDetails]);
+
+  const missingComplianceLabels = useMemo(
+    () => complianceChecklist.filter((c) => !c.completed).map((c) => c.label),
+    [complianceChecklist]
   );
 
   const areRequiredDocsReady =
-    Boolean(activeUnlockCategory) &&
-    docRequirements.length > 0 &&
-    docRequirements
-      .filter((d) => d.required)
-      .every((d) => Boolean(uploadedDocs[d.docType]));
+    Boolean(activeUnlockCategoryObj) &&
+    areDocsUploaded &&
+    missingComplianceLabels.length === 0;
 
-  const basePaymentHistory = useMemo(() => {
-    const paymentObj = sessionUser?.sellerPayment || sessionUser?.payment;
-    if (sessionUser?.isPaid || sessionUser?.sellerPaid || paymentObj) {
-      return [
-        {
-          id: paymentObj?.invoiceNumber || "TXN-VERIFIED-01",
-          date: "Active Plan",
-          amount: `₹${paymentObj?.amount || 365}`,
-          paymentType: "Seller subscription",
-          status: "Success",
-          transactionId:
-            paymentObj?.transactionId ||
-            paymentObj?.invoiceNumber ||
-            "TXN-VERIFIED-01",
-          subscriptionDetails: "Seller plan · 1 year · Active",
-          receiptAction: "Download receipt",
-        },
-      ];
-    }
-    return [];
-  }, [sessionUser]);
-
-  const paymentHistory = useMemo(() => {
-    const seen = new Set();
-    const combined = [...extraHistory, ...basePaymentHistory].filter((item) => {
-      const key = item.transactionId || item.id;
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    return combined;
-  }, [extraHistory, basePaymentHistory]);
-
-  const handleSelectUnlockCategory = (cat) => {
-    setManualUnlockCategory(cat);
+  const handleSelectUnlockCategory = (catName) => {
+    setManualSelection({ forParam: catName, value: catName });
     setUploadedDocs({});
-    setHasFssai("No");
-    setHasGst("No");
+    setOnboardingDetails({});
+    setShowComplianceErrors(false);
     setPaymentError("");
     setPaymentNotice("");
     setUnlockResult(null);
+    router.replace(`/seller/subscription?unlock=${encodeURIComponent(catName)}`, {
+      scroll: false,
+    });
   };
 
   const handleClearUnlock = () => {
-    setManualUnlockCategory("__NONE__");
+    setManualSelection({ forParam: "", value: "__NONE__" });
     setUploadedDocs({});
-    setHasFssai("No");
-    setHasGst("No");
+    setOnboardingDetails({});
+    setShowComplianceErrors(false);
     setPaymentError("");
     setPaymentNotice("");
     setUnlockResult(null);
+    router.replace("/seller/subscription", { scroll: false });
   };
 
-  const finalizeUnlockSuccess = async (categoryName, gatewayPaymentId) => {
-    const now = new Date();
-    const txId = `TXN_US_${Date.now().toString().slice(-8)}`;
-    const gwRef =
-      gatewayPaymentId ||
-      `pay_add_${Math.random().toString(36).substring(2, 10)}`;
-    const invNumber = `INV-US-ADD-${Math.floor(100000 + Math.random() * 900000)}`;
-    const applicationId = `US_UNLOCK_${Date.now().toString().slice(-6)}`;
+  const handleOnboardingDetailChange = (key, value) => {
+    setPaymentError("");
+    setOnboardingDetails((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  };
 
-    const mergedCategories = Array.from(
-      new Set([...unlockedCategories, categoryName])
-    );
-    const mergedLabel = mergedCategories.join(", ");
+  const syncVerifiedUnlockToSession = async (categoryObj) => {
+    if (typeof window !== "undefined") {
+      try {
+        const stored =
+          sessionStorage.getItem("ulavan_user") ||
+          sessionStorage.getItem("ulavan_registered_user") ||
+          localStorage.getItem("ulavan_registered_user");
+        if (stored) {
+          const existing = JSON.parse(stored);
+          const prevNames = Array.isArray(existing.sellerData?.sellerTypes)
+            ? existing.sellerData.sellerTypes
+            : [];
+          const mergedNames = Array.from(new Set([...prevNames, categoryObj.name]));
+          const updatedUser = {
+            ...existing,
+            isPaid: true,
+            sellerPaid: true,
+            sellerData: {
+              ...(existing.sellerData || {}),
+              sellerTypes: mergedNames,
+              unlockedDocuments: {
+                ...(existing.sellerData?.unlockedDocuments || {}),
+                [categoryObj.name]: uploadedDocs,
+              },
+            },
+          };
+          sessionStorage.setItem("ulavan_user", JSON.stringify(updatedUser));
+          sessionStorage.setItem("ulavan_registered_user", JSON.stringify(updatedUser));
+          localStorage.setItem("ulavan_registered_user", JSON.stringify(updatedUser));
+        }
+        window.dispatchEvent(new Event("ulavan_session_updated"));
+        window.dispatchEvent(new Event("ulavan_categories_updated"));
+      } catch {
+        // ignore local session cache errors
+      }
+    }
 
-    // Best-effort backend application & payment logging
-    await submitApplication({
-      applicationId,
-      role: "SELLER",
-      subType: mergedLabel,
-      account: mergedUser,
-      selectedSellerTypes: [categoryName],
-      profile: mergedUser?.sellerData || {},
-      documents: uploadedDocs,
-      status: "active",
-      submittedAt: now.toISOString(),
-    }).catch(() => {});
-
-    await submitRolePayment({
-      transactionId: txId,
-      gatewayReference: gwRef,
-      userId: mergedUser?.id || "",
-      userName: mergedUser?.name || "Registered Member",
-      userEmail: mergedUser?.email || "",
-      userMobile: mergedUser?.mobile || "",
-      role: "SELLER",
-      planId: "plan_seller_unlock_1",
-      planName: `Additional Classification Unlock (${categoryName} - ₹365)`,
-      baseAmount: 365,
-      taxAmount: 0,
-      totalAmount: 365,
-      currency: "INR",
-      paymentMethod: "Razorpay (UPI / Cards / Net Banking)",
-      paymentDetails: {
-        gateway: "Razorpay",
-        razorpayPaymentId: gwRef,
+    await updateSellerProfile({
+      unlockedDocuments: {
+        ...(mergedUser?.sellerData?.unlockedDocuments || {}),
+        [categoryObj.name]: uploadedDocs,
       },
     }).catch(() => {});
-
-    let nextSellerProfileData = null;
-    const newRecord = {
-      id: invNumber,
-      date: now.toLocaleDateString("en-IN", { dateStyle: "medium" }),
-      amount: "₹365",
-      paymentType: `Unlock · ${categoryName}`,
-      status: "Success",
-      transactionId: txId,
-      subscriptionDetails: `${categoryName} classification · 1 year · Active`,
-      receiptAction: "Download receipt",
-    };
-
-    if (typeof window !== "undefined") {
-      const stored =
-        sessionStorage.getItem("ulavan_user") ||
-        sessionStorage.getItem("ulavan_registered_user") ||
-        localStorage.getItem("ulavan_registered_user");
-      const existing = stored ? JSON.parse(stored) : mergedUser || {};
-      const existingSellerData = existing.sellerData || {};
-
-      nextSellerProfileData = {
-        ...existingSellerData,
-        sellerType: existingSellerData.sellerType || mergedCategories[0],
-        sellerTypes: mergedCategories,
-        unlockedCategories: mergedCategories,
-        unlockedDocuments: {
-          ...(existingSellerData.unlockedDocuments || {}),
-          [categoryName]: uploadedDocs,
-        },
-      };
-
-      const paymentRecord = {
-        transactionId: txId,
-        gatewayReference: gwRef,
-        invoiceNumber: invNumber,
-        amount: 365,
-        status: "SUCCESS",
-        paidAt: now.toISOString(),
-      };
-
-      const updatedUser = {
-        ...existing,
-        role: "Seller",
-        activeRole: "seller",
-        subType: mergedLabel,
-        status: "active",
-        isPaid: true,
-        sellerPaid: true,
-        sellerOnboarded: true,
-        sellerData: nextSellerProfileData,
-        sellerPayment: paymentRecord,
-        payment: paymentRecord,
-      };
-
-      sessionStorage.setItem("ulavan_user", JSON.stringify(updatedUser));
-      sessionStorage.setItem(
-        "ulavan_registered_user",
-        JSON.stringify(updatedUser)
-      );
-      localStorage.setItem(
-        "ulavan_registered_user",
-        JSON.stringify(updatedUser)
-      );
-      sessionStorage.setItem("ulavan_latest_payment_id", invNumber);
-
-      try {
-        const existingHistRaw = sessionStorage.getItem(
-          "ulavan_seller_payment_history"
-        );
-        const existingHist = existingHistRaw ? JSON.parse(existingHistRaw) : [];
-        const updatedHist = [
-          newRecord,
-          ...(Array.isArray(existingHist) ? existingHist : []),
-        ];
-        sessionStorage.setItem(
-          "ulavan_seller_payment_history",
-          JSON.stringify(updatedHist)
-        );
-      } catch {
-        // ignore storage errors
-      }
-
-      window.dispatchEvent(new Event("ulavan_session_updated"));
-    }
-
-    if (nextSellerProfileData) {
-      await updateSellerProfile(nextSellerProfileData).catch(() => {});
-    }
-
-    setExtraHistory((prev) => [newRecord, ...prev]);
-    setUnlockResult({
-      category: categoryName,
-      transactionId: txId,
-      invoiceNumber: invNumber,
-      totalAmount: 365,
-      paymentDate: now.toLocaleString("en-IN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }),
-    });
-    setPaymentNotice(
-      `"${categoryName}" unlocked! You can now add products under this classification.`
-    );
-    setIsProcessingPayment(false);
   };
 
   const handlePay = async () => {
     setPaymentError("");
     setPaymentNotice("");
 
-    if (activeUnlockCategory) {
-      if (!areRequiredDocsReady) {
-        setPaymentError(
-          "Please upload all required verification documents before paying."
-        );
-        return;
-      }
+    if (!activeUnlockCategoryObj) return;
 
-      setIsProcessingPayment(true);
-      setPaymentNotice("Connecting securely to payment gateway...");
-
-      try {
-        const razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-        const isLoaded = razorpayKey ? await loadRazorpayScript() : false;
-
-        if (
-          isLoaded &&
-          razorpayKey &&
-          typeof window !== "undefined" &&
-          window.Razorpay
-        ) {
-          const orderRes = await createRazorpayOrder(
-            "SELLER_CATEGORY_UNLOCK"
-          ).catch(() => null);
-          const orderData = orderRes?.data || orderRes?.raw?.data || orderRes;
-          const orderId = orderData?.orderId || orderData?.id;
-
-          if (orderRes?.success && orderId) {
-            const options = {
-              key: orderData?.keyId || orderData?.key || razorpayKey,
-              amount: orderData?.amount || 36500,
-              currency: orderData?.currency || "INR",
-              name: "Ulavan Santhai",
-              description: `Unlock Classification (${activeUnlockCategory})`,
-              image: "/images/ulavan-santhai-emblem@2x.png",
-              order_id: orderId,
-              prefill: {
-                name: mergedUser?.name || "",
-                email: mergedUser?.email || "",
-                contact: mergedUser?.mobile || "",
-              },
-              theme: { color: "#0B3C26" },
-              handler: async function (response) {
-                try {
-                  await verifyRazorpayPayment({
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                    paymentMethod: response.method || "RAZORPAY_ONLINE",
-                  });
-                } catch {
-                  // Continue local session unlock after Razorpay callback
-                }
-                await finalizeUnlockSuccess(
-                  activeUnlockCategory,
-                  response.razorpay_payment_id || `pay_add_${Date.now()}`
-                );
-              },
-              modal: {
-                ondismiss: function () {
-                  setIsProcessingPayment(false);
-                  setPaymentNotice("");
-                },
-              },
-            };
-            const rzp = new window.Razorpay(options);
-            rzp.open();
-            return;
-          }
-        }
-
-        // Preview / sandbox completion when live gateway order route is unavailable
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        await finalizeUnlockSuccess(
-          activeUnlockCategory,
-          `pay_add_${Date.now()}`
-        );
-      } catch (err) {
-        setPaymentError(
-          err?.message || "Payment failed. Please try again."
-        );
-        setIsProcessingPayment(false);
-        setPaymentNotice("");
-      }
+    if (!areDocsUploaded) {
+      setPaymentError(
+        "Please upload all required verification documents before paying."
+      );
       return;
     }
 
-    // Standard Seller Plan Renewal
-    setIsProcessingPayment(true);
-    setPaymentNotice("Connecting securely to payment gateway...");
-    setTimeout(() => {
-      setIsProcessingPayment(false);
-      setPaymentNotice(
-        "Payment simulated successfully. Your subscription is active."
+    if (missingComplianceLabels.length > 0) {
+      setShowComplianceErrors(true);
+      setPaymentError(
+        `Please complete required field(s): ${missingComplianceLabels.join(", ")}`
       );
-    }, 1500);
+      if (typeof document !== "undefined") {
+        document
+          .getElementById("unlock-compliance-section")
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+    setShowComplianceErrors(false);
+
+    setIsProcessingPayment(true);
+    setPaymentNotice("Saving verification details & initializing Razorpay checkout...");
+
+    try {
+      const now = new Date();
+      const applicationId = `US_UNLOCK_${Date.now().toString().slice(-6)}`;
+
+      await submitApplication({
+        applicationId,
+        role: "SELLER",
+        subType: activeUnlockCategoryObj.name,
+        account: mergedUser,
+        selectedCategories: [activeUnlockCategoryObj.id],
+        selectedSellerTypes: [activeUnlockCategoryObj.name],
+        profile: {
+          ...(mergedUser?.sellerData || {}),
+          ...onboardingDetails,
+        },
+        documents: uploadedDocs,
+        status: "pending_payment",
+        submittedAt: now.toISOString(),
+      }).catch(() => {});
+
+      const orderRes = await createRazorpayOrder([activeUnlockCategoryObj.id]);
+      const orderData = orderRes?.data || orderRes?.raw?.data || orderRes;
+      const orderId = orderData?.orderId || orderData?.id;
+
+      if (!orderRes?.success || !orderId) {
+        throw new Error(
+          orderRes?.error ||
+            "Unable to create Razorpay payment order. Please try again."
+        );
+      }
+
+      const razorpayKey =
+        orderData?.keyId ||
+        orderData?.key ||
+        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      const isLoaded = razorpayKey ? await loadRazorpayScript() : false;
+
+      if (
+        !isLoaded ||
+        !razorpayKey ||
+        typeof window === "undefined" ||
+        !window.Razorpay
+      ) {
+        throw new Error(
+          "Razorpay checkout could not be loaded. Check your connection and try again."
+        );
+      }
+
+      const categorySnapshot = activeUnlockCategoryObj;
+      const priceSnapshot = activeCategoryPriceRupees;
+
+      const options = {
+        key: razorpayKey,
+        amount: orderData?.amount || priceSnapshot * 100,
+        currency: orderData?.currency || "INR",
+        name: "Ulavan Santhai",
+        description: `Unlock Classification (${categorySnapshot.name})`,
+        image: "/images/ulavan-santhai-emblem@2x.png",
+        order_id: orderId,
+        prefill: {
+          name: mergedUser?.name || "",
+          email: mergedUser?.email || "",
+          contact: mergedUser?.mobile || "",
+        },
+        theme: { color: "#0B3C26" },
+        handler: async function (response) {
+          try {
+            setPaymentNotice("Verifying payment signature...");
+            const verifyRes = await verifyRazorpayPayment({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              paymentMethod: response.method || "RAZORPAY_ONLINE",
+            });
+
+            if (!verifyRes?.success) {
+              throw new Error(
+                verifyRes?.error ||
+                  "Payment signature verification failed. Please contact support."
+              );
+            }
+
+            await syncVerifiedUnlockToSession(categorySnapshot);
+            await loadSubscriptionData();
+
+            setUnlockResult({
+              forParam: categorySnapshot.name,
+              category: categorySnapshot.name,
+              transactionId:
+                response.razorpay_payment_id || verifyRes?.data?.paymentId || orderId,
+              invoiceNumber:
+                verifyRes?.data?.paymentId || response.razorpay_order_id || orderId,
+              totalAmount: priceSnapshot,
+              paymentDate: new Date().toLocaleString("en-IN", {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+            });
+            setPaymentNotice(
+              `"${categorySnapshot.name}" unlocked! You can now add products under this category.`
+            );
+          } catch (verifyErr) {
+            setPaymentError(
+              verifyErr?.message ||
+                "Payment verification failed. Please check Billing for status."
+            );
+            setPaymentNotice("");
+          } finally {
+            setIsProcessingPayment(false);
+          }
+        },
+        modal: {
+          ondismiss: function () {
+            setIsProcessingPayment(false);
+            setPaymentNotice("");
+          },
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.open();
+    } catch (err) {
+      setPaymentError(err?.message || "Payment failed. Please try again.");
+      setPaymentNotice("");
+      setIsProcessingPayment(false);
+    }
   };
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-[#0B3C26]">
-          Subscription and payments
-        </h1>
-        <p className="text-xs text-[#4E6D45] mt-0.5">
-          {activeUnlockCategory
-            ? `Upload required documents and complete ₹365 payment to unlock ${activeUnlockCategory}`
-            : "Manage your Seller plan, unlock categories, and view payment history"}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#0B3C26]">
+            Subscription · Unlock categories
+          </h1>
+          <p className="text-xs text-[#4E6D45] mt-0.5">
+            {activeUnlockCategory
+              ? `Complete verification details and pay ${planPriceLabel} to unlock ${activeUnlockCategory}`
+              : "Choose a locked category to claim and unlock it for your Seller storefront"}
+          </p>
+        </div>
+
+        <Link
+          href="/seller/billing"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold shadow-2xs transition-colors shrink-0"
+        >
+          <Receipt className="w-3.5 h-3.5 text-[#2D8A3E]" />
+          <span>Billing &amp; Active Plans</span>
+        </Link>
       </div>
 
-      {/* Top Section: Document Upload / Current Plan (Left) & Payment Card (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-        <div className="lg:col-span-7 min-w-0 space-y-5">
-          {(activeUnlockCategory || requestedAlreadyUnlocked) && (
+      {/* Loading Indicator when resolving URL ?unlock= param */}
+      {isLoadingCategories && (
+        <div className="bg-white border border-[#DDE7CE] rounded-2xl p-6 text-xs text-[#4E6D45]">
+          {unlockParam ? (
+            <>
+              Loading requirements for{" "}
+              <strong className="text-[#0B3C26]">{unlockParam}</strong>...
+            </>
+          ) : (
+            "Loading available categories..."
+          )}
+        </div>
+      )}
+
+      {/* Selected Category Unlock Workspace */}
+      {!isLoadingCategories && (activeUnlockCategory || requestedAlreadyUnlocked) && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+          <div className="lg:col-span-7 min-w-0">
             <UnlockCategoryFlow
               unlockCategory={activeUnlockCategory}
+              categoryObj={activeUnlockCategoryObj}
+              planPrice={planPriceLabel}
               lockedCategoryOptions={lockedCategoryOptions}
               unlockedCategories={unlockedCategories}
               requestedAlreadyUnlocked={requestedAlreadyUnlocked}
@@ -548,76 +570,176 @@ function SellerSubscriptionContent() {
                   return next;
                 })
               }
-              hasFssai={hasFssai}
-              onHasFssaiChange={(val) => {
-                setHasFssai(val);
-                if (val === "No") {
-                  setUploadedDocs((prev) => {
-                    const next = { ...prev };
-                    delete next.FSSAI_LICENSE;
-                    return next;
-                  });
-                }
-              }}
-              hasGst={hasGst}
-              onHasGstChange={(val) => {
-                setHasGst(val);
-                if (val === "No") {
-                  setUploadedDocs((prev) => {
-                    const next = { ...prev };
-                    delete next.GST_CERTIFICATE;
-                    return next;
-                  });
-                }
-              }}
+              onboardingDetails={onboardingDetails}
+              onOnboardingDetailChange={handleOnboardingDetailChange}
+              showComplianceErrors={showComplianceErrors}
               docRequirements={docRequirements}
+              areDocsUploaded={areDocsUploaded}
+              missingComplianceLabels={missingComplianceLabels}
               areRequiredDocsReady={areRequiredDocsReady}
-              unlockResult={unlockResult}
+              unlockResult={activeUnlockResult}
             />
+          </div>
+
+          {activeUnlockCategory && (
+            <div className="lg:col-span-5 min-w-0">
+              <RenewPlanCard
+                planPrice={planPriceLabel}
+                unlockCategory={activeUnlockCategory}
+                docRequirements={docRequirements}
+                uploadedDocs={uploadedDocs}
+                areDocsUploaded={areDocsUploaded}
+                complianceChecklist={complianceChecklist}
+                missingComplianceLabels={missingComplianceLabels}
+                areRequiredDocsReady={areRequiredDocsReady}
+                onPay={handlePay}
+                isProcessing={isProcessingPayment}
+                paymentNotice={paymentNotice}
+                paymentError={paymentError}
+                unlockResult={activeUnlockResult}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Clean Browse Mode: Available New Categories to Claim */}
+      {!isLoadingCategories && !activeUnlockCategory && !requestedAlreadyUnlocked && (
+        <div className="space-y-5">
+          {/* Compact Already Claimed Strip */}
+          {unlockedCategories.length > 0 && (
+            <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1.5 min-w-0">
+                <div className="text-xs font-extrabold text-[#0B3C26] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#2D8A3E]" />
+                  <span>Already Active on Your Account ({unlockedCategories.length})</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {unlockedCategories.map((catName) => (
+                    <span
+                      key={catName}
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECF9C4] border border-[#C5E37A] text-[11px] font-bold text-[#0B3C26]"
+                    >
+                      ✓ {catName}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <Link
+                href="/seller/billing"
+                className="text-xs font-bold text-[#2D8A3E] hover:underline shrink-0"
+              >
+                Manage expiry &amp; billing &rarr;
+              </Link>
+            </div>
           )}
 
-          <CurrentSubscriptionCard
-            subscription={profile.subscription}
-            unlockedCategories={unlockedCategories}
-            lockedCategoryOptions={activeUnlockCategory ? [] : lockedCategoryOptions}
-            onRenew={() => {
-              if (activeUnlockCategory) {
-                handleClearUnlock();
-              } else {
-                handlePay();
-              }
-            }}
-            onStartUnlock={(cat) => handleSelectUnlockCategory(cat)}
-          />
+          {/* Available Locked Categories Grid */}
+          <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E7EEDB]">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#0B3C26]">
+                  Available Categories to Claim
+                </h2>
+                <p className="text-[11px] text-[#54754B] mt-0.5">
+                  Select a category to view its verification requirements and unlock access
+                </p>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#ECF9C4] border border-[#C5E37A] text-[10px] font-bold text-[#0B3C26]">
+                {lockedCategoryCards.length} available
+              </span>
+            </div>
+
+            {lockedCategoryCards.length === 0 ? (
+              <div className="p-6 rounded-2xl bg-[#F2FAE0] border border-[#C5E37A] text-center space-y-3">
+                <CheckCircle2 className="w-7 h-7 text-[#2D8A3E] mx-auto" />
+                <div className="space-y-1">
+                  <p className="text-xs font-extrabold text-[#0B3C26]">
+                    All active categories are unlocked!
+                  </p>
+                  <p className="text-[11px] text-[#4E6D45]">
+                    You can list products across every active category or review your plans in Billing.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <Link
+                    href="/seller/products/add"
+                    className="px-4 py-2 rounded-xl bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold transition-colors"
+                  >
+                    Add Product &rarr;
+                  </Link>
+                  <Link
+                    href="/seller/billing"
+                    className="px-4 py-2 rounded-xl bg-white hover:bg-[#F5F7EC] border border-[#DDE7CE] text-[#0B3C26] text-xs font-bold transition-colors"
+                  >
+                    View Billing
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {lockedCategoryCards.map((cat) => {
+                  const priceRupees = cat.priceInPaise
+                    ? Math.round(Number(cat.priceInPaise) / 100)
+                    : 365;
+                  const docsCount = Array.isArray(cat.requiredDocuments)
+                    ? cat.requiredDocuments.length
+                    : 0;
+                  const isExpired = expiredCategoryNameSet.has(cat.name);
+
+                  return (
+                    <div
+                      key={cat.id}
+                      className="p-4 rounded-2xl bg-[#F5F7EC] border border-[#DDE7CE] hover:border-[#8DC63F] transition-colors flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-sm font-extrabold text-[#0B3C26] leading-snug">
+                            {cat.name}
+                          </h3>
+                          <span className="px-2 py-0.5 rounded-full bg-[#ECF9C4] border border-[#C5E37A] text-[11px] font-extrabold text-[#0B3C26] shrink-0">
+                            ₹{priceRupees}
+                          </span>
+                        </div>
+
+                        {isExpired && (
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">
+                            Expired · Renewal available
+                          </span>
+                        )}
+
+                        <p className="text-[11px] text-[#4E6D45] line-clamp-2">
+                          {cat.description ||
+                            "Unlock this category for 1 year to publish listings under it."}
+                        </p>
+
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#54754B]">
+                          <FileCheck2 className="w-3.5 h-3.5 text-[#2D8A3E] shrink-0" />
+                          <span>
+                            {docsCount === 0
+                              ? "No extra documents required"
+                              : `${docsCount} verification doc${docsCount === 1 ? "" : "s"} required`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSelectUnlockCategory(cat.name)}
+                        className="w-full py-2 px-3 rounded-xl bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                      >
+                        <LockOpen className="w-3.5 h-3.5" />
+                        <span>{isExpired ? "Renew Category" : "Claim & Unlock"}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
-
-        <div className="lg:col-span-5 min-w-0">
-          <RenewPlanCard
-            planPrice="₹365"
-            unlockCategory={activeUnlockCategory}
-            docRequirements={docRequirements}
-            uploadedDocs={uploadedDocs}
-            areRequiredDocsReady={areRequiredDocsReady}
-            onPay={handlePay}
-            isProcessing={isProcessingPayment}
-            paymentNotice={paymentNotice}
-            paymentError={paymentError}
-            unlockResult={unlockResult}
-          />
-        </div>
-      </div>
-
-      {/* Payment Flow */}
-      <PaymentFlowSteps />
-
-      {/* Payment Result Screens Reference */}
-      <PaymentResultCards onRetry={handlePay} />
-
-      {/* Payment History */}
-      <PaymentHistoryTable
-        history={paymentHistory}
-        onRetryPayment={handlePay}
-      />
+      )}
     </div>
   );
 }
@@ -627,7 +749,7 @@ export default function SellerSubscriptionPage() {
     <Suspense
       fallback={
         <div className="p-8 text-center text-xs text-[#54754B]">
-          Loading subscription and payments...
+          Loading subscription categories...
         </div>
       }
     >

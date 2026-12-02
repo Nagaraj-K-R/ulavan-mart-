@@ -9,6 +9,9 @@ export default function RenewPlanCard({
   unlockCategory = "",
   docRequirements = [],
   uploadedDocs = {},
+  areDocsUploaded = false,
+  complianceChecklist = [],
+  missingComplianceLabels = [],
   areRequiredDocsReady = false,
   onPay,
   isProcessing = false,
@@ -18,7 +21,7 @@ export default function RenewPlanCard({
 }) {
   const isUnlockFlow = Boolean(unlockCategory);
   const canSubmitUnlockPay = isUnlockFlow
-    ? areRequiredDocsReady && !isProcessing && !unlockResult
+    ? areDocsUploaded && !isProcessing && !unlockResult
     : !isProcessing;
 
   return (
@@ -32,10 +35,16 @@ export default function RenewPlanCard({
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
               areRequiredDocsReady
                 ? "bg-[#ECF9C4] border-[#C5E37A] text-[#0B3C26]"
+                : areDocsUploaded
+                ? "bg-[#FFF9EE] border-[#FDE0B4] text-[#985F10]"
                 : "bg-[#F5F7EC] border-[#DDE7CE] text-[#54754B]"
             }`}
           >
-            {areRequiredDocsReady ? "Ready to pay" : "Docs required first"}
+            {areRequiredDocsReady
+              ? "Ready to pay"
+              : areDocsUploaded && missingComplianceLabels.length > 0
+              ? "Details required"
+              : "Docs required first"}
           </span>
         )}
       </div>
@@ -58,13 +67,34 @@ export default function RenewPlanCard({
         </span>
       </div>
 
-      {/* Verification Document Checklist in Unlock Mode */}
-      {isUnlockFlow && docRequirements.length > 0 && (
+      {/* Verification Document & Compliance Checklist in Unlock Mode */}
+      {isUnlockFlow && (docRequirements.length > 0 || complianceChecklist.length > 0) && (
         <div className="bg-[#F5F7EC] border border-[#DDE7CE] rounded-xl p-3.5 space-y-2">
           <div className="text-[11px] font-bold text-[#0B3C26]">
             Verification checklist ({unlockCategory})
           </div>
           <div className="space-y-1.5">
+            {complianceChecklist.map((item) => (
+              <div
+                key={item.key}
+                className="flex items-center gap-2 text-xs"
+              >
+                {item.completed ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2D8A3E] shrink-0" />
+                ) : (
+                  <Circle className="w-3.5 h-3.5 text-[#7A877E] shrink-0" />
+                )}
+                <span
+                  className={
+                    item.completed
+                      ? "text-[#0B3C26] font-semibold"
+                      : "text-[#54754B]"
+                  }
+                >
+                  {item.label}
+                </span>
+              </div>
+            ))}
             {docRequirements.map((reqDoc) => {
               const isUploaded = Boolean(uploadedDocs[reqDoc.docType]);
               return (
@@ -131,7 +161,7 @@ export default function RenewPlanCard({
               : "bg-[#E7EEDB] text-[#54754B] font-bold cursor-not-allowed opacity-85"
           }`}
         >
-          {isUnlockFlow && !areRequiredDocsReady && (
+          {isUnlockFlow && !areDocsUploaded && (
             <Lock className="w-3.5 h-3.5 shrink-0" />
           )}
           <span>
@@ -144,9 +174,15 @@ export default function RenewPlanCard({
         </button>
       )}
 
-      {isUnlockFlow && !areRequiredDocsReady && !unlockResult && (
+      {isUnlockFlow && !areDocsUploaded && !unlockResult && (
         <p className="text-[11px] text-[#985F10] font-medium bg-[#FFF9EE] border border-[#FDE0B4] rounded-xl p-2.5 text-center">
           Upload the required verification document(s) first to enable the {planPrice} payment button.
+        </p>
+      )}
+
+      {isUnlockFlow && areDocsUploaded && missingComplianceLabels.length > 0 && !unlockResult && (
+        <p className="text-[11px] text-[#985F10] font-medium bg-[#FFF9EE] border border-[#FDE0B4] rounded-xl p-2.5 text-center">
+          Document(s) uploaded! Select <strong>{missingComplianceLabels.join(", ")}</strong> under Compliance &amp; License Details (or click Pay to highlight).
         </p>
       )}
 

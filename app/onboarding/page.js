@@ -517,6 +517,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   }, [dynamicSellerCats, selectedSellerTypes]);
 
   // Stage 4: Razorpay Payment States
+  const [addonBlocks] = useState(0);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [isRazorpayModalOpen, setIsRazorpayModalOpen] = useState(false);
   const [paymentResult, setPaymentResult] = useState(null);
