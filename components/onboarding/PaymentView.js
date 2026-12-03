@@ -21,6 +21,7 @@ export default function PaymentView({
   role = "buyer",
   selectedRoles = [],
   payableAmount,
+  isLoadingAmount = false,
   isUnlockMode = false,
   existingRoles = [],
   onRoleChange,
@@ -52,7 +53,12 @@ export default function PaymentView({
   const activeResult = externalPaymentResult || paymentResult;
   const isBuyer = currentRole === "buyer";
   const sellerRoleCount = selectedRoles.length > 0 ? selectedRoles.length : 1;
-  const effectiveAmount = isBuyer ? 365 : (payableAmount || sellerRoleCount * 365);
+  const waitingForAmount = Boolean(isLoadingAmount || payableAmount === null || payableAmount === undefined);
+  const effectiveAmount = waitingForAmount
+    ? null
+    : isBuyer
+      ? (payableAmount || 365)
+      : (payableAmount || sellerRoleCount * 365);
   const displayedError = isUnlockMode ? unlockHookError : hookError;
 
   const handleRoleToggle = (newRole) => {
@@ -117,6 +123,7 @@ export default function PaymentView({
    * or handles additional classification payment in unlock mode.
    */
   const handlePay = async () => {
+    if (waitingForAmount) return;
     clearError();
     setUnlockHookError("");
 
@@ -209,7 +216,7 @@ export default function PaymentView({
       onFailure: (err) => {
         if (err?.code === "MEMBERSHIP_ALREADY_ACTIVE") {
           setTimeout(() => {
-            router.push(isBuyer ? "/onboarding/status" : "/seller/dashboard");
+            router.push(isBuyer ? "/onboarding/status" : "/get-started");
           }, 1800);
         }
       },
@@ -349,16 +356,34 @@ export default function PaymentView({
           {/* If Payment Successful: Show Official Receipt */}
           {activeResult ? (
             <div className="space-y-6 animate-in fade-in">
-              <div className="p-6 rounded-3xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
-                <div className="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
-                  <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                  </svg>
+              <div
+                className={`p-6 rounded-3xl border text-center space-y-3 ${
+                  !isBuyer && !isUnlockMode
+                    ? "bg-amber-50 border-amber-200"
+                    : "bg-emerald-50 border-emerald-200"
+                }`}
+              >
+                <div
+                  className={`w-14 h-14 rounded-full text-white flex items-center justify-center mx-auto shadow-md ${
+                    !isBuyer && !isUnlockMode ? "bg-amber-500" : "bg-emerald-600"
+                  }`}
+                >
+                  {!isBuyer && !isUnlockMode ? (
+                    <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  ) : (
+                    <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                    </svg>
+                  )}
                 </div>
                 <h2 className="text-2xl font-black text-gray-900">
                   {isUnlockMode
                     ? "Classification Unlocked & Active!"
-                    : "Payment Verified & Profile Active!"}
+                    : !isBuyer
+                      ? "Your Profile is Under Verification by Admin"
+                      : "Payment Verified & Profile Active!"}
                 </h2>
                 <p className="text-xs sm:text-sm text-gray-600 max-w-md mx-auto">
                   {isUnlockMode ? (
@@ -372,6 +397,14 @@ export default function PaymentView({
                         {selectedRoles.join(", ")}
                       </strong>
                       .
+                    </>
+                  ) : !isBuyer ? (
+                    <>
+                      Your payment of{" "}
+                      <strong className="text-gray-900">
+                        ₹{activeResult.totalAmount || 365}.00
+                      </strong>{" "}
+                      has been verified via Razorpay. Your profile is under verification by Admin — your Seller Dashboard will open once the Admin checks and approves your details.
                     </>
                   ) : (
                     <>
@@ -452,10 +485,10 @@ export default function PaymentView({
                         Role Switcher (Buyer / Seller)
                       </Link>
                       <Link
-                        href={isBuyer ? "/onboarding/status" : "/seller/dashboard"}
+                        href={isBuyer ? "/onboarding/status" : "/onboarding/status"}
                         className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] text-white text-xs font-bold shadow-md transition-colors text-center"
                       >
-                        {isBuyer ? "View Buyer Status" : "Open Seller Dashboard"} &rarr;
+                        {isBuyer ? "View Buyer Status" : "Check Verification Status"} &rarr;
                       </Link>
                     </>
                   )}
@@ -546,16 +579,28 @@ export default function PaymentView({
                           : "Seller Membership"}
                       </span>
                       <div className="text-right shrink-0">
-                        <span className="text-2xl sm:text-3xl font-black text-gray-900">₹{effectiveAmount}</span>
-                        <span className="text-xs text-gray-500 font-semibold block mt-0.5">
-                          {isBuyer
-                            ? "/ Year (₹1.00/day)"
-                            : isUnlockMode
-                            ? `${sellerRoleCount} New Role${sellerRoleCount > 1 ? "s" : ""} @ ₹365`
-                            : sellerRoleCount > 1
-                            ? `/ Year (${sellerRoleCount} Roles @ ₹365/ea)`
-                            : "/ Year (₹1.00/day)"}
-                        </span>
+                        {waitingForAmount ? (
+                          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#174B35]">
+                            <svg className="animate-spin h-4 w-4 text-[#174B35]" fill="none" viewBox="0 0 24 24">
+                              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                            </svg>
+                            <span className="text-xs font-bold">Loading...</span>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="text-2xl sm:text-3xl font-black text-gray-900">₹{effectiveAmount}</span>
+                            <span className="text-xs text-gray-500 font-semibold block mt-0.5">
+                              {isBuyer
+                                ? "/ Year (₹1.00/day)"
+                                : isUnlockMode
+                                ? `${sellerRoleCount} New Role${sellerRoleCount > 1 ? "s" : ""} @ ₹365`
+                                : sellerRoleCount > 1
+                                ? `/ Year (${sellerRoleCount} Roles @ ₹365/ea)`
+                                : "/ Year (₹1.00/day)"}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -642,7 +687,9 @@ export default function PaymentView({
                     <div className="space-y-2 text-xs sm:text-sm">
                       <div className="flex justify-between items-center text-gray-600">
                         <span>
-                          {isBuyer
+                          {waitingForAmount
+                            ? "Fetching Plan Details..."
+                            : isBuyer
                             ? "Annual Membership (365 Days)"
                             : isUnlockMode
                             ? `Additional Classification (${sellerRoleCount} @ ₹365)`
@@ -650,7 +697,19 @@ export default function PaymentView({
                             ? `Annual Membership (${sellerRoleCount} Roles @ ₹365/ea)`
                             : "Annual Membership (365 Days)"}
                         </span>
-                        <span className="font-bold text-gray-900">₹{effectiveAmount}</span>
+                        <span className="font-bold text-gray-900">
+                          {waitingForAmount ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+                              <svg className="animate-spin h-3.5 w-3.5 text-[#174B35]" fill="none" viewBox="0 0 24 24">
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                              </svg>
+                              Loading
+                            </span>
+                          ) : (
+                            `₹${effectiveAmount}`
+                          )}
+                        </span>
                       </div>
                       <div className="flex justify-between items-center text-gray-600">
                         <span>Taxes &amp; Platform Fees</span>
@@ -658,7 +717,17 @@ export default function PaymentView({
                       </div>
                       <div className="border-t border-gray-200 pt-2 flex justify-between items-baseline">
                         <span className="text-sm sm:text-base font-bold text-gray-900">Total Payable</span>
-                        <span className="text-2xl font-black text-[#174B35]">₹{effectiveAmount}</span>
+                        {waitingForAmount ? (
+                          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#174B35]">
+                            <svg className="animate-spin h-4 w-4 text-[#174B35]" fill="none" viewBox="0 0 24 24">
+                              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                            </svg>
+                            Loading...
+                          </span>
+                        ) : (
+                          <span className="text-2xl font-black text-[#174B35]">₹{effectiveAmount}</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -666,11 +735,11 @@ export default function PaymentView({
                   <div className="space-y-2 pt-2">
                     <button
                       type="button"
-                      disabled={isProcessing}
+                      disabled={isProcessing || waitingForAmount}
                       onClick={handlePay}
                       className="w-full py-3.5 px-4 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold text-sm shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                     >
-                      {isProcessing ? (
+                      {isProcessing || waitingForAmount ? (
                         <>
                           <svg
                             className="animate-spin h-4 w-4 text-white"
@@ -691,7 +760,7 @@ export default function PaymentView({
                               d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                             />
                           </svg>
-                          <span>Connecting Razorpay...</span>
+                          <span>{waitingForAmount ? "Loading Plan Amount..." : "Connecting Razorpay..."}</span>
                         </>
                       ) : (
                         <>

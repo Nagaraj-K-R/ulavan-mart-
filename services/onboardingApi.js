@@ -164,3 +164,13 @@ export async function getApplicationStatus(applicationId) {
     method: "GET",
   });
 }
+
+/**
+ * Fetch saved onboarding draft (profile, selected roles, uploaded docs)
+ * GET /api/v1/onboarding/draft?role=...
+ */
+export async function fetchOnboardingDraft(role = "seller") {
+  return apiFetch(`/api/v1/onboarding/draft?role=${encodeURIComponent(role)}`, {
+    method: "GET",
+  });
+}

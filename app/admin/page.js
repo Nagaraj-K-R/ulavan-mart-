@@ -14,7 +14,7 @@ import {
   calculateAdminStats,
 } from "@/data/adminPortalData";
 import { getSellerCategories, getBuyerCategories } from "@/services/categoryStorage";
-import { getAdminBuyers, getAdminSellers } from "@/services/adminApi";
+import { getAdminBuyers, getAdminSellers, getAdminPayments } from "@/services/adminApi";
 
 import DashboardTab from "@/components/admin/tabs/DashboardTab";
 import SellersTab from "@/components/admin/tabs/SellersTab";
@@ -106,16 +106,17 @@ function AdminPortalContent() {
     }
   }, []);
 
-  // Fetch live buyers and sellers strictly from backend DB tables joined with users
+  // Fetch live buyers, sellers, and payments strictly from backend DB tables joined with users
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!["dashboard", "buyers", "sellers"].includes(activeTab)) return;
+    if (!["dashboard", "buyers", "sellers", "payments", "reports"].includes(activeTab)) return;
 
     (async () => {
       try {
-        const [buyersRes, sellersRes] = await Promise.all([
+        const [buyersRes, sellersRes, paymentsRes] = await Promise.all([
           getAdminBuyers(),
           getAdminSellers(),
+          getAdminPayments(),
         ]);
 
         if (buyersRes?.success && Array.isArray(buyersRes.data)) {
@@ -131,8 +132,15 @@ function AdminPortalContent() {
             localStorage.setItem("ulavan_admin_sellers", JSON.stringify(sellersRes.data));
           } catch (e) {}
         }
+
+        if (paymentsRes?.success && Array.isArray(paymentsRes.data)) {
+          setTransactions(paymentsRes.data);
+          try {
+            localStorage.setItem("ulavan_admin_transactions", JSON.stringify(paymentsRes.data));
+          } catch (e) {}
+        }
       } catch (err) {
-        console.error("Failed to load live buyers/sellers from backend:", err);
+        console.error("Failed to load live buyers/sellers/payments from backend:", err);
       }
     })();
   }, [activeTab]);
@@ -236,6 +244,7 @@ function AdminPortalContent() {
             <SellersTab
               sellers={sellers}
               setSellers={setSellers}
+              transactions={transactions}
               onLogAction={logAdminAction}
               onNotify={showToast}
             />

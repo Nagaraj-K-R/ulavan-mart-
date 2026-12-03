@@ -113,3 +113,12 @@ export async function toggleAdminCategoryStatus(categoryId, isActive) {
     body: JSON.stringify({ isActive }),
   });
 }
+
+/**
+ * Fetch all live payment transactions joined with user info for Admin Portal
+ */
+export async function getAdminPayments() {
+  return apiFetch("/api/v1/admin/payments", {
+    method: "GET",
+  });
+}

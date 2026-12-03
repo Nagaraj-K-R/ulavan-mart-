@@ -201,6 +201,12 @@ export function useRazorpayPayment() {
                       } else {
                         current.sellerPaid = true;
                         current.sellerOnboarded = true;
+                        if (!current.sellerStatus) {
+                          current.sellerStatus = "PENDING_REVIEW";
+                        }
+                        if (typeof current.sellerApproved !== "boolean") {
+                          current.sellerApproved = false;
+                        }
                       }
                       sessionStorage.setItem("ulavan_user", JSON.stringify(current));
                     } catch {
@@ -260,6 +266,20 @@ export function useRazorpayPayment() {
 
         // 7. Open the Razorpay Modal
         const rzp = new window.Razorpay(options);
+        if (typeof rzp.on === "function") {
+          rzp.on("payment.failed", function (resp) {
+            const failMsg =
+              resp?.error?.description ||
+              resp?.error?.reason ||
+              "Payment failed. Your onboarding details are saved — you can retry or go back to edit.";
+            console.warn("[PAYMENT] Razorpay payment.failed:", resp?.error || failMsg);
+            setError(failMsg);
+            setIsProcessing(false);
+            if (onFailure) {
+              onFailure(resp?.error || new Error(failMsg));
+            }
+          });
+        }
         rzp.open();
       } catch (err) {
         console.error("[PAYMENT ERROR] Initiation failed:", err);

@@ -331,6 +331,77 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
               </div>
             </div>
 
+            {/* Payment & Membership Details */}
+            {(() => {
+              const pObj = fullViewBuyer.payment || {};
+              const isPaid = Boolean(fullViewBuyer.buyerPaid || fullViewBuyer.isPaid || pObj.status === "SUCCESS");
+              const rawAmt = pObj.amount ?? fullViewBuyer.amount ?? "";
+              const amtDisplay = rawAmt ? `₹${rawAmt}` : isPaid ? "Paid" : "Pending";
+              const rawDate = pObj.paidAt || fullViewBuyer.paidAt || "";
+              let dateDisplay = "—";
+              if (rawDate) {
+                const parsed = new Date(rawDate);
+                dateDisplay = Number.isNaN(parsed.getTime())
+                  ? String(rawDate)
+                  : parsed.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+              }
+              return (
+                <div className="p-4 rounded-2xl bg-gray-50/90 border border-gray-200/80 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-[#174B35] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4 text-[#174B35]" />
+                      <span>Payment &amp; Membership Details</span>
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        isPaid
+                          ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                          : "bg-amber-100 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      <span>{isPaid ? "Payment Verified" : "Payment Pending"}</span>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Plan</span>
+                      <span className="font-bold text-gray-900 block mt-0.5 truncate">
+                        {pObj.planName || fullViewBuyer.subscriptionStatus || "Verified Buyer Plan"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Amount Paid</span>
+                      <span className="font-black text-[#174B35] block mt-0.5">{amtDisplay}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Payment Method</span>
+                      <span className="font-bold text-gray-900 block mt-0.5">
+                        {pObj.paymentMethod || fullViewBuyer.paymentMethod || (isPaid ? "Razorpay" : "—")}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Transaction ID</span>
+                      <span className="font-mono font-bold text-gray-800 block mt-0.5 truncate">
+                        {pObj.transactionId || fullViewBuyer.transactionId || "—"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Invoice No</span>
+                      <span className="font-mono font-bold text-gray-800 block mt-0.5 truncate">
+                        {pObj.invoiceNumber || fullViewBuyer.invoiceNumber || "—"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Payment Date</span>
+                      <span className="font-bold text-gray-800 block mt-0.5">{dateDisplay}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Administrative Action Bar inside the Full Card */}
             <div className="pt-4 border-t border-gray-100 flex items-center justify-end gap-2 text-xs">
               <button

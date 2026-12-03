@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSessionUser } from "@/services/sessionAuth";
+import { useSessionUser, getSellerVerificationState } from "@/services/sessionAuth";
 import BrandLogo from "@/components/ui/BrandLogo";
 
 export default function GetStartedPage() {
@@ -13,70 +13,120 @@ export default function GetStartedPage() {
 
   // 1. Initial status reads from local session (instant render, zero flicker)
   const [liveUser, setLiveUser] = useState(null);
+  const [verificationModal, setVerificationModal] = useState({
+    isOpen: false,
+    type: "pending", // "pending" | "rejected"
+    message: "",
+  });
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
 
-  // 2. Query GET /api/v1/user/me live from Express backend on mount
-  useEffect(() => {
-    let isMounted = true;
+  const syncLiveStatus = async (isMountedCheck = () => true) => {
+    try {
+      const token =
+        (typeof window !== "undefined" &&
+          (sessionStorage.getItem("ulavan_auth_token") ||
+            localStorage.getItem("ulavan_auth_token"))) ||
+        "";
 
-    async function syncLiveStatus() {
-      try {
-        const token =
-          (typeof window !== "undefined" &&
-            (sessionStorage.getItem("ulavan_auth_token") ||
-              localStorage.getItem("ulavan_auth_token"))) ||
-          "";
+      if (!token) return null;
 
-        if (!token) return;
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+      };
 
-        const res = await fetch("/api/user/me", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-          },
-          cache: "no-store",
-        });
+      const userRes = await fetch("/api/user/me", { headers, cache: "no-store" }).catch(() => null);
 
-        if (res.ok) {
-          const result = await res.json();
-          const userData = result.data || result.user || result;
+      let userData = null;
+      if (userRes && userRes.ok) {
+        const result = await userRes.json().catch(() => null);
+        userData = result?.data || result?.user || result || null;
+      }
 
-          if (isMounted && userData && typeof userData === "object") {
-            setLiveUser(userData);
+      let sellerObj = null;
+      if (userData && (userData.sellerPaid || userData.sellerApproved)) {
+        const sellerRes = await fetch("/api/v1/seller/profile", { headers, cache: "no-store" }).catch(() => null);
+        if (sellerRes && sellerRes.ok) {
+          const sResult = await sellerRes.json().catch(() => null);
+          sellerObj =
+            sResult?.data?.seller ||
+            sResult?.data?.profile ||
+            sResult?.data ||
+            sResult?.seller ||
+            sResult?.profile ||
+            null;
+        }
+      }
 
-            // Store ONLY the authoritative backend user data received from /api/v1/user/me
-            if (typeof window !== "undefined") {
-              sessionStorage.setItem("ulavan_user", JSON.stringify(userData));
-            }
+      if (userData && typeof userData === "object") {
+        const resolvedSellerStatus =
+          sellerObj?.status ||
+          sellerObj?.verificationStatus ||
+          sellerObj?.approvalStatus ||
+          userData.sellerStatus ||
+          userData.sellerData?.status ||
+          null;
+
+        const mergedUser = {
+          ...userData,
+          ...(resolvedSellerStatus ? { sellerStatus: resolvedSellerStatus } : {}),
+          ...(sellerObj && typeof sellerObj === "object"
+            ? {
+                sellerData: {
+                  ...(userData.sellerData || {}),
+                  ...sellerObj,
+                },
+              }
+            : {}),
+        };
+
+        if (isMountedCheck()) {
+          setLiveUser(mergedUser);
+          if (typeof window !== "undefined") {
+            sessionStorage.setItem("ulavan_user", JSON.stringify(mergedUser));
+            window.dispatchEvent(new Event("ulavan_session_updated"));
           }
         }
-      } catch (err) {
-        console.warn("[GetStarted] Live status check skipped, using session state:", err.message);
+        return mergedUser;
       }
+    } catch (err) {
+      console.warn("[GetStarted] Live status check skipped, using session state:", err.message);
     }
+    return null;
+  };
 
-    syncLiveStatus();
-
+  // 2. Query GET /api/user/me and /api/v1/seller/profile live from backend on mount
+  useEffect(() => {
+    let isMounted = true;
+    const run = async () => {
+      await syncLiveStatus(() => isMounted);
+    };
+    run();
     return () => {
       isMounted = false;
     };
   }, []);
 
-  const userName = liveUser?.name || sessionUser?.name || "";
+  const activeUser = liveUser || sessionUser;
+  const userName = activeUser?.name || "";
 
   // 3. Flags derived with live database priority
-  const isSellerOnboarded = liveUser
-    ? Boolean(liveUser.sellerOnboarded || liveUser.sellerPaid)
-    : Boolean(sessionUser?.sellerOnboarded || sessionUser?.sellerPaid);
+  const sellerVerification = getSellerVerificationState(activeUser);
+  const isSellerOnboarded = sellerVerification.isOnboarded;
+  const isSellerApproved = sellerVerification.isApproved;
+  const isSellerPending = sellerVerification.isPending;
+  const isSellerRejected = sellerVerification.isRejected;
+  const isSellerPaymentPending = !isSellerOnboarded && Boolean(sellerVerification.isPaymentPending);
 
-  const isBuyerOnboarded = liveUser
-    ? Boolean(liveUser.buyerOnboarded || liveUser.buyerPaid)
-    : Boolean(sessionUser?.buyerOnboarded || sessionUser?.buyerPaid);
+  const isBuyerOnboarded = Boolean(activeUser?.buyerPaid);
+  const isBuyerPaymentPending =
+    !isBuyerOnboarded && Boolean(activeUser?.hasBuyerDraft || activeUser?.buyerOnboarded);
 
   // 4. Role Selection Redirection Handler
   const handleSelectRole = (role, forceEdit = false) => {
     try {
       const stored = sessionStorage.getItem("ulavan_user");
-      const base = stored ? JSON.parse(stored) : (liveUser || sessionUser || {});
+      const base = stored ? JSON.parse(stored) : (activeUser || {});
 
       const roleCapitalized = role === "buyer" ? "Buyer" : "Seller";
       const updatedUser = {
@@ -89,9 +139,29 @@ export default function GetStartedPage() {
 
       if (role === "seller") {
         if (isSellerOnboarded && !forceEdit) {
-          router.push("/seller/dashboard");
+          if (isSellerApproved) {
+            router.push("/seller/dashboard");
+          } else if (isSellerRejected) {
+            setVerificationModal({
+              isOpen: true,
+              type: "rejected",
+              message:
+                "Your seller profile verification was declined or suspended by Admin. Please contact support for assistance.",
+            });
+          } else {
+            setVerificationModal({
+              isOpen: true,
+              type: "pending",
+              message:
+                "Your profile is under verification by Admin. Once the Admin checks and approves your details, your Seller Dashboard will open.",
+            });
+          }
         } else {
-          router.push("/onboarding?role=seller&step=1");
+          router.push(
+            isSellerPaymentPending && !forceEdit
+              ? "/onboarding?role=seller&step=4"
+              : "/onboarding?role=seller&step=1"
+          );
         }
         return;
       }
@@ -100,7 +170,11 @@ export default function GetStartedPage() {
         if (isBuyerOnboarded && !forceEdit) {
           router.push("/buyer");
         } else {
-          router.push("/onboarding?role=buyer&step=1");
+          router.push(
+            isBuyerPaymentPending && !forceEdit
+              ? "/onboarding?role=buyer&step=4"
+              : "/onboarding?role=buyer&step=1"
+          );
         }
         return;
       }
@@ -124,8 +198,16 @@ export default function GetStartedPage() {
         "Connect directly with suppliers.",
       ],
       isOnboarded: isBuyerOnboarded,
-      popularBadge: isBuyerOnboarded ? "Active Plan" : "Step 1 to 4 Required",
-      buttonText: isBuyerOnboarded ? "Explore Marketplace" : "Complete Buyer Form (4 Steps)",
+      popularBadge: isBuyerOnboarded
+        ? "Active Plan"
+        : isBuyerPaymentPending
+          ? "Payment Pending"
+          : "Step 1 to 4 Required",
+      buttonText: isBuyerOnboarded
+        ? "Explore Marketplace"
+        : isBuyerPaymentPending
+          ? "Continue Onboarding & Pay"
+          : "Complete Buyer Form (4 Steps)",
       buttonBg: "bg-[#174B35] hover:bg-[#103A29] text-white",
       borderAccent: "hover:border-[#174B35]",
     },
@@ -144,10 +226,39 @@ export default function GetStartedPage() {
         "Receive direct farm-gate payments.",
       ],
       isOnboarded: isSellerOnboarded,
-      popularBadge: isSellerOnboarded ? "Active Plan" : "Step 1 to 4 Required",
-      buttonText: isSellerOnboarded ? "Open Seller Dashboard" : "Complete Seller Form (4 Steps)",
-      buttonBg: "bg-[#174B35] hover:bg-[#103A29] text-white",
-      borderAccent: "hover:border-[#174B35]",
+      isApproved: isSellerApproved,
+      isPending: isSellerPending,
+      isRejected: isSellerRejected,
+      popularBadge: isSellerOnboarded
+        ? isSellerApproved
+          ? "Active Plan"
+          : isSellerRejected
+            ? "Verification Declined"
+            : "Under Admin Verification"
+        : isSellerPaymentPending
+          ? "Payment Pending"
+          : "Step 1 to 4 Required",
+      buttonText: isSellerOnboarded
+        ? isSellerApproved
+          ? "Open Seller Dashboard"
+          : isSellerRejected
+            ? "Verification Declined"
+            : "Under Admin Verification"
+        : isSellerPaymentPending
+          ? "Continue Onboarding & Pay"
+          : "Complete Seller Form (4 Steps)",
+      buttonBg:
+        isSellerOnboarded && !isSellerApproved
+          ? isSellerRejected
+            ? "bg-red-600 hover:bg-red-700 text-white"
+            : "bg-amber-500 hover:bg-amber-600 text-white"
+          : "bg-[#174B35] hover:bg-[#103A29] text-white",
+      borderAccent:
+        isSellerOnboarded && !isSellerApproved
+          ? isSellerRejected
+            ? "hover:border-red-400"
+            : "hover:border-amber-400"
+          : "hover:border-[#174B35]",
     },
   ];
 
@@ -223,12 +334,24 @@ export default function GetStartedPage() {
               onClick={() => handleSelectRole(card.role)}
               className={`group bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-200/90 sm:border-2 shadow-xs sm:shadow-sm hover:shadow-xl ${card.borderAccent} transition-all duration-300 flex flex-col cursor-pointer hover:-translate-y-1 relative`}
             >
-              {/* Active Plan / Popular Badge (Desktop only on image; moved below photo on mobile so face is never covered) */}
+              {/* Active Plan / Verification / Popular Badge (Desktop only on image; moved below photo on mobile so face is never covered) */}
               {card.isOnboarded ? (
                 <div className="hidden sm:block absolute sm:top-4 sm:right-4 z-20">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold shadow-md tracking-wide">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-white text-[11px] font-bold shadow-md tracking-wide ${
+                      card.role === "seller" && !card.isApproved
+                        ? card.isRejected
+                          ? "bg-red-600"
+                          : "bg-amber-500"
+                        : "bg-emerald-600"
+                    }`}
+                  >
                     <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                    Verified Plan Active
+                    {card.role === "seller" && !card.isApproved
+                      ? card.isRejected
+                        ? "Verification Declined"
+                        : "Under Admin Verification"
+                      : "Verified Plan Active"}
                   </span>
                 </div>
               ) : card.popularBadge ? (
@@ -271,9 +394,21 @@ export default function GetStartedPage() {
                       {card.badge}
                     </span>
                     {card.isOnboarded ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-2xs tracking-wide shrink-0">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-white text-[10px] font-bold shadow-2xs tracking-wide shrink-0 ${
+                          card.role === "seller" && !card.isApproved
+                            ? card.isRejected
+                              ? "bg-red-600"
+                              : "bg-amber-500"
+                            : "bg-emerald-600"
+                        }`}
+                      >
                         <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                        Verified Plan Active
+                        {card.role === "seller" && !card.isApproved
+                          ? card.isRejected
+                            ? "Verification Declined"
+                            : "Under Admin Verification"
+                          : "Verified Plan Active"}
                       </span>
                     ) : card.popularBadge ? (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#174B35] text-white text-[10px] font-bold shadow-2xs tracking-wide shrink-0">
@@ -343,6 +478,69 @@ export default function GetStartedPage() {
           ))}
         </div>
       </main>
+
+      {/* Admin Verification Restriction Modal for Seller */}
+      {verificationModal.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 text-center shadow-2xl border border-gray-100 animate-in zoom-in-95 duration-150">
+            <div
+              className={`w-14 h-14 rounded-full mx-auto flex items-center justify-center mb-4 ${
+                verificationModal.type === "rejected"
+                  ? "bg-red-100 text-red-600"
+                  : "bg-amber-100 text-amber-600"
+              }`}
+            >
+              {verificationModal.type === "rejected" ? (
+                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              ) : (
+                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              )}
+            </div>
+
+            <h3 className="text-lg font-black text-gray-900 mb-2">
+              {verificationModal.type === "rejected"
+                ? "Seller Verification Declined"
+                : "Profile Under Verification by Admin"}
+            </h3>
+            <p className="text-xs sm:text-sm text-gray-600 mb-6 leading-relaxed">
+              {verificationModal.message}
+            </p>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              {verificationModal.type !== "rejected" && (
+                <button
+                  type="button"
+                  disabled={isRefreshingStatus}
+                  onClick={async () => {
+                    setIsRefreshingStatus(true);
+                    const updated = await syncLiveStatus();
+                    setIsRefreshingStatus(false);
+                    const nextState = getSellerVerificationState(updated || activeUser);
+                    if (nextState.isApproved) {
+                      setVerificationModal((p) => ({ ...p, isOpen: false }));
+                      router.push("/seller/dashboard");
+                    }
+                  }}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#174B35] hover:bg-[#103A29] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer transition-colors"
+                >
+                  {isRefreshingStatus ? "Checking..." : "Refresh Status"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setVerificationModal((p) => ({ ...p, isOpen: false }))}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

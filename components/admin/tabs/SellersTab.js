@@ -45,7 +45,7 @@ export const TAMIL_NADU_DISTRICTS = [
   "Perambalur",
 ];
 
-export default function SellersTab({ sellers = [], setSellers, onLogAction, onNotify }) {
+export default function SellersTab({ sellers = [], setSellers, transactions = [], onLogAction, onNotify }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedSeller, setSelectedSeller] = useState(sellers[0] || null);
@@ -544,6 +544,138 @@ export default function SellersTab({ sellers = [], setSellers, onLogAction, onNo
                 </span>
               </div>
             </div>
+
+            {/* Payment & Membership Details */}
+            {(() => {
+              const paymentObj =
+                fullViewSeller.payment ||
+                fullViewSeller.sellerPayment ||
+                fullViewSeller.paymentDetails ||
+                {};
+              const matchedTxn =
+                (Array.isArray(transactions) ? transactions : []).find(
+                  (t) =>
+                    (fullViewSeller.userId && t.userId === fullViewSeller.userId) ||
+                    (fullViewSeller.id && t.sellerId === fullViewSeller.id) ||
+                    (fullViewSeller.businessName &&
+                      t.user?.toLowerCase() === fullViewSeller.businessName.toLowerCase()) ||
+                    (fullViewSeller.contactName &&
+                      t.user?.toLowerCase() === fullViewSeller.contactName.toLowerCase())
+                ) || {};
+
+              const subText = String(fullViewSeller.subscription || "");
+              const isPaid = Boolean(
+                fullViewSeller.sellerPaid ||
+                  fullViewSeller.isPaid ||
+                  paymentObj.status === "SUCCESS" ||
+                  paymentObj.status === "Success" ||
+                  matchedTxn.status === "Success" ||
+                  subText.toLowerCase().includes("active")
+              );
+
+              const rawAmount =
+                paymentObj.amount ??
+                fullViewSeller.amount ??
+                fullViewSeller.paidAmount ??
+                matchedTxn.amount ??
+                (subText.match(/₹\s*(\d+)/)?.[1] || "");
+              const formattedAmount = rawAmount
+                ? String(rawAmount).startsWith("₹")
+                  ? String(rawAmount)
+                  : `₹${rawAmount}`
+                : isPaid
+                  ? "₹365"
+                  : "Pending";
+
+              const txnId =
+                paymentObj.transactionId ||
+                paymentObj.razorpayPaymentId ||
+                fullViewSeller.transactionId ||
+                fullViewSeller.razorpayPaymentId ||
+                fullViewSeller.paymentReference ||
+                matchedTxn.id ||
+                "—";
+
+              const invoiceNo =
+                paymentObj.invoiceNumber ||
+                fullViewSeller.invoiceNumber ||
+                "—";
+
+              const payMethod =
+                paymentObj.paymentMethod ||
+                fullViewSeller.paymentMethod ||
+                matchedTxn.method ||
+                (isPaid ? "Razorpay" : "—");
+
+              const rawDate =
+                paymentObj.paidAt ||
+                paymentObj.paymentDate ||
+                fullViewSeller.paidAt ||
+                matchedTxn.date ||
+                fullViewSeller.joinedDate ||
+                "";
+              let formattedDate = "—";
+              if (rawDate) {
+                const parsed = new Date(rawDate);
+                formattedDate = Number.isNaN(parsed.getTime())
+                  ? String(rawDate)
+                  : parsed.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+              }
+
+              return (
+                <div className="p-4 rounded-2xl bg-gray-50/90 border border-gray-200/80 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-[#174B35] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4 text-[#174B35]" />
+                      <span>Payment &amp; Membership Details</span>
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        isPaid
+                          ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                          : "bg-amber-100 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      <span>{isPaid ? "Payment Verified" : "Payment Pending"}</span>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Plan</span>
+                      <span className="font-bold text-gray-900 block mt-0.5 truncate">
+                        {paymentObj.planName || fullViewSeller.subscription || "Seller Membership"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Amount Paid</span>
+                      <span className="font-black text-[#174B35] block mt-0.5">{formattedAmount}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Payment Method</span>
+                      <span className="font-bold text-gray-900 block mt-0.5">{payMethod}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Transaction ID</span>
+                      <span className="font-mono font-bold text-gray-800 block mt-0.5 truncate" title={txnId}>
+                        {txnId}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Invoice No</span>
+                      <span className="font-mono font-bold text-gray-800 block mt-0.5 truncate" title={invoiceNo}>
+                        {invoiceNo}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Payment Date</span>
+                      <span className="font-bold text-gray-800 block mt-0.5">{formattedDate}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Verification Documents & Land Records (Strictly User-Wise) */}
             <div className="p-4 rounded-2xl bg-[#E8F0E3]/70 border border-[#729B59]/40 space-y-2 text-xs">

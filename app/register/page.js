@@ -198,6 +198,12 @@ export default function BasicRegistrationPage() {
     if (typeof window !== "undefined") {
       sessionStorage.removeItem("ulavan_registered_user");
       localStorage.removeItem("ulavan_registered_user");
+      sessionStorage.removeItem("ulavan_user");
+      sessionStorage.removeItem("ulavan_latest_app_id");
+      localStorage.removeItem("ulavan_onboarding_draft_seller");
+      localStorage.removeItem("ulavan_onboarding_draft_buyer");
+      sessionStorage.removeItem("ulavan_onboarding_draft_seller");
+      sessionStorage.removeItem("ulavan_onboarding_draft_buyer");
     }
 
     setIsEmailModalOpen(false);

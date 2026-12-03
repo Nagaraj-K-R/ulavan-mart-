@@ -423,13 +423,31 @@ function ApplicationStatusContent() {
             <span>Print Receipt</span>
           </button>
 
-          <Link
-            href={statusData?.role === "seller" ? "/seller/dashboard" : "/"}
-            className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-semibold text-xs sm:text-sm shadow-md transition-colors inline-flex items-center gap-1.5"
-          >
-            <span>{statusData?.role === "seller" ? "Open Seller Dashboard" : "Return to Home"}</span>
-            <span>&rarr;</span>
-          </Link>
+          {statusData?.role === "seller" ? (
+            ["APPROVED", "VERIFIED"].includes(
+              String(statusData?.sellerStatus || "").trim().toUpperCase()
+            ) ? (
+              <Link
+                href="/seller/dashboard"
+                className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-semibold text-xs sm:text-sm shadow-md transition-colors inline-flex items-center gap-1.5"
+              >
+                <span>Open Seller Dashboard</span>
+                <span>&rarr;</span>
+              </Link>
+            ) : (
+              <span className="px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5">
+                Under Admin Verification
+              </span>
+            )
+          ) : (
+            <Link
+              href="/"
+              className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-semibold text-xs sm:text-sm shadow-md transition-colors inline-flex items-center gap-1.5"
+            >
+              <span>Return to Home</span>
+              <span>&rarr;</span>
+            </Link>
+          )}
 
           <Link
             href="/get-started"

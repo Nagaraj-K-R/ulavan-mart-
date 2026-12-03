@@ -58,6 +58,20 @@ function getClientSnapshot() {
         buyerOnboarded: Boolean(parsed.buyerOnboarded),
         sellerPaid: Boolean(parsed.sellerPaid),
         sellerOnboarded: Boolean(parsed.sellerOnboarded),
+        hasSellerDraft: Boolean(parsed.hasSellerDraft),
+        hasBuyerDraft: Boolean(parsed.hasBuyerDraft),
+        sellerStatus:
+          parsed.sellerStatus ||
+          parsed.sellerData?.status ||
+          parsed.sellerData?.verificationStatus ||
+          parsed.sellerData?.approvalStatus ||
+          null,
+        sellerApproved:
+          typeof parsed.sellerApproved === "boolean"
+            ? parsed.sellerApproved
+            : typeof parsed.isSellerApproved === "boolean"
+              ? parsed.isSellerApproved
+              : null,
         status: parsed.status || "active",
         subType: parsed.subType || null,
         sellerData: parsed.sellerData || null,
@@ -99,4 +113,76 @@ export function useSessionUser() {
     return defaultSessionUser;
   }
 }
+
+/**
+ * Resolves whether a seller has completed onboarding/payment and whether Admin has approved their profile.
+ * Returns { isOnboarded, isApproved, isPending, isRejected, rawStatus }.
+ */
+export function getSellerVerificationState(user) {
+  const rawStatus =
+    user?.sellerStatus ||
+    user?.sellerData?.status ||
+    user?.sellerData?.verificationStatus ||
+    user?.sellerData?.approvalStatus ||
+    user?.verificationStatus ||
+    user?.approvalStatus ||
+    "";
+
+  const norm = String(rawStatus).trim().toLowerCase();
+  const isExplicitlyApproved =
+    user?.sellerApproved === true ||
+    user?.isSellerApproved === true ||
+    norm === "approved" ||
+    norm === "verified";
+
+  const hasCompletedPayment = Boolean(user?.sellerPaid);
+  const hasDraftOrPending = Boolean(
+    user?.hasSellerDraft || user?.sellerOnboarded || norm === "payment_pending"
+  );
+
+  // Only treat Seller as submitted/onboarded once payment is completed (or Admin already approved)
+  const isOnboarded = hasCompletedPayment || isExplicitlyApproved;
+  if (!isOnboarded) {
+    return {
+      isOnboarded: false,
+      isApproved: false,
+      isPending: false,
+      isRejected: false,
+      isPaymentPending: hasDraftOrPending,
+      rawStatus: hasDraftOrPending ? (rawStatus || "PAYMENT_PENDING") : "",
+    };
+  }
+
+  if (isExplicitlyApproved) {
+    return {
+      isOnboarded: true,
+      isApproved: true,
+      isPending: false,
+      isRejected: false,
+      isPaymentPending: false,
+      rawStatus: rawStatus || "Approved",
+    };
+  }
+
+  if (norm === "rejected" || norm === "suspended" || norm === "declined") {
+    return {
+      isOnboarded: true,
+      isApproved: false,
+      isPending: false,
+      isRejected: true,
+      isPaymentPending: false,
+      rawStatus,
+    };
+  }
+
+  return {
+    isOnboarded: true,
+    isApproved: false,
+    isPending: true,
+    isRejected: false,
+    isPaymentPending: false,
+    rawStatus: rawStatus || "Pending Review",
+  };
+}
+
 
