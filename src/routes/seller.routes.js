@@ -7,6 +7,7 @@ import {
   updateSellerProfile,
   getUnlockedCategories,
 } from '../controllers/seller.controller.js';
+import { getSellerEnquiries } from '../controllers/enquiry.controller.js';
 
 
 import { getAllSellers } from '../controllers/admin.controller.js';
@@ -27,6 +28,10 @@ router.put('/profile', verifyToken, updateSellerProfile);
 // Route: Fetch Seller's Paid / Unlocked Categories
 // Endpoints: GET /api/v1/seller/unlocked-categories & GET /api/seller/unlocked-categories
 router.get('/unlocked-categories', verifyToken, getUnlockedCategories);
+
+// Route: Fetch Buyer Enquiries received by Seller
+// Endpoints: GET /api/v1/seller/enquiries & GET /api/seller/enquiries
+router.get('/enquiries', verifyToken, getSellerEnquiries);
 
 // Route: All Sellers Query (for Admin Portal)
 // Endpoints: GET /api/v1/seller/all & GET /api/v1/seller/sellers

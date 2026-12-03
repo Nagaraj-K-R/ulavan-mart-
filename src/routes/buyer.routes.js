@@ -1,18 +1,37 @@
 import { Router } from 'express';
 import { verifyToken } from '../middleware/auth.middleware.js';
-import { getMarketplace } from '../controllers/buyer.controller.js';
+import {
+  getMarketplace,
+  getBuyerAccess,
+  getSavedProducts,
+  toggleSavedProduct,
+  getBuyerProfile,
+  updateBuyerProfile,
+} from '../controllers/buyer.controller.js';
+import { getBuyerEnquiries } from '../controllers/enquiry.controller.js';
 import { getAllBuyers } from '../controllers/admin.controller.js';
 
 const router = Router();
 
-// Route: Protected Buyer Marketplace
-// Endpoints: GET /api/v1/buyer/marketplace & GET /api/buyer/marketplace
+// Protected Buyer Marketplace
 router.get('/marketplace', verifyToken, getMarketplace);
 
-// Route: All Buyers Query (for Admin and Platform access)
-// Endpoints: GET /api/v1/buyer/all & GET /api/v1/buyer/buyers
+// Buyer Access & Seller Slots
+router.get('/access', verifyToken, getBuyerAccess);
+
+// Buyer Saved Products
+router.get('/saved', verifyToken, getSavedProducts);
+router.post('/saved/toggle', verifyToken, toggleSavedProduct);
+
+// Buyer Profile
+router.get('/profile', verifyToken, getBuyerProfile);
+router.put('/profile', verifyToken, updateBuyerProfile);
+
+// Buyer Enquiries
+router.get('/enquiries', verifyToken, getBuyerEnquiries);
+
+// All Buyers Query (Admin / Platform access)
 router.get('/all', getAllBuyers);
 router.get('/buyers', getAllBuyers);
 
 export default router;
-

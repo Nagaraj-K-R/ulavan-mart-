@@ -1,4 +1,4 @@
-import { eq, desc } from 'drizzle-orm';
+import { eq, and, desc } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import { applications } from '../models/schema.js';
 
@@ -56,5 +56,44 @@ export const findLatestByUserId = async (userId) => {
     .orderBy(desc(applications.submittedAt))
     .limit(1);
   return app || null;
+};
+
+export const findLatestByUserIdAndRole = async (userId, role) => {
+  const normalizedRole = String(role || '').trim().toUpperCase();
+  const [app] = await db
+    .select()
+    .from(applications)
+    .where(
+      and(
+        eq(applications.userId, userId),
+        eq(applications.role, normalizedRole)
+      )
+    )
+    .orderBy(desc(applications.submittedAt))
+    .limit(1);
+  return app || null;
+};
+
+export const promotePendingApplication = async (userId, role, nextStatus) => {
+  const normalizedRole = String(role || '').trim().toUpperCase();
+  const [promoted] = await db
+    .update(applications)
+    .set({
+      overallStatus: nextStatus,
+      adminComments:
+        normalizedRole === 'SELLER'
+          ? 'Payment confirmed. Application queued for Admin verification.'
+          : 'Payment confirmed. Buyer account activated.',
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(applications.userId, userId),
+        eq(applications.role, normalizedRole),
+        eq(applications.overallStatus, 'PAYMENT_PENDING')
+      )
+    )
+    .returning();
+  return promoted || null;
 };
 

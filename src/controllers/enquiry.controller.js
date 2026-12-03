@@ -1,0 +1,80 @@
+import * as enquiryService from '../services/enquiry.service.js';
+import { assertAuthenticated } from '../utils/authGuard.js';
+
+export const createEnquiry = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.createEnquiryService({
+      ...req.body,
+      buyerId: authUser.id,
+    });
+    return res.status(201).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      code: err.code,
+      message: err.message || 'Failed to submit enquiry.',
+    });
+  }
+};
+
+export const getBuyerEnquiries = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.getBuyerEnquiriesService(authUser.id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch buyer enquiries.',
+    });
+  }
+};
+
+export const getSellerEnquiries = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.getSellerEnquiriesService(authUser.id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch seller enquiries.',
+    });
+  }
+};
+
+export const replyToEnquiry = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.replyToEnquiryService({
+      enquiryId: req.params.id,
+      userId: authUser.id,
+      message: req.body?.message,
+      requestedRole: req.body?.senderRole ? String(req.body.senderRole).toUpperCase() : undefined,
+    });
+    return res.status(201).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to send reply.',
+    });
+  }
+};
+
+export const updateEnquiryStatus = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.updateEnquiryStatusService({
+      enquiryId: req.params.id,
+      userId: authUser.id,
+      status: req.body?.status,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to update enquiry status.',
+    });
+  }
+};

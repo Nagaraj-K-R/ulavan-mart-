@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { adminLogin, getAllBuyers, updateBuyer, getAllSellers, updateSeller } from '../controllers/admin.controller.js';
+import { adminLogin, getAllBuyers, updateBuyer, getAllSellers, updateSeller, getAllPayments } from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
 // Add to imports at top of src/routes/admin.routes.js
@@ -39,6 +39,9 @@ router.put('/sellers/:id', updateSeller);
 // Route: Fetch user-wise uploaded documents for a seller from user_documents bucket
 // Endpoints: GET /api/v1/admin/sellers/:userId/documents & GET /api/admin/sellers/:userId/documents
 router.get('/sellers/:userId/documents', getUserDocuments);
+
+// Route: Get All Payments / Transactions for Admin Portal
+router.get('/payments', getAllPayments);
 
 
 // Add before export default router;

@@ -4,6 +4,83 @@ import dotenv from 'dotenv';
 import * as adminRepository from '../repositories/admin.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
+import * as paymentRepository from '../repositories/payment.repository.js';
+
+const buildInvoiceNumber = (paymentRow) => {
+  if (!paymentRow?.id) return null;
+  const year = new Date(paymentRow.paidAt || paymentRow.createdAt || Date.now()).getFullYear();
+  return `INV-US-${year}-${String(paymentRow.id).slice(-6).toUpperCase()}`;
+};
+
+const resolveMemberPaymentDetails = (allPayments = [], userId, role, isPaidFlag = false) => {
+  const targetRole = String(role || '').toUpperCase();
+  const userPayments = allPayments.filter(
+    (p) => p.userId === userId && String(p.role || '').toUpperCase() === targetRole
+  );
+  const confirmed = userPayments.filter((p) => {
+    const st = String(p.status || '').toUpperCase();
+    return st === 'CONFIRMED' || st === 'SUCCESS';
+  });
+
+  if (confirmed.length > 0) {
+    const latest = confirmed[0];
+    const totalAmount = confirmed.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const displayAmount = Math.round(totalAmount > 0 ? totalAmount : Number(latest.amount || 0));
+    const invoiceNumber = buildInvoiceNumber(latest);
+    return {
+      isPaid: true,
+      amount: displayAmount,
+      transactionId: latest.transactionId || latest.orderId || latest.id,
+      invoiceNumber,
+      paymentMethod: latest.paymentMethod || 'Razorpay',
+      paidAt: latest.paidAt || latest.createdAt || null,
+      planName: latest.plan || (targetRole === 'BUYER' ? 'Verified Buyer Plan' : 'Seller Membership'),
+      subscriptionLabel:
+        displayAmount > 0 ? `Active (₹${displayAmount}/Yr)` : 'Active Membership',
+      payment: {
+        id: latest.id,
+        orderId: latest.orderId || null,
+        transactionId: latest.transactionId || latest.orderId || latest.id,
+        invoiceNumber,
+        amount: displayAmount,
+        planName: latest.plan || (targetRole === 'BUYER' ? 'Verified Buyer Plan' : 'Seller Membership'),
+        paymentMethod: latest.paymentMethod || 'Razorpay',
+        status: 'SUCCESS',
+        paidAt: latest.paidAt || latest.createdAt || null,
+      },
+    };
+  }
+
+  const latestAttempt = userPayments[0] || null;
+  const isActuallyPaid = Boolean(isPaidFlag);
+  const attemptAmount = latestAttempt ? Math.round(Number(latestAttempt.amount || 0)) : null;
+  return {
+    isPaid: isActuallyPaid,
+    amount: isActuallyPaid ? attemptAmount : null,
+    transactionId: null,
+    invoiceNumber: null,
+    paymentMethod: null,
+    paidAt: null,
+    planName: latestAttempt?.plan || null,
+    subscriptionLabel: isActuallyPaid
+      ? attemptAmount
+        ? `Active (₹${attemptAmount}/Yr)`
+        : 'Active Membership'
+      : 'Payment Pending',
+    payment: isActuallyPaid
+      ? {
+          status: 'SUCCESS',
+          amount: attemptAmount,
+          planName: latestAttempt?.plan || 'Active Membership',
+          paymentMethod: latestAttempt?.paymentMethod || 'Razorpay',
+        }
+      : {
+          status: latestAttempt?.status || 'PENDING',
+          amount: attemptAmount,
+          planName: latestAttempt?.plan || null,
+        },
+  };
+};
 
 dotenv.config();
 
@@ -103,7 +180,10 @@ export const adminLoginService = async ({ email, password } = {}) => {
  * @returns {Promise<Array<object>>}
  */
 export const getAllBuyersService = async () => {
-  const { buyers, sellers, onboardedBuyerUsers = [] } = await profileRepository.findAllBuyersWithUserDetails();
+  const [{ buyers, sellers, onboardedBuyerUsers = [] }, allPayments] = await Promise.all([
+    profileRepository.findAllBuyersWithUserDetails(),
+    paymentRepository.findAllWithUsers().catch(() => []),
+  ]);
 
   const buyerUserIds = new Set();
   const formattedBuyers = [];
@@ -111,6 +191,7 @@ export const getAllBuyersService = async () => {
   // 1. Process actual buyer_profiles
   for (const bp of buyers) {
     buyerUserIds.add(bp.userId);
+    const payInfo = resolveMemberPaymentDetails(allPayments, bp.userId, 'BUYER', bp.buyerPaid);
 
     let commodities = bp.targetCommodities;
     if (!commodities && bp.categoryDetails) {
@@ -150,9 +231,17 @@ export const getAllBuyersService = async () => {
       district: bp.district || 'Coimbatore',
       operatingDistrict,
       buyerType: bp.buyerType || 'Business / Mandi Trader',
-      sellersViewable: '0 / 10',
-      subscriptionStatus: 'Verified Annual Access (₹365/Yr)',
-      status: 'Active',
+      sellersViewable: `0 / ${Number(bp.sellerSlotsLimit || 10)}`,
+      subscriptionStatus: payInfo.subscriptionLabel,
+      buyerPaid: payInfo.isPaid,
+      isPaid: payInfo.isPaid,
+      payment: payInfo.payment,
+      amount: payInfo.amount,
+      transactionId: payInfo.transactionId,
+      invoiceNumber: payInfo.invoiceNumber,
+      paymentMethod: payInfo.paymentMethod,
+      paidAt: payInfo.paidAt,
+      status: payInfo.isPaid ? 'Active' : 'Payment Pending',
       registeredDate,
       interestCommodities: commodities,
       procurementVolume: bp.procurementVolume || bp.categoryDetails?.individualVolume || 'Regular',
@@ -168,6 +257,7 @@ export const getAllBuyersService = async () => {
   for (const sp of sellers) {
     if (!buyerUserIds.has(sp.userId) && sp.buyerOnboarded) {
       buyerUserIds.add(sp.userId);
+      const payInfo = resolveMemberPaymentDetails(allPayments, sp.userId, 'BUYER', true);
 
       const registeredDate = sp.createdAt
         ? new Date(sp.createdAt).toLocaleDateString('en-IN', {
@@ -190,7 +280,10 @@ export const getAllBuyersService = async () => {
         operatingDistrict: `${sp.district || 'Coimbatore'}, Tamil Nadu`,
         buyerType: 'Business / Mandi Trader',
         sellersViewable: '0 / 10',
-        subscriptionStatus: 'Verified Annual Access (₹365/Yr)',
+        subscriptionStatus: payInfo.subscriptionLabel,
+        buyerPaid: payInfo.isPaid,
+        isPaid: payInfo.isPaid,
+        payment: payInfo.payment,
         status: 'Active',
         registeredDate,
         interestCommodities: sp.primaryProducts || 'Paddy, Organic Vegetables, Millets',
@@ -208,6 +301,7 @@ export const getAllBuyersService = async () => {
   for (const u of onboardedBuyerUsers) {
     if (!buyerUserIds.has(u.id)) {
       buyerUserIds.add(u.id);
+      const payInfo = resolveMemberPaymentDetails(allPayments, u.id, 'BUYER', u.buyerPaid);
 
       const registeredDate = u.createdAt
         ? new Date(u.createdAt).toLocaleDateString('en-IN', {
@@ -229,10 +323,16 @@ export const getAllBuyersService = async () => {
         operatingDistrict: 'Tamil Nadu',
         buyerType: 'Verified Buyer',
         sellersViewable: '0 / 10',
-        subscriptionStatus: u.buyerPaid
-          ? 'Verified Annual Access (₹365/Yr)'
-          : 'Active Member',
-        status: 'Active',
+        subscriptionStatus: payInfo.subscriptionLabel,
+        buyerPaid: payInfo.isPaid,
+        isPaid: payInfo.isPaid,
+        payment: payInfo.payment,
+        amount: payInfo.amount,
+        transactionId: payInfo.transactionId,
+        invoiceNumber: payInfo.invoiceNumber,
+        paymentMethod: payInfo.paymentMethod,
+        paidAt: payInfo.paidAt,
+        status: payInfo.isPaid ? 'Active' : 'Payment Pending',
         registeredDate,
         interestCommodities: 'Fresh Vegetables, Fruits, Millets, Paddy',
         procurementVolume: 'Regular',
@@ -276,6 +376,7 @@ const APP_STATUS_TO_UI = {
   REJECTED: 'Rejected',
   SUSPENDED: 'Suspended',
   PENDING_REVIEW: 'Pending Review',
+  PAYMENT_PENDING: 'Payment Pending',
 };
 
 /**
@@ -406,12 +507,20 @@ const buildSellerCertifications = ({
  * @returns {Promise<Array<object>>}
  */
 export const getAllSellersService = async () => {
-  const {
-    sellers,
-    sellerApps,
-    onboardedSellerUsers = [],
-    uploadedDocs = [],
-  } = await profileRepository.findAllSellersWithUserDetails();
+  const [
+    {
+      sellers,
+      sellerApps,
+      onboardedSellerUsers = [],
+      uploadedDocs = [],
+    },
+    allCategories,
+    allPayments,
+  ] = await Promise.all([
+    profileRepository.findAllSellersWithUserDetails(),
+    categoryRepository.findAllWithPlans().catch(() => []),
+    paymentRepository.findAllWithUsers().catch(() => []),
+  ]);
 
   // Map latest seller application per userId
   const latestAppByUser = new Map();
@@ -432,7 +541,6 @@ export const getAllSellersService = async () => {
 
   const sellerUserIds = new Set();
 
-  const allCategories = await categoryRepository.findAllWithPlans().catch(() => []);
   const categoryNameMap = new Map();
   for (const cat of allCategories) {
     categoryNameMap.set(cat.id, cat.name);
@@ -443,6 +551,7 @@ export const getAllSellersService = async () => {
     sellerUserIds.add(sp.userId);
     const details = sp.categoryDetails || {};
     const app = latestAppByUser.get(sp.userId);
+    const payInfo = resolveMemberPaymentDetails(allPayments, sp.userId, 'SELLER', sp.sellerPaid);
 
     const sellerTypes = Array.isArray(sp.sellerType)
       ? sp.sellerType.map((code) => categoryNameMap.get(code) || SELLER_CATEGORY_LABELS[code] || code)
@@ -453,7 +562,7 @@ export const getAllSellersService = async () => {
     const uiStatus =
       details.adminStatus ||
       (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
-      'Pending Review';
+      (payInfo.isPaid ? 'Pending Review' : 'Payment Pending');
 
     const address =
       sp.farmAddress ||
@@ -492,7 +601,15 @@ export const getAllSellersService = async () => {
       district: sp.district || 'Coimbatore',
       village: sp.village || '',
       pinCode: sp.pinCode || '',
-      subscription: sp.sellerPaid ? 'Active (₹365/Yr)' : 'Pending / Trial',
+      subscription: payInfo.subscriptionLabel,
+      sellerPaid: payInfo.isPaid,
+      isPaid: payInfo.isPaid,
+      payment: payInfo.payment,
+      amount: payInfo.amount,
+      transactionId: payInfo.transactionId,
+      invoiceNumber: payInfo.invoiceNumber,
+      paymentMethod: payInfo.paymentMethod,
+      paidAt: payInfo.paidAt,
       status: uiStatus,
       address,
       productsOffered: extractSellerProducts(details),
@@ -510,6 +627,7 @@ export const getAllSellersService = async () => {
       sellerUserIds.add(u.id);
       const userDocs = docsByUser.get(u.id) || [];
       const app = latestAppByUser.get(u.id);
+      const payInfo = resolveMemberPaymentDetails(allPayments, u.id, 'SELLER', u.sellerPaid);
       const certifications = buildSellerCertifications({
         userId: u.id,
         profileId: u.id,
@@ -537,10 +655,18 @@ export const getAllSellersService = async () => {
         district: 'Tamil Nadu',
         village: '',
         pinCode: '',
-        subscription: u.sellerPaid ? 'Active (₹365/Yr)' : 'Pending / Trial',
+        subscription: payInfo.subscriptionLabel,
+        sellerPaid: payInfo.isPaid,
+        isPaid: payInfo.isPaid,
+        payment: payInfo.payment,
+        amount: payInfo.amount,
+        transactionId: payInfo.transactionId,
+        invoiceNumber: payInfo.invoiceNumber,
+        paymentMethod: payInfo.paymentMethod,
+        paidAt: payInfo.paidAt,
         status:
           (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
-          'Pending Review',
+          (payInfo.isPaid ? 'Pending Review' : 'Payment Pending'),
         address: 'Tamil Nadu',
         productsOffered: 'Direct Agricultural Harvest',
         certifications,
@@ -553,6 +679,53 @@ export const getAllSellersService = async () => {
   }
 
   return formattedSellers;
+};
+
+/**
+ * Service: Fetch all payment transactions joined with user details for Admin Portal
+ * @returns {Promise<Array<object>>}
+ */
+export const getAllPaymentsService = async () => {
+  const rows = await paymentRepository.findAllWithUsers();
+  return rows.map((p) => {
+    const rawStatus = String(p.status || '').toUpperCase();
+    const uiStatus =
+      rawStatus === 'CONFIRMED' || rawStatus === 'SUCCESS'
+        ? 'Success'
+        : rawStatus === 'FAILED'
+          ? 'Failed'
+          : 'Pending';
+    const amountNum = Math.round(Number(p.amount || 0));
+    const dateObj = p.paidAt || p.createdAt;
+    const formattedDate = dateObj
+      ? new Date(dateObj).toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '—';
+
+    return {
+      id: p.transactionId || p.orderId || p.id,
+      paymentId: p.id,
+      orderId: p.orderId || null,
+      userId: p.userId,
+      user: p.userName || p.userEmail || 'Member',
+      email: p.userEmail || '',
+      type: p.role === 'BUYER' ? 'Buyer Membership' : 'Seller Membership',
+      role: p.role,
+      plan: p.plan || p.planId || 'Platform Membership',
+      amount: `₹${amountNum}`,
+      amountValue: amountNum,
+      method: p.paymentMethod || 'Razorpay',
+      date: formattedDate,
+      paidAt: p.paidAt || p.createdAt,
+      invoiceNumber: buildInvoiceNumber(p),
+      status: uiStatus,
+    };
+  });
 };
 
 /**

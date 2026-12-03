@@ -142,3 +142,20 @@ export const processPayment = async (req, res) => {
     });
   }
 };
+
+/**
+ * Controller: Fetch authenticated user's payment history (Gate 2 Guarded)
+ * @route GET /api/v1/payments/history & GET /api/payments/history
+ */
+export const getPaymentHistory = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await paymentService.getPaymentHistoryService(authUser.id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch payment history.',
+    });
+  }
+};

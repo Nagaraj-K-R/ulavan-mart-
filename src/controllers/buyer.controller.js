@@ -1,5 +1,7 @@
 import * as onboardingService from '../services/onboarding.service.js';
-import { assertAuthorized } from '../utils/authGuard.js';
+import * as buyerRepository from '../repositories/buyer.repository.js';
+import * as profileRepository from '../repositories/profile.repository.js';
+import { assertAuthenticated, assertAuthorized } from '../utils/authGuard.js';
 
 /**
  * Controller: Get Buyer Marketplace (Gate 2 Guarded)
@@ -7,7 +9,6 @@ import { assertAuthorized } from '../utils/authGuard.js';
  */
 export const getMarketplace = async (req, res) => {
   try {
-    // Gate 2 Assertion: Re-verify JWT and assert Buyer onboarding authorization
     const authUser = await assertAuthorized(req, {
       requireBuyerOnboarded: true,
     });
@@ -18,6 +19,151 @@ export const getMarketplace = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Failed to load buyer marketplace.',
+    });
+  }
+};
+
+/**
+ * Controller: Get Buyer Access & Seller Slots State
+ * @route GET /api/v1/buyer/access
+ */
+export const getBuyerAccess = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const accessState = await buyerRepository.getBuyerAccessState(authUser.id);
+    return res.status(200).json({
+      success: true,
+      data: accessState,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch buyer access details.',
+    });
+  }
+};
+
+/**
+ * Controller: Get Buyer Saved Product IDs
+ * @route GET /api/v1/buyer/saved
+ */
+export const getSavedProducts = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const savedProductIds = await buyerRepository.getSavedProductIds(authUser.id);
+    return res.status(200).json({
+      success: true,
+      data: savedProductIds,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch saved products.',
+    });
+  }
+};
+
+/**
+ * Controller: Toggle Saved Product
+ * @route POST /api/v1/buyer/saved/toggle
+ */
+export const toggleSavedProduct = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const productId = String(req.body?.productId || '').trim();
+    if (!productId) {
+      return res.status(400).json({
+        success: false,
+        message: 'productId is required.',
+      });
+    }
+    const result = await buyerRepository.toggleSavedProduct(authUser.id, productId);
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to toggle saved product.',
+    });
+  }
+};
+
+/**
+ * Controller: Get Buyer Profile
+ * @route GET /api/v1/buyer/profile
+ */
+export const getBuyerProfile = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const accessState = await buyerRepository.getBuyerAccessState(authUser.id);
+    return res.status(200).json({
+      success: true,
+      data: {
+        user: accessState.user,
+        profile: accessState.profile,
+      },
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to load buyer profile.',
+    });
+  }
+};
+
+/**
+ * Controller: Update Buyer Profile
+ * @route PUT /api/v1/buyer/profile
+ */
+export const updateBuyerProfile = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const body = req.body || {};
+    const updatePayload = {};
+    const allowedFields = [
+      'buyerType',
+      'businessName',
+      'district',
+      'city',
+      'pinCode',
+      'address',
+      'isGst',
+      'gstin',
+      'fssaiNumber',
+      'targetCommodities',
+      'procurementVolume',
+      'categoryDetails',
+    ];
+
+    for (const key of allowedFields) {
+      if (body[key] !== undefined) {
+        updatePayload[key] = body[key];
+      }
+    }
+
+    if (Object.keys(updatePayload).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No valid profile fields provided for update.',
+      });
+    }
+
+    const updated = await profileRepository.upsertBuyer(authUser.id, {
+      buyerType: updatePayload.buyerType || 'Individual',
+      district: updatePayload.district || 'Tamil Nadu',
+      ...updatePayload,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: updated,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to update buyer profile.',
     });
   }
 };

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { eq, and, desc, ilike, or, sql } from 'drizzle-orm';
 import { db } from '../config/db.js';
-import { products, productCategories } from '../models/schema.js';
+import { products, productCategories, sellerProfiles, users } from '../models/schema.js';
 
 /**
  * Repository: Product Data Access Layer
@@ -157,8 +157,22 @@ export const updateStatus = async (id, statusData = {}, sellerId = null) => {
   return updated || null;
 };
 
+const mapPublicProductRow = (row) => {
+  const p = row.product || row;
+  const sellerDisplayName =
+    row.sellerBusinessName?.trim() || row.sellerUserName?.trim() || 'Verified Seller';
+  return {
+    ...p,
+    sellerName: sellerDisplayName,
+    sellerType: row.sellerType || 'Seller',
+    sellerDistrict: row.sellerDistrict || p.originLocation?.placeOfOrigin || '',
+    sellerVillage: row.sellerVillage || '',
+    sellerVerified: Boolean(row.sellerOnboarded),
+  };
+};
+
 /**
- * Public Marketplace Listing: Fetch ONLY Approved / Published products
+ * Public Marketplace Listing: Fetch ONLY Approved / Published products joined with Seller info
  * @param {object} [filters]
  * @returns {Promise<Array<object>>}
  */
@@ -182,22 +196,63 @@ export const findPublicApproved = async (filters = {}) => {
     );
   }
 
-  const query = db
-    .select()
+  const rows = await db
+    .select({
+      product: products,
+      sellerBusinessName: sellerProfiles.businessName,
+      sellerType: sellerProfiles.sellerType,
+      sellerDistrict: sellerProfiles.district,
+      sellerVillage: sellerProfiles.village,
+      sellerUserName: users.name,
+      sellerOnboarded: users.sellerOnboarded,
+    })
     .from(products)
+    .leftJoin(sellerProfiles, eq(products.sellerId, sellerProfiles.userId))
+    .leftJoin(users, eq(products.sellerId, users.id))
     .where(and(...conditions))
     .orderBy(desc(products.createdAt));
 
-  const results = await query;
+  let mapped = rows.map(mapPublicProductRow);
 
   if (filters.availability && filters.availability !== 'All') {
-    return results.filter((p) => {
+    mapped = mapped.filter((p) => {
       const avail = p.moq?.availability || '';
       return avail.toLowerCase() === filters.availability.toLowerCase();
     });
   }
 
-  return results;
+  return mapped;
+};
+
+/**
+ * Fetch a single Approved / Published marketplace product joined with Seller info
+ * @param {string} productId
+ * @returns {Promise<object|null>}
+ */
+export const findPublicById = async (productId) => {
+  if (!productId) return null;
+  const rows = await db
+    .select({
+      product: products,
+      sellerBusinessName: sellerProfiles.businessName,
+      sellerType: sellerProfiles.sellerType,
+      sellerDistrict: sellerProfiles.district,
+      sellerVillage: sellerProfiles.village,
+      sellerUserName: users.name,
+      sellerOnboarded: users.sellerOnboarded,
+    })
+    .from(products)
+    .leftJoin(sellerProfiles, eq(products.sellerId, sellerProfiles.userId))
+    .leftJoin(users, eq(products.sellerId, users.id))
+    .where(
+      and(
+        eq(products.id, productId),
+        or(eq(products.status, 'APPROVED'), eq(products.status, 'PUBLISHED'))
+      )
+    )
+    .limit(1);
+
+  return rows[0] ? mapPublicProductRow(rows[0]) : null;
 };
 
 /**

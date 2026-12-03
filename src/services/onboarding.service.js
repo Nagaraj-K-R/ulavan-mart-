@@ -1,5 +1,8 @@
 import * as userRepository from '../repositories/user.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
+import * as applicationRepository from '../repositories/application.repository.js';
+import * as documentRepository from '../repositories/document.repository.js';
+import * as planRepository from '../repositories/plan.repository.js';
 import {
   extractSellerProfile,
   extractBuyerProfile,
@@ -26,7 +29,22 @@ export const getUserStatusService = async (userId) => {
     throw error;
   }
 
-  const sellerState = await profileRepository.getSellerApprovalState(userId, user);
+  const [sellerState, buyerProfile, buyerApp, sellerApp] = await Promise.all([
+    profileRepository.getSellerApprovalState(userId, user),
+    profileRepository.findBuyerByUserId(userId),
+    applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER'),
+    applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER'),
+  ]);
+
+  const hasSellerDraft = Boolean(
+    !user.sellerPaid &&
+    (sellerState.hasSellerProfile || sellerApp) &&
+    sellerState.sellerStatus !== 'Approved'
+  );
+  const hasBuyerDraft = Boolean(
+    !user.buyerPaid &&
+    (buyerProfile || buyerApp || user.buyerOnboarded)
+  );
 
   const statusPayload = {
     id: user.id,
@@ -43,6 +61,8 @@ export const getUserStatusService = async (userId) => {
     sellerOnboarded: Boolean(user.sellerOnboarded),
     sellerApproved: Boolean(sellerState.sellerApproved),
     sellerStatus: sellerState.sellerStatus,
+    hasSellerDraft,
+    hasBuyerDraft,
     buyerOnboarded: Boolean(user.buyerOnboarded),
     sellerPaid: Boolean(user.sellerPaid),
     buyerPaid: Boolean(user.buyerPaid),
@@ -52,6 +72,128 @@ export const getUserStatusService = async (userId) => {
   return {
     success: true,
     user: statusPayload,
+  };
+};
+
+/**
+ * Service: Fetch Saved Onboarding Draft (Profile, Application Snapshot & Documents)
+ * Allows users whose payment failed or cancelled to resume onboarding with existing data.
+ * Accessible before payment completes (only requires valid JWT).
+ * @param {string} userId
+ * @param {string} [requestedRole]
+ * @returns {Promise<object>}
+ */
+export const getOnboardingDraftService = async (userId, requestedRole = 'seller') => {
+  if (!userId) {
+    const error = new Error('User authentication required.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const normRole = String(requestedRole || 'seller').trim().toUpperCase() === 'BUYER' ? 'BUYER' : 'SELLER';
+
+  const [sellerProfile, buyerProfile, latestApp, userDocs] = await Promise.all([
+    normRole === 'SELLER' ? profileRepository.findSellerWithCategories(userId) : Promise.resolve(null),
+    normRole === 'BUYER' ? profileRepository.findBuyerByUserId(userId) : Promise.resolve(null),
+    applicationRepository.findLatestByUserIdAndRole(userId, normRole),
+    documentRepository.findByUserId(userId),
+  ]);
+
+  const docsMap = {};
+  if (Array.isArray(userDocs)) {
+    for (const d of userDocs) {
+      const key = String(d.documentType || '').trim().toUpperCase();
+      if (key && !docsMap[key]) {
+        docsMap[key] = {
+          documentId: d.id,
+          documentType: key,
+          fileName: d.fileName,
+          fileSize: Number(d.fileSize || 0),
+          url: d.fileUrl || '',
+        };
+      }
+    }
+  }
+  if (latestApp?.documents && typeof latestApp.documents === 'object') {
+    for (const [k, v] of Object.entries(latestApp.documents)) {
+      if (v && typeof v === 'object') {
+        docsMap[k] = { ...(docsMap[k] || {}), ...v };
+      }
+    }
+  }
+
+  if (normRole === 'SELLER') {
+    const unpackedFields = sellerProfile ? flattenSellerCategoryDetails(sellerProfile.categoryDetails) : {};
+    const categoryNames = Array.isArray(sellerProfile?.connectedCategories)
+      ? sellerProfile.connectedCategories.map((c) => c.name).filter(Boolean)
+      : [];
+    const fallbackSubTypes = latestApp?.subType
+      ? String(latestApp.subType).split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    const sellerTypes = categoryNames.length > 0 ? categoryNames : fallbackSubTypes;
+
+    const mergedSellerData = {
+      ...(sellerProfile || {}),
+      ...unpackedFields,
+      ...(latestApp?.profilePayload && typeof latestApp.profilePayload === 'object' ? latestApp.profilePayload : {}),
+      ...(sellerTypes.length > 0 ? { sellerTypes, sellerType: sellerTypes[0] } : {}),
+    };
+    if (!mergedSellerData.otherSellerName && sellerProfile?.businessName) {
+      mergedSellerData.otherSellerName = sellerProfile.businessName;
+    }
+
+    const defaultSellerPlan = await planRepository.getDefaultPlan('SELLER');
+    const unitPriceRupees = Math.round(Number(defaultSellerPlan?.priceInPaise || 36500) / 100);
+    const connectedTotalPaise = Array.isArray(sellerProfile?.connectedCategories) && sellerProfile.connectedCategories.length > 0
+      ? sellerProfile.connectedCategories.reduce(
+          (sum, c) => sum + Number(c.priceInPaise || defaultSellerPlan?.priceInPaise || 36500),
+          0
+        )
+      : 0;
+    const payableAmount = connectedTotalPaise > 0
+      ? Math.round(connectedTotalPaise / 100)
+      : Math.max(1, sellerTypes.length) * unitPriceRupees;
+
+    return {
+      success: true,
+      data: {
+        role: 'seller',
+        applicationId: latestApp?.id || null,
+        overallStatus: latestApp?.overallStatus || null,
+        selectedSellerTypes: sellerTypes,
+        sellerData: mergedSellerData,
+        documents: docsMap,
+        payableAmount,
+      },
+    };
+  }
+
+  const buyerPlan =
+    (await planRepository.findActiveById('BUYER_ANNUAL')) ||
+    (await planRepository.getDefaultPlan('BUYER'));
+  const buyerPayableAmount = Math.round(Number(buyerPlan?.priceInPaise || 36500) / 100);
+
+  const buyerUnpacked =
+    buyerProfile?.categoryDetails && typeof buyerProfile.categoryDetails === 'object'
+      ? buyerProfile.categoryDetails
+      : {};
+  const mergedBuyerData = {
+    ...(buyerProfile || {}),
+    ...buyerUnpacked,
+    ...(latestApp?.profilePayload && typeof latestApp.profilePayload === 'object' ? latestApp.profilePayload : {}),
+  };
+
+  return {
+    success: true,
+    data: {
+      role: 'buyer',
+      applicationId: latestApp?.id || null,
+      overallStatus: latestApp?.overallStatus || null,
+      buyerType: buyerProfile?.buyerType || latestApp?.subType || mergedBuyerData.buyerType || 'Individual',
+      buyerData: mergedBuyerData,
+      documents: docsMap,
+      payableAmount: buyerPayableAmount,
+    },
   };
 };
 

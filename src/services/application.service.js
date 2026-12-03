@@ -495,6 +495,7 @@ export const submitApplicationService = async ({
   profile = {},
   documents = {},
   account = {},
+  status,
   user,
   userId: directUserId,
 } = {}) => {
@@ -507,27 +508,50 @@ export const submitApplicationService = async ({
   }
 
   const normalizedRole = String(role || account?.activeRole || 'BUYER').trim().toUpperCase();
+  const isPaymentPending = String(status || '').trim().toUpperCase() === 'PAYMENT_PENDING';
   const cleanSubType = String(
     subType || (normalizedRole === 'BUYER' ? BUYER_TYPES.INDIVIDUAL : SELLER_TYPES.FARMER)
   )
     .trim()
     .slice(0, 255);
-  const finalAppId = String(applicationId || `US_${normalizedRole}_${crypto.randomInt(100000, 999999)}`).trim();
+
+  const existingRoleApp = await applicationRepository.findLatestByUserIdAndRole(userId, normalizedRole);
+  const reusablePendingId =
+    existingRoleApp && String(existingRoleApp.overallStatus || '').toUpperCase() === 'PAYMENT_PENDING'
+      ? existingRoleApp.id
+      : null;
+  const finalAppId = String(
+    reusablePendingId || applicationId || `US_${normalizedRole}_${crypto.randomInt(100000, 999999)}`
+  ).trim();
   const now = new Date();
 
-  // 1. Persist Profile
+  // 1. Persist Profile snapshot (only mark *Onboarded when payment is completed, not on pre-payment draft save)
   if (normalizedRole === 'BUYER') {
     const buyerData = extractBuyerProfile(cleanSubType, profile);
     await profileRepository.upsertBuyer(userId, buyerData);
-    await userRepository.updateBuyerOnboarding(userId);
-    console.log(`[APPLICATION] Buyer profile & onboarding updated for user: ${userId}`);
+    if (!isPaymentPending) {
+      await userRepository.updateBuyerOnboarding(userId);
+    }
+    console.log(
+      `[APPLICATION] Buyer ${isPaymentPending ? 'draft saved' : 'profile & onboarding updated'} for user: ${userId}`
+    );
   } else {
     // SELLER
     const sellerData = await extractSellerProfile(cleanSubType, profile);
     await profileRepository.upsertSeller(userId, sellerData);
-    await userRepository.updateSellerOnboarding(userId);
-    console.log(`[APPLICATION] Seller profile & onboarding updated for user: ${userId}`);
+    if (!isPaymentPending) {
+      await userRepository.updateSellerOnboarding(userId);
+    }
+    console.log(
+      `[APPLICATION] Seller ${isPaymentPending ? 'draft saved' : 'profile & onboarding updated'} for user: ${userId}`
+    );
   }
+
+  const resolvedOverallStatus = isPaymentPending
+    ? 'PAYMENT_PENDING'
+    : normalizedRole === 'BUYER'
+      ? 'APPROVED'
+      : 'PENDING_REVIEW';
 
   // 2. Persist Application Record with Full Profile Payload Snapshot
   const savedApp = await applicationRepository.upsert(finalAppId, {
@@ -536,21 +560,25 @@ export const submitApplicationService = async ({
     subType: cleanSubType,
     profilePayload: profile,
     documents,
-    overallStatus: 'PENDING_REVIEW',
-    adminComments: 'Application received and queued for review.',
+    overallStatus: resolvedOverallStatus,
+    adminComments: isPaymentPending
+      ? 'Onboarding details saved. Awaiting membership payment.'
+      : 'Application received and queued for review.',
     submittedAt: now,
     updatedAt: now,
   });
 
   return {
     success: true,
-    message: 'Application submitted successfully.',
+    message: isPaymentPending
+      ? 'Onboarding details saved cleanly. Complete payment to activate.'
+      : 'Application submitted successfully.',
     applicationId: finalAppId,
     data: {
       applicationId: finalAppId,
       role: normalizedRole,
       subType: cleanSubType,
-      overallStatus: 'PENDING_REVIEW',
+      overallStatus: resolvedOverallStatus,
       submittedAt: savedApp.submittedAt,
     },
   };

@@ -10,6 +10,7 @@ import sellerRoutes from './seller.routes.js';
 import buyerRoutes from './buyer.routes.js';
 import productRoutes from './product.routes.js';
 import categoryRoutes from './category.routes.js';
+import enquiryRoutes from './enquiry.routes.js';
 
 
 const router = Router();
@@ -31,6 +32,7 @@ v1Router.use('/marketplace/products', productRoutes); // Marketplace: /api/v1/ma
 v1Router.use('/products', productRoutes);        // Direct: /api/v1/products
 v1Router.use('/seller', sellerRoutes);
 v1Router.use('/buyer', buyerRoutes);
+v1Router.use('/enquiries', enquiryRoutes);
 v1Router.use('/documents', documentRoutes);
 v1Router.use('/categories', categoryRoutes); // Unified Categories: /api/v1/categories
 v1Router.use('/', authRoutes); // Fallback: /api/v1/register, /api/v1/login
@@ -51,6 +53,7 @@ router.use('/seller/products', productRoutes); // Dedicated: /api/seller/product
 router.use('/products', productRoutes);        // Direct: /api/products
 router.use('/seller', sellerRoutes);
 router.use('/buyer', buyerRoutes);
+router.use('/enquiries', enquiryRoutes);
 router.use('/documents', documentRoutes);
 router.use('/categories', categoryRoutes); // Unified Categories: /api/categories
 router.use('/', authRoutes); // Fallback: /api/register, /api/login

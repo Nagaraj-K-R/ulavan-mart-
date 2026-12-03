@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { eq, and, gt, or, isNull } from 'drizzle-orm';
+import { eq, and, gt, or, isNull, desc } from 'drizzle-orm';
 import { db } from '../config/db.js';
-import { sellerCategoryAccess, productCategories } from '../models/schema.js';
+import { sellerCategoryAccess, productCategories, membershipPlans } from '../models/schema.js';
 
 /**
  * Fetch all active, unexpired categories unlocked for a seller
@@ -32,6 +32,47 @@ export const findActiveBySellerId = async (sellerId) => {
         or(isNull(sellerCategoryAccess.expiresAt), gt(sellerCategoryAccess.expiresAt, now))
       )
     );
+};
+
+/**
+ * Fetch all category subscriptions (active + expired) with expiry metadata for Subscription & Billing UI
+ */
+export const findAllWithExpiryBySellerId = async (sellerId) => {
+  const nowMs = Date.now();
+  const rows = await db
+    .select({
+      accessId: sellerCategoryAccess.id,
+      categoryId: sellerCategoryAccess.categoryId,
+      paymentId: sellerCategoryAccess.paymentId,
+      status: sellerCategoryAccess.status,
+      unlockedAt: sellerCategoryAccess.unlockedAt,
+      expiresAt: sellerCategoryAccess.expiresAt,
+      code: productCategories.code,
+      name: productCategories.name,
+      planId: productCategories.planId,
+      planName: membershipPlans.name,
+      priceInPaise: membershipPlans.priceInPaise,
+      durationDays: membershipPlans.durationDays,
+    })
+    .from(sellerCategoryAccess)
+    .innerJoin(productCategories, eq(sellerCategoryAccess.categoryId, productCategories.id))
+    .leftJoin(membershipPlans, eq(productCategories.planId, membershipPlans.id))
+    .where(eq(sellerCategoryAccess.sellerId, sellerId))
+    .orderBy(desc(sellerCategoryAccess.unlockedAt));
+
+  return rows.map((row) => {
+    const expMs = row.expiresAt ? new Date(row.expiresAt).getTime() : null;
+    const isExpired = expMs !== null ? expMs <= nowMs : false;
+    const daysRemaining =
+      expMs !== null ? Math.max(0, Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24))) : 365;
+    return {
+      ...row,
+      isExpired,
+      daysRemaining,
+      effectiveStatus: row.status !== 'ACTIVE' ? row.status : isExpired ? 'EXPIRED' : 'ACTIVE',
+      priceRupees: row.priceInPaise ? Math.round(Number(row.priceInPaise) / 100) : 365,
+    };
+  });
 };
 
 /**

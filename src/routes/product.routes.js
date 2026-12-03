@@ -12,6 +12,7 @@ import {
   getCategories,
   updateProductStatus,
   getPublicMarketplaceProducts,
+  getPublicMarketplaceProductById,
 } from '../controllers/product.controller.js';
 
 const router = Router();
@@ -21,7 +22,8 @@ const router = Router();
 router.get('/categories', getCategories);
 
 // 2. Fetch Public Approved Products (Only APPROVED or PUBLISHED)
-// Endpoint: GET /api/v1/seller/products/public
+// Endpoint: GET /api/v1/seller/products/public & /api/v1/marketplace/products
+router.get('/public/:id', getPublicMarketplaceProductById);
 router.get('/public', getPublicMarketplaceProducts);
 
 // 3. Upload Product Image to 'product_images' bucket
@@ -51,13 +53,21 @@ router.put('/:id/status', optionalVerifyToken, updateProductStatus);
 // Endpoint: POST /api/v1/seller/products
 router.post('/', optionalVerifyToken, createProduct);
 
-// 7. List All Seller Products (supports search, category, status, availability filters)
-// Endpoint: GET /api/v1/seller/products
-router.get('/', optionalVerifyToken, getSellerProducts);
+// 7. List All Seller Products OR Public Marketplace Products when mounted at /marketplace/products
+router.get('/', optionalVerifyToken, (req, res, next) => {
+  if (req.baseUrl && req.baseUrl.includes('marketplace')) {
+    return getPublicMarketplaceProducts(req, res, next);
+  }
+  return getSellerProducts(req, res, next);
+});
 
 // 8. Get Single Product by ID
-// Endpoint: GET /api/v1/seller/products/:id
-router.get('/:id', optionalVerifyToken, getProductById);
+router.get('/:id', optionalVerifyToken, (req, res, next) => {
+  if (req.baseUrl && req.baseUrl.includes('marketplace')) {
+    return getPublicMarketplaceProductById(req, res, next);
+  }
+  return getProductById(req, res, next);
+});
 
 // 9. Update Product Listing
 // Endpoint: PUT /api/v1/seller/products/:id

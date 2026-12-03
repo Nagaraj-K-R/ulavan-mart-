@@ -6,6 +6,7 @@ import {
   verifyRazorpayPayment,
   handleRazorpayWebhook,
   processPayment,
+  getPaymentHistory,
 } from '../controllers/payment.controller.js';
 
 const router = Router();
@@ -13,6 +14,10 @@ const router = Router();
 // Route 1: Retrieve Active Membership Plans
 // Endpoints: GET /api/v1/payments/plans & GET /api/payments/plans
 router.get('/plans', getPaymentPlans);
+
+// Route 1B: Retrieve Authenticated User's Payment History
+// Endpoints: GET /api/v1/payments/history & GET /api/payments/history
+router.get('/history', verifyToken, getPaymentHistory);
 
 // Route 2: Create Razorpay Order - Gate 1 Protected
 // Endpoints: POST /api/v1/payments/create-order & POST /api/payments/create-order

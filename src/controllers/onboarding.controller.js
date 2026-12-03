@@ -36,3 +36,21 @@ export const onboardBuyer = async (req, res) => {
     });
   }
 };
+
+/**
+ * Controller: Fetch Saved Onboarding Draft (Gate 2 Guarded)
+ * @route GET /api/v1/onboarding/draft
+ */
+export const getOnboardingDraft = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const role = req.query?.role || 'seller';
+    const result = await onboardingService.getOnboardingDraftService(authUser.id, role);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to load onboarding draft.',
+    });
+  }
+};

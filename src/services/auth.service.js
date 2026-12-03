@@ -572,28 +572,7 @@ export const loginUserService = async ({ email, identifier, password } = {}) => 
     throw error;
   }
 
-  // Enforce Admin Approval Gate for Seller accounts
-  const [sellerState, buyerProfile] = await Promise.all([
-    profileRepository.getSellerApprovalState(user.id, user),
-    profileRepository.findBuyerByUserId(user.id),
-  ]);
-
-  const isBuyerAccount = Boolean(user.buyerOnboarded || user.buyerPaid || buyerProfile);
-
-  if (sellerState.hasSellerProfile && !isBuyerAccount && !sellerState.sellerApproved) {
-    const msg =
-      sellerState.sellerStatus === 'Rejected'
-        ? 'Your seller account application was rejected by the Admin. Login access is disabled.'
-        : sellerState.sellerStatus === 'Suspended'
-          ? 'Your seller account has been suspended by the Admin. Please contact support.'
-          : 'Your seller account is awaiting Admin approval. You can log in once the Admin approves your account.';
-
-    const error = new Error(msg);
-    error.statusCode = 403;
-    error.code = 'SELLER_APPROVAL_REQUIRED';
-    error.sellerStatus = sellerState.sellerStatus;
-    throw error;
-  }
+  const sellerState = await profileRepository.getSellerApprovalState(user.id, user);
 
   const token = generateAuthToken(user);
 

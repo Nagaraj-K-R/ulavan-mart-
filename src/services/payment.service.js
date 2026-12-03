@@ -10,6 +10,34 @@ import {
 } from '../utils/cryptoSecurity.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
+import * as profileRepository from '../repositories/profile.repository.js';
+const activateBuyerPlanAccess = async (userId, planId) => {
+  await userRepository.update(userId, {
+    buyerOnboarded: true,
+    buyerPaid: true,
+  });
+
+  const existingBuyerProfile = await profileRepository.findBuyerByUserId(userId);
+  const now = new Date();
+  const oneYearLater = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+  const isTopup = String(planId || '').toUpperCase() === 'BUYER_TOPUP_10';
+
+  if (existingBuyerProfile) {
+    const currentLimit = Number(existingBuyerProfile.sellerSlotsLimit || 10);
+    await profileRepository.upsertBuyer(userId, {
+      sellerSlotsLimit: isTopup ? currentLimit + 10 : Math.max(10, currentLimit),
+      planExpiresAt: existingBuyerProfile.planExpiresAt || oneYearLater,
+    });
+  } else {
+    await profileRepository.upsertBuyer(userId, {
+      buyerType: 'Individual',
+      district: 'Tamil Nadu',
+      sellerSlotsLimit: isTopup ? 20 : 10,
+      planExpiresAt: oneYearLater,
+    });
+  }
+};
+
 /**
  * Format paise into decimal Rupee string (e.g. 36500 -> "365.00")
  * @param {number} paise
@@ -62,12 +90,13 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     throw error;
   }
 
-  // Determine if this is a Buyer plan
+  // Determine if this is a Buyer plan (initial annual pass or +10 sellers top-up)
   const requestedPlanId = String(planId || '').trim().toUpperCase();
-  const isBuyerPlan = requestedPlanId === 'BUYER_ANNUAL';
+  const isBuyerPlan =
+    requestedPlanId === 'BUYER_ANNUAL' || requestedPlanId === 'BUYER_TOPUP_10';
 
   if (isBuyerPlan) {
-    if (user.buyerPaid) {
+    if (requestedPlanId === 'BUYER_ANNUAL' && user.buyerPaid) {
       const error = new Error('You already have an active Buyer membership. Duplicate payment rejected.');
       error.statusCode = 409;
       error.code = 'MEMBERSHIP_ALREADY_ACTIVE';
@@ -412,16 +441,15 @@ export const verifyRazorpayPaymentService = async ({
   // 6. Update user's onboarded and paid state based on plan role
   try {
     if (paymentRecord.role === 'BUYER') {
-      await userRepository.update(userId, {
-        buyerOnboarded: true,
-        buyerPaid: true,
-      });
-      console.log(`[PAYMENT] Activated BUYER account for user ${userId}. (buyerPaid=true, buyerOnboarded=true)`);
+      await activateBuyerPlanAccess(userId, paymentRecord.planId);
+      await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
+      console.log(`[PAYMENT] Updated BUYER access (${paymentRecord.planId}) for user ${userId}.`);
     } else if (paymentRecord.role === 'SELLER') {
       await userRepository.update(userId, {
         sellerOnboarded: true,
         sellerPaid: true,
       });
+      await applicationRepository.promotePendingApplication(userId, 'SELLER', 'PENDING_REVIEW');
       console.log(`[PAYMENT] Activated SELLER account for user ${userId}. (sellerPaid=true, sellerOnboarded=true)`);
 
       // Grant access in seller_category_access for every category paid in this order
@@ -545,16 +573,15 @@ export const processRazorpayWebhookService = async ({ rawBody, signature, body }
     // Auto-activate buyer or seller onboarding and payment status via webhook
     try {
       if (paymentRecord.role === 'BUYER') {
-        await userRepository.update(paymentRecord.userId, {
-          buyerOnboarded: true,
-          buyerPaid: true,
-        });
+        await activateBuyerPlanAccess(paymentRecord.userId, paymentRecord.planId);
+        await applicationRepository.promotePendingApplication(paymentRecord.userId, 'BUYER', 'APPROVED');
         console.log(`[WEBHOOK] Buyer account ${paymentRecord.userId} auto-activated via webhook.`);
       } else if (paymentRecord.role === 'SELLER') {
         await userRepository.update(paymentRecord.userId, {
           sellerOnboarded: true,
           sellerPaid: true,
         });
+        await applicationRepository.promotePendingApplication(paymentRecord.userId, 'SELLER', 'PENDING_REVIEW');
         console.log(`[WEBHOOK] Seller account ${paymentRecord.userId} auto-activated via webhook.`);
       }
     } catch (userErr) {
@@ -700,4 +727,38 @@ export const processPaymentService = async ({
       paidAt: savedPayment.paidAt,
     },
   };
-}
+};
+
+/**
+ * Service: Fetch authenticated user's payment history from PostgreSQL
+ * @param {string} userId
+ * @returns {Promise<object>}
+ */
+export const getPaymentHistoryService = async (userId) => {
+  if (!userId) {
+    const error = new Error('User authentication required.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const rows = await paymentRepository.findByUserId(userId);
+  return {
+    success: true,
+    data: rows.map((p) => ({
+      id: p.id,
+      orderId: p.orderId,
+      transactionId: p.transactionId || p.orderId || p.id,
+      amount: Number(p.amount || 0),
+      amountPaise: p.amountPaise,
+      currency: p.currency,
+      role: p.role,
+      paymentMethod: p.paymentMethod,
+      plan: p.plan,
+      planId: p.planId,
+      status: p.status,
+      metadata: p.metadata || {},
+      paidAt: p.paidAt,
+      createdAt: p.createdAt,
+    })),
+  };
+};

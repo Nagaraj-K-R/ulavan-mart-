@@ -202,6 +202,18 @@ export const getPublicMarketplaceProducts = async (req, res) => {
   }
 };
 
+export const getPublicMarketplaceProductById = async (req, res) => {
+  try {
+    const result = await productService.getPublicMarketplaceProductByIdService(req.params.id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch marketplace product details.',
+    });
+  }
+};
+
 /**
  * Controller: Upload product image to Supabase Storage 'product_images'
  * @route POST /api/v1/seller/products/upload-image

@@ -72,11 +72,15 @@ export const getUnlockedCategories = async (req, res) => {
       requireSellerOnboarded: true,
     });
 
-    const unlocked = await sellerCategoryAccessRepo.findActiveBySellerId(authUser.id);
+    const [unlocked, subscriptions] = await Promise.all([
+      sellerCategoryAccessRepo.findActiveBySellerId(authUser.id),
+      sellerCategoryAccessRepo.findAllWithExpiryBySellerId(authUser.id),
+    ]);
     return res.status(200).json({
       success: true,
       data: unlocked,
       categoryIds: unlocked.map((c) => c.categoryId),
+      subscriptions,
     });
   } catch (err) {
     return res.status(err.statusCode || 500).json({

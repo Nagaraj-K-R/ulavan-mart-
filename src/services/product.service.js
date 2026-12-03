@@ -411,6 +411,19 @@ export const getPublicMarketplaceProductsService = async (query = {}) => {
   };
 };
 
+export const getPublicMarketplaceProductByIdService = async (productId) => {
+  const product = await productRepository.findPublicById(productId);
+  if (!product) {
+    const error = new Error('Approved marketplace product not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  return {
+    success: true,
+    product,
+  };
+};
+
 /**
  * Service: Upload Product Image to Supabase Storage bucket 'product_images'
  * @param {object} input

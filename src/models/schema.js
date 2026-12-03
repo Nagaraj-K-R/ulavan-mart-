@@ -93,6 +93,10 @@ export const buyerProfiles = pgTable('buyer_profiles', {
   // Dynamic Full-Fidelity Category Attributes
   categoryDetails: jsonb('category_details').default({}).notNull(),
 
+  // Buyer Access Entitlements (BRD 10.3 & 10.4)
+  sellerSlotsLimit: integer('seller_slots_limit').default(10).notNull(),
+  planExpiresAt: timestamp('plan_expires_at'),
+
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -321,4 +325,57 @@ export const adminUsers = pgTable('admin_users', {
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/**
+ * 12. Buyer Seller Access Table (Tracks unique sellers approached by a Buyer)
+ */
+export const buyerSellerAccess = pgTable('buyer_seller_access', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  buyerId: varchar('buyer_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  sellerId: varchar('seller_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  paymentId: varchar('payment_id', { length: 64 }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+/**
+ * 13. Buyer Saved Products Table
+ */
+export const buyerSavedProducts = pgTable('buyer_saved_products', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  buyerId: varchar('buyer_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  productId: varchar('product_id', { length: 64 }).references(() => products.id, { onDelete: 'cascade' }).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+/**
+ * 14. Enquiries Table (Buyer-to-Seller Product Enquiries)
+ */
+export const enquiries = pgTable('enquiries', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  buyerId: varchar('buyer_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  sellerId: varchar('seller_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  productId: varchar('product_id', { length: 64 }).references(() => products.id, { onDelete: 'set null' }),
+  productTitle: varchar('product_title', { length: 255 }).notNull(),
+  productCategory: varchar('product_category', { length: 100 }).notNull(),
+  requestedQuantity: varchar('requested_quantity', { length: 100 }),
+  unit: varchar('unit', { length: 30 }).default('kg'),
+  deliveryLocation: varchar('delivery_location', { length: 255 }),
+  targetPrice: varchar('target_price', { length: 100 }),
+  message: text('message').notNull(),
+  status: varchar('status', { length: 30 }).default('SENT').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/**
+ * 15. Enquiry Messages Table (Two-way Buyer <-> Seller chat messages)
+ */
+export const enquiryMessages = pgTable('enquiry_messages', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  enquiryId: varchar('enquiry_id', { length: 64 }).references(() => enquiries.id, { onDelete: 'cascade' }).notNull(),
+  senderId: varchar('sender_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  senderRole: varchar('sender_role', { length: 20 }).notNull(),
+  message: text('message').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });

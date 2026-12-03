@@ -233,6 +233,7 @@ export const findAllBuyersWithUserDetails = async () => {
       userMobile: users.mobile,
       userRole: users.role,
       buyerOnboarded: users.buyerOnboarded,
+      buyerPaid: users.buyerPaid,
     })
     .from(buyerProfiles)
     .leftJoin(users, eq(buyerProfiles.userId, users.id))
@@ -585,6 +586,8 @@ export const getSellerApprovalState = async (userId, userRecord = null) => {
     sellerStatus = 'Rejected';
   } else if (appStatusRaw === 'SUSPENDED') {
     sellerStatus = 'Suspended';
+  } else if (appStatusRaw === 'PAYMENT_PENDING' || !userRecord?.sellerPaid) {
+    sellerStatus = 'PAYMENT_PENDING';
   }
 
   return {

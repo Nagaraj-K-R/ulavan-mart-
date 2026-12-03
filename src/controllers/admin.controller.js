@@ -109,3 +109,24 @@ export const updateSeller = async (req, res) => {
     });
   }
 };
+
+/**
+ * Controller: Get all payments with user details for Admin Portal
+ * @route GET /api/v1/admin/payments
+ */
+export const getAllPayments = async (req, res) => {
+  try {
+    const paymentsList = await adminService.getAllPaymentsService();
+    return res.status(200).json({
+      success: true,
+      count: paymentsList.length,
+      data: paymentsList,
+    });
+  } catch (err) {
+    console.error('[ADMIN PAYMENTS ERROR]', err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch payments list.',
+    });
+  }
+};

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { verifyToken } from '../middleware/auth.middleware.js';
-import { onboardSeller, onboardBuyer } from '../controllers/onboarding.controller.js';
+import { onboardSeller, onboardBuyer, getOnboardingDraft } from '../controllers/onboarding.controller.js';
 import {
   processPayment,
   createRazorpayOrder,
@@ -8,6 +8,8 @@ import {
 } from '../controllers/payment.controller.js';
 
 const router = Router();
+
+router.get('/draft', verifyToken, getOnboardingDraft);
 
 // Route 1: Seller Onboarding - Gate 1 Protected
 // Endpoints: POST /api/v1/onboarding/seller & POST /api/onboarding/seller

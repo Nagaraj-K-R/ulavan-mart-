@@ -393,6 +393,17 @@ export const initAllTables = async () => {
           'Annual verified access for agricultural produce buyers, wholesalers, and procurement enterprises.',
           '["Verified Buyer / Procurement Badge", "Direct access to farmer produce listings", "Direct contact with verified farmers", "Create procurement requests and RFQs", "Priority seller response support"]'::jsonb,
           TRUE
+        ),
+        (
+          'BUYER_TOPUP_10',
+          'Additional 10 Seller Access Pack',
+          'BUYER',
+          1000,
+          'INR',
+          365,
+          'Unlock access to 10 additional verified Sellers on Ulavan Santhai.',
+          '["+10 unique Seller enquiry slots", "No extra expiry penalty"]'::jsonb,
+          TRUE
         )
       ON CONFLICT (id) DO UPDATE SET
         name = EXCLUDED.name,
@@ -662,6 +673,59 @@ export const initAllTables = async () => {
         DROP COLUMN IF EXISTS size,
         DROP COLUMN IF EXISTS other_attributes;
       -- edit end here 
+
+      -- 7. Buyer Access Slots, Saved Products & Two-Way Enquiries Schema
+      ALTER TABLE public.buyer_profiles
+        ADD COLUMN IF NOT EXISTS seller_slots_limit INTEGER NOT NULL DEFAULT 10,
+        ADD COLUMN IF NOT EXISTS plan_expires_at TIMESTAMP WITH TIME ZONE;
+
+      CREATE TABLE IF NOT EXISTS public.buyer_seller_access (
+        id VARCHAR(64) PRIMARY KEY,
+        buyer_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        seller_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        payment_id VARCHAR(64),
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+        UNIQUE (buyer_id, seller_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_buyer_seller_access_buyer ON public.buyer_seller_access(buyer_id);
+
+      CREATE TABLE IF NOT EXISTS public.buyer_saved_products (
+        id VARCHAR(64) PRIMARY KEY,
+        buyer_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        product_id VARCHAR(64) NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+        UNIQUE (buyer_id, product_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_buyer_saved_buyer ON public.buyer_saved_products(buyer_id);
+
+      CREATE TABLE IF NOT EXISTS public.enquiries (
+        id VARCHAR(64) PRIMARY KEY,
+        buyer_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        seller_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        product_id VARCHAR(64) REFERENCES public.products(id) ON DELETE SET NULL,
+        product_title VARCHAR(255) NOT NULL,
+        product_category VARCHAR(100) NOT NULL,
+        requested_quantity VARCHAR(100),
+        unit VARCHAR(30) DEFAULT 'kg',
+        delivery_location VARCHAR(255),
+        target_price VARCHAR(100),
+        message TEXT NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'SENT',
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_enquiries_buyer ON public.enquiries(buyer_id);
+      CREATE INDEX IF NOT EXISTS idx_enquiries_seller ON public.enquiries(seller_id);
+
+      CREATE TABLE IF NOT EXISTS public.enquiry_messages (
+        id VARCHAR(64) PRIMARY KEY,
+        enquiry_id VARCHAR(64) NOT NULL REFERENCES public.enquiries(id) ON DELETE CASCADE,
+        sender_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        sender_role VARCHAR(20) NOT NULL,
+        message TEXT NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_enquiry_messages_enquiry ON public.enquiry_messages(enquiry_id);
     `);
 
     console.log('[DATABASE] Migration completed successfully in Supabase.');

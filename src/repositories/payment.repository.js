@@ -1,6 +1,6 @@
 import { eq, desc } from 'drizzle-orm';
 import { db } from '../config/db.js';
-import { payments } from '../models/schema.js';
+import { payments, users } from '../models/schema.js';
 
 /**
  * Repository: Payments Data Access Layer
@@ -79,6 +79,36 @@ export const findByUserId = async (userId) => {
     .select()
     .from(payments)
     .where(eq(payments.userId, userId))
+    .orderBy(desc(payments.createdAt));
+};
+
+/**
+ * Find all payment records joined with user details for Admin Portal
+ * @returns {Promise<Array<object>>}
+ */
+export const findAllWithUsers = async () => {
+  return await db
+    .select({
+      id: payments.id,
+      userId: payments.userId,
+      orderId: payments.orderId,
+      transactionId: payments.transactionId,
+      amount: payments.amount,
+      amountPaise: payments.amountPaise,
+      currency: payments.currency,
+      role: payments.role,
+      paymentMethod: payments.paymentMethod,
+      plan: payments.plan,
+      planId: payments.planId,
+      status: payments.status,
+      paidAt: payments.paidAt,
+      createdAt: payments.createdAt,
+      userName: users.name,
+      userEmail: users.email,
+      userMobile: users.mobile,
+    })
+    .from(payments)
+    .leftJoin(users, eq(payments.userId, users.id))
     .orderBy(desc(payments.createdAt));
 };
 
