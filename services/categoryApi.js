@@ -2,10 +2,12 @@ import { apiFetch } from "./apiConfig";
 
 /**
  * Fetch all active categories from backend PostgreSQL
- * Used by Seller Onboarding, Add Product, and Buyer Search
+ * Used by Seller/Buyer Onboarding, Add Product, and Buyer Search
+ * @param {"seller"|"buyer"} [role="seller"]
  */
-export async function fetchActiveCategories() {
-  return apiFetch("/api/v1/categories", {
+export async function fetchActiveCategories(role = "seller") {
+  const query = role === "buyer" ? "?role=buyer" : "";
+  return apiFetch(`/api/v1/categories${query}`, {
     method: "GET",
   });
 }

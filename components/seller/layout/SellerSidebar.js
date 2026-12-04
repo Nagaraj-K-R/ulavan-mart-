@@ -47,7 +47,7 @@ export default function SellerSidebar({
     try {
       const res = await fetchCurrentUserProfile();
       if (res?.success && res.user) {
-        isBuyerReady = Boolean(res.user.buyerOnboarded || res.user.buyerPaid);
+        isBuyerReady = Boolean(res.user.buyerPaid);
       }
     } catch {
       // fallback to session storage
@@ -56,7 +56,7 @@ export default function SellerSidebar({
       try {
         const raw = sessionStorage.getItem("ulavan_user");
         const u = raw ? JSON.parse(raw) : null;
-        isBuyerReady = Boolean(u?.buyerOnboarded || u?.buyerPaid);
+        isBuyerReady = Boolean(u?.buyerPaid);
       } catch {
         // ignore
       }

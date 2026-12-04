@@ -175,7 +175,7 @@ export function createBuyerBackendBridge(navigate) {
       let target = "/onboarding?role=seller&step=1";
       try {
         const res = await fetchCurrentUserProfile().catch(() => null);
-        if (res?.success && res.user && (res.user.sellerOnboarded || res.user.sellerPaid)) {
+        if (res?.success && res.user && res.user.sellerPaid && res.user.sellerApproved) {
           target = "/seller/dashboard";
         } else {
           const raw =
@@ -183,7 +183,7 @@ export function createBuyerBackendBridge(navigate) {
             sessionStorage.getItem("ulavan_registered_user") ||
             localStorage.getItem("ulavan_registered_user");
           const u = raw ? JSON.parse(raw) : null;
-          if (u?.sellerOnboarded || u?.sellerPaid) target = "/seller/dashboard";
+          if (u?.sellerPaid && u?.sellerApproved) target = "/seller/dashboard";
         }
       } catch {
         // default onboarding

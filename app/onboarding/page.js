@@ -137,6 +137,9 @@ const createInitialBuyerData = () => ({
   otherItemsNeeded: "",
   otherIsGst: "No",
   otherGstin: "",
+
+  // Admin-configured dynamic buyer compliance fields (onboarding_schema)
+  onboardingDetails: {},
 });
 
 const createInitialSellerData = () => ({
@@ -308,8 +311,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     }
   };
 
-  // Selected sub-type
-  const [buyerType, setBuyerType] = useState("Individual");
+  // Selected sub-type (synced dynamically from PostgreSQL buyer_categories & product_categories)
+  const [buyerType, setBuyerType] = useState("");
   const [sellerType, setSellerType] = useState(() => (isUnlockMode ? unlockCategoryParam : ""));
   const [selectedSellerTypes, setSelectedSellerTypes] = useState(() =>
     isUnlockMode ? [unlockCategoryParam] : []
@@ -320,27 +323,56 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const selectedCustomSellerTypes = selectedSellerTypes.filter((t) => !SELLER_TYPES.includes(t));
   const activeCustomSellerType = selectedCustomSellerTypes[0] || "";
 
-  // Live dynamic categories loaded from PostgreSQL (Seller) and storage (Buyer)
+  // Live dynamic categories loaded from PostgreSQL (Seller & Buyer)
   const [dynamicSellerCats, setDynamicSellerCats] = useState([]);
-  const [dynamicBuyerCats, setDynamicBuyerCats] = useState(getBuyerCategories);
+  const [dynamicBuyerCats, setDynamicBuyerCats] = useState([]);
+  const [buyerCatsLoaded, setBuyerCatsLoaded] = useState(false);
   const [isSellerCatDropdownOpen, setIsSellerCatDropdownOpen] = useState(false);
   const [sellerCatSearch, setSellerCatSearch] = useState("");
+  const [isBuyerCatDropdownOpen, setIsBuyerCatDropdownOpen] = useState(false);
+  const [buyerCatSearch, setBuyerCatSearch] = useState("");
 
   useEffect(() => {
     let isMounted = true;
     const handleCategorySync = async () => {
-      setDynamicBuyerCats(getBuyerCategories());
       try {
-        const res = await fetchActiveCategories();
-        if (isMounted && res?.success && Array.isArray(res.data)) {
-          setDynamicSellerCats(res.data);
-          return;
-        }
+        const [sellerRes, buyerRes] = await Promise.all([
+          fetchActiveCategories("seller").catch(() => null),
+          fetchActiveCategories("buyer").catch(() => null),
+        ]);
+        if (!isMounted) return;
+
+        setDynamicSellerCats(
+          sellerRes?.success && Array.isArray(sellerRes.data)
+            ? sellerRes.data
+            : getSellerCategories()
+        );
+        const buyerRows =
+          buyerRes?.success && Array.isArray(buyerRes.data)
+            ? buyerRes.data
+            : getBuyerCategories();
+        setDynamicBuyerCats(buyerRows);
+        setBuyerCatsLoaded(true);
+        setBuyerType((prev) => {
+          if (!prev) return "";
+          const stillExists = buyerRows.some((c) => {
+            if (c.isActive === false || c.status === "Inactive") return false;
+            const cleanPrev = prev.trim().toLowerCase();
+            return (
+              String(c.name || "").trim().toLowerCase() === cleanPrev ||
+              String(c.code || "").trim().toLowerCase() === cleanPrev ||
+              String(c.id || "").trim().toLowerCase() === cleanPrev
+            );
+          });
+          return stillExists ? prev : "";
+        });
       } catch (err) {
-        console.error("Failed to fetch seller categories from DB:", err);
-      }
-      if (isMounted) {
-        setDynamicSellerCats(getSellerCategories());
+        console.error("Failed to fetch categories from DB:", err);
+        if (isMounted) {
+          setDynamicSellerCats(getSellerCategories());
+          setDynamicBuyerCats(getBuyerCategories());
+          setBuyerCatsLoaded(true);
+        }
       }
     };
 
@@ -354,10 +386,21 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     };
   }, []);
 
-  const displayedBuyerTypes = dynamicBuyerCats
-    .filter((c) => c.status === "Active")
-    .map((c) => c.code || c.name);
-  const finalBuyerTypes = Array.from(new Set([...displayedBuyerTypes, ...BUYER_TYPES]));
+  const dbActiveBuyerCats = dynamicBuyerCats.filter(
+    (c) => c.isActive !== false && c.status !== "Inactive"
+  );
+  const finalBuyerOptions = dbActiveBuyerCats.map((c) => {
+    const codeMatch = BUYER_TYPES.find(
+      (t) => t.toLowerCase() === String(c.code || "").trim().toLowerCase()
+    );
+    return {
+      value: codeMatch || c.name || c.code,
+      label: c.name || c.code,
+      description: c.description || "",
+    };
+  });
+  const activeBuyerOption = finalBuyerOptions.find((o) => o.value === buyerType) || null;
+  const activeBuyerCategoryLabel = activeBuyerOption?.label || "";
 
   // Seller onboarding now uses unified PostgreSQL category names directly
   const finalSellerTypes = dynamicSellerCats
@@ -372,8 +415,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const selectedSellerCategoryObj = dynamicSellerCats.find(
     (c) => (c.code || c.name) === activeCustomSellerType || c.name === activeCustomSellerType
   );
+  const normalizedBuyerTypeKey = String(buyerType || "").trim().toLowerCase();
   const selectedBuyerCategoryObj = dynamicBuyerCats.find(
-    (c) => (c.code || c.name) === buyerType || c.name === buyerType
+    (c) =>
+      String(c.name || "").trim().toLowerCase() === normalizedBuyerTypeKey ||
+      String(c.code || "").trim().toLowerCase() === normalizedBuyerTypeKey ||
+      String(c.id || "").trim().toLowerCase() === normalizedBuyerTypeKey
+  );
+  const showBuyerBusinessNameField = Boolean(
+    activeBuyerOption && selectedBuyerCategoryObj?.requiresBusinessName !== false
   );
 
   // Dynamic Buyer Form State - initialized clean
@@ -605,10 +655,23 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
   const handleBuyerTypeChange = (type) => {
     if (type !== buyerType) {
+      const targetCat = dynamicBuyerCats.find((c) => {
+        const key = String(type || "").trim().toLowerCase();
+        return (
+          String(c.name || "").trim().toLowerCase() === key ||
+          String(c.code || "").trim().toLowerCase() === key ||
+          String(c.id || "").trim().toLowerCase() === key
+        );
+      });
       setBuyerType(type);
+      if (targetCat?.requiresBusinessName === false) {
+        setBuyerData((prev) => ({ ...prev, businessName: "" }));
+      }
       setUploadedDocs({});
       setFormError("");
     }
+    setIsBuyerCatDropdownOpen(false);
+    setBuyerCatSearch("");
   };
 
   const handleSellerTypeToggle = (type) => {
@@ -632,33 +695,58 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     handleSellerTypeToggle(type);
   };
 
-  // Collect all requiredDocuments from the selected PostgreSQL categories
-  const selectedCategoryDocs = useMemo(() => {
+  const parseDocEntry = (entry) => {
+    if (entry && typeof entry === "object") {
+      const type = String(entry.type || entry.documentType || entry.code || "")
+        .trim()
+        .toUpperCase();
+      return type ? { type, required: Boolean(entry.required) } : null;
+    }
+    const type = String(entry || "").trim().toUpperCase();
+    return type ? { type, required: true } : null;
+  };
+
+  // Collect document rules (docType -> isRequired) from selected PostgreSQL categories
+  const activeDocRulesMap = useMemo(() => {
+    const map = new Map();
+    const addEntry = (raw) => {
+      const parsed = parseDocEntry(raw);
+      if (!parsed) return;
+      if (!map.has(parsed.type) || parsed.required) {
+        map.set(parsed.type, parsed.required);
+      }
+    };
+
+    if (role === "buyer") {
+      if (Array.isArray(selectedBuyerCategoryObj?.requiredDocuments)) {
+        selectedBuyerCategoryObj.requiredDocuments.forEach(addEntry);
+      }
+      return map;
+    }
+
     const selectedSet = new Set(selectedSellerTypes.map((s) => String(s).toLowerCase()));
-    const docs = new Set();
     for (const cat of dynamicSellerCats) {
       const matches =
         selectedSet.has(String(cat.name || "").toLowerCase()) ||
         selectedSet.has(String(cat.code || "").toLowerCase()) ||
         selectedSet.has(String(cat.id || "").toLowerCase());
       if (matches && Array.isArray(cat.requiredDocuments)) {
-        cat.requiredDocuments.forEach((d) => docs.add(String(d).toUpperCase()));
+        cat.requiredDocuments.forEach(addEntry);
       }
     }
-    return docs;
-  }, [dynamicSellerCats, selectedSellerTypes]);
+    return map;
+  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes]);
 
-  const needLandProof = role === "seller" && selectedCategoryDocs.has("LAND_PROOF");
-  const needFpoCert = role === "seller" && selectedCategoryDocs.has("FPO_CERTIFICATE");
-  const needOrganicCert = role === "seller" && selectedCategoryDocs.has("ORGANIC_CERTIFICATE");
-  const needIdProof = role === "seller" && selectedCategoryDocs.has("ID_PROOF");
+  const needLandProof = activeDocRulesMap.has("LAND_PROOF");
+  const needFpoCert = activeDocRulesMap.has("FPO_CERTIFICATE");
+  const needOrganicCert = activeDocRulesMap.has("ORGANIC_CERTIFICATE");
+  const needIdProof = activeDocRulesMap.has("ID_PROOF");
   const needBankPassbook = false;
-  const needFssaiCert = role === "seller" && selectedCategoryDocs.has("FSSAI_LICENSE");
-  const needGstCert = role === "seller" && selectedCategoryDocs.has("GST_CERTIFICATE");
+  const needFssaiCert = activeDocRulesMap.has("FSSAI_LICENSE");
+  const needGstCert = activeDocRulesMap.has("GST_CERTIFICATE");
 
-  // Any custom document types configured by Admin beyond the 6 built-in ones
+  // Any custom document types configured by Admin beyond the built-in ones
   const customRequiredDocs = useMemo(() => {
-    if (role !== "seller") return [];
     const builtIn = new Set([
       "LAND_PROOF",
       "FPO_CERTIFICATE",
@@ -668,10 +756,17 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       "FSSAI_LICENSE",
       "GST_CERTIFICATE",
     ]);
-    return Array.from(selectedCategoryDocs).filter((doc) => !builtIn.has(doc));
-  }, [role, selectedCategoryDocs]);
+    return Array.from(activeDocRulesMap.keys()).filter((doc) => !builtIn.has(doc));
+  }, [activeDocRulesMap]);
 
-  // Deduplicated compliance questions from all selected PostgreSQL categories
+  // Dynamic compliance questions configured by Admin for the active Buyer classification
+  const dynamicBuyerOnboardingFields = useMemo(() => {
+    return Array.isArray(selectedBuyerCategoryObj?.onboardingSchema)
+      ? selectedBuyerCategoryObj.onboardingSchema
+      : [];
+  }, [selectedBuyerCategoryObj]);
+
+  // Deduplicated compliance questions from all selected PostgreSQL categories (Seller)
   const dynamicOnboardingFields = useMemo(() => {
     const selectedSet = new Set(selectedSellerTypes.map((s) => String(s).toLowerCase()));
     const seenKeys = new Set();
@@ -751,29 +846,32 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const handleNextFromStep1 = () => {
     setFormError("");
     if (role === "buyer") {
+      if (!buyerType || !activeBuyerOption) {
+        setFormError("Please select an active Buyer Classification.");
+        return;
+      }
+      if (showBuyerBusinessNameField && !buyerData.businessName?.trim()) {
+        setFormError("Please enter your Business / Organization / Shop Name.");
+        return;
+      }
       if (!buyerData.district) {
         setFormError("Please select your operating district.");
         return;
       }
-      if (buyerType === "Business" && !buyerData.businessName.trim()) {
-        setFormError("Please enter your Legal Business Name.");
-        return;
-      }
-      if (buyerType === "Manufacturer" && !buyerData.mfgCompanyName.trim()) {
-        setFormError("Please enter your Legal Company Name.");
-        return;
-      }
-      if (buyerType === "Reseller" && !buyerData.resellerShopName.trim()) {
-        setFormError("Please enter your Shop / Mandi Stall Name.");
-        return;
-      }
-      if (buyerType === "Other" && !buyerData.otherOrgName.trim()) {
-        setFormError("Please enter your Organization / Applicant Name.");
-        return;
-      }
-      if (!BUYER_TYPES.includes(buyerType) && !buyerData.businessName?.trim() && !buyerData.otherOrgName?.trim()) {
-        setFormError(`Please enter your Organization / Entity Name for ${buyerType}.`);
-        return;
+      for (const field of dynamicBuyerOnboardingFields) {
+        if (!field?.required) continue;
+        const val = buyerData.onboardingDetails?.[field.key];
+        if (!val || (typeof val === "string" && !val.trim())) {
+          setFormError(`Please fill in required field: ${field.label}.`);
+          return;
+        }
+        if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
+          const fVal = buyerData.onboardingDetails?.[field.followUpKey];
+          if (!fVal || !String(fVal).trim()) {
+            setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
+            return;
+          }
+        }
       }
     } else {
       if (selectedSellerTypes.length === 0) {
@@ -846,56 +944,43 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     scrollToTop();
   };
 
-  // Step 2 Validation
+  // Step 2 Validation (strictly enforces only documents Admin marked as Required)
   const handleNextFromStep2 = () => {
     setFormError("");
 
-    // For Buyers, document upload is optional (not mandatory)
+    const requiredErrorMessages = {
+      LAND_PROOF: "Please upload your Patta / Chitta document to continue.",
+      FPO_CERTIFICATE: "Please upload your FPO / Cooperative Registration Certificate to continue.",
+      ORGANIC_CERTIFICATE: "Please upload your NPOP Organic Certificate document to continue.",
+      ID_PROOF:
+        role === "seller" && hasSellerRole("Other")
+          ? "Please upload your PAN Card / Government Identity Proof to continue."
+          : "Please upload your Government Identity Proof to continue.",
+      BANK_PASSBOOK: "Bank Account Proof / Passbook is required for direct farm-gate settlement.",
+      GST_CERTIFICATE: "Please upload your GST Registration Certificate to continue.",
+      FSSAI_LICENSE: "Please upload your FSSAI Food Safety License Certificate to continue.",
+    };
+
+    for (const [docType, isReq] of activeDocRulesMap.entries()) {
+      if (isReq && !uploadedDocs[docType]) {
+        setFormError(
+          requiredErrorMessages[docType] ||
+            `Please upload ${docType.replace(/_/g, " ")} to continue.`
+        );
+        return;
+      }
+    }
+
+    if (role === "seller" && needBankPassbook && !uploadedDocs["BANK_PASSBOOK"]) {
+      setFormError(requiredErrorMessages.BANK_PASSBOOK);
+      return;
+    }
+
     if (role === "buyer") {
       setCurrentStep(3);
       setReviewSubStep(1);
       scrollToTop();
       return;
-    }
-
-    // Validate combined document requirements across all selected seller classifications
-    if (needLandProof && !uploadedDocs["LAND_PROOF"]) {
-      setFormError("Please upload your Patta / Chitta document to continue.");
-      return;
-    }
-    if (needFpoCert && !uploadedDocs["FPO_CERTIFICATE"]) {
-      setFormError("Please upload your FPO / Cooperative Registration Certificate to continue.");
-      return;
-    }
-    if (needOrganicCert && !uploadedDocs["ORGANIC_CERTIFICATE"]) {
-      setFormError("Please upload your NPOP Organic Certificate document to continue.");
-      return;
-    }
-    if (needIdProof && !uploadedDocs["ID_PROOF"]) {
-      setFormError(
-        hasSellerRole("Other")
-          ? "Please upload your PAN Card / Government Identity Proof to continue."
-          : "Please upload your Government Identity Proof to continue."
-      );
-      return;
-    }
-    if (needBankPassbook && !uploadedDocs["BANK_PASSBOOK"]) {
-      setFormError("Bank Account Proof / Passbook is required for direct farm-gate settlement.");
-      return;
-    }
-    if (needGstCert && !uploadedDocs["GST_CERTIFICATE"]) {
-      setFormError("Please upload your GST Registration Certificate to continue.");
-      return;
-    }
-    if (needFssaiCert && !uploadedDocs["FSSAI_LICENSE"]) {
-      setFormError("Please upload your FSSAI Food Safety License Certificate to continue.");
-      return;
-    }
-    for (const customDoc of customRequiredDocs) {
-      if (!uploadedDocs[customDoc]) {
-        setFormError(`Please upload ${customDoc.replace(/_/g, " ")} to continue.`);
-        return;
-      }
     }
 
     if (isUnlockMode) {
@@ -979,6 +1064,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         }
       }
 
+      const buyerProfileWithCategory = {
+        ...buyerData,
+        businessName: showBuyerBusinessNameField ? buyerData.businessName?.trim() || "" : null,
+        buyerType,
+        ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+      };
+
       // 2. Persist to backend BEFORE opening payment gateway so failed/cancelled payments retain DB data
       if (!isUnlockMode) {
         const { applicationId: prePayAppId, now: prePayNow } = createPaymentIdentifiers(role);
@@ -988,7 +1080,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           subType: role === "buyer" ? buyerType : sellerTypesLabel,
           account: userAuth,
           selectedSellerTypes: role === "seller" ? resolvedSellerTypes : [sellerType],
-          profile: role === "buyer" ? buyerData : resolvedSellerData,
+          profile: role === "buyer" ? buyerProfileWithCategory : resolvedSellerData,
           documents: uploadedDocs,
           status: "PAYMENT_PENDING",
           submittedAt: prePayNow.toISOString(),
@@ -997,7 +1089,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         await Promise.allSettled([
           saveRole(role.toUpperCase()),
           role === "buyer"
-            ? saveBuyerProfile({ ...buyerData, buyerType })
+            ? saveBuyerProfile(buyerProfileWithCategory)
             : saveSellerProfile({
                 ...resolvedSellerData,
                 sellerType: resolvedSellerTypes[0],
@@ -1263,21 +1355,105 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     }
   };
 
-  // Determine which documents are required based on active type
-  // When buyerType is "Individual", GST certificate is NEVER required or shown.
-  const isGstProvided =
-    role === "buyer"
-      ? buyerType !== "Individual" &&
-      ((buyerType === "Business" && buyerData.businessIsGst === "Yes") ||
-        (buyerType === "Manufacturer" && buyerData.mfgIsGst === "Yes") ||
-        (buyerType === "Reseller" && buyerData.resellerIsGst === "Yes") ||
-        (buyerType === "Other" && buyerData.otherIsGst === "Yes"))
-      : needGstCert;
+  const renderDynamicComplianceSection = (fields, dataObj, setDataFn, prefix, heading) => {
+    if (!Array.isArray(fields) || fields.length === 0) return null;
+    return (
+      <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-[#174B35] uppercase tracking-wider">
+            {heading}
+          </span>
+          <span className="text-[10px] font-bold text-emerald-800 bg-[#E8F0E3] px-2 py-0.5 rounded-md border border-[#729B59]/40">
+            Category Requirements
+          </span>
+        </div>
 
-  const isFssaiRequired =
-    role === "buyer"
-      ? false
-      : needFssaiCert;
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {fields.map((field) => {
+            const val = dataObj.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "");
+            const setFieldVal = (nextVal) =>
+              setDataFn((p) => ({
+                ...p,
+                onboardingDetails: { ...(p.onboardingDetails || {}), [field.key]: nextVal },
+              }));
+
+            if (field.type === "yesno") {
+              const followUpVal = field.followUpKey
+                ? dataObj.onboardingDetails?.[field.followUpKey] ?? ""
+                : "";
+              return (
+                <div key={field.key} className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                  <div>
+                    <label className="block text-sm font-bold text-gray-800 mb-2">
+                      {field.label}
+                      {field.required && <span className="text-rose-500 ml-0.5">*</span>}
+                    </label>
+                    <div className="flex items-center gap-6 h-11">
+                      {["Yes", "No"].map((opt) => (
+                        <label key={opt} className="inline-flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="radio"
+                            name={`${prefix}_${field.key}`}
+                            value={opt}
+                            checked={val === opt}
+                            onChange={() => setFieldVal(opt)}
+                            className="w-4 h-4 text-[#174B35] accent-[#174B35] cursor-pointer"
+                          />
+                          <span className="text-sm font-semibold text-gray-800">{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {val === "Yes" && field.followUpKey && (
+                    <FormInput
+                      label={field.followUpLabel || "License / Registration Number"}
+                      required={field.required}
+                      placeholder={`Enter ${field.followUpLabel || "number"}`}
+                      value={followUpVal}
+                      onChange={(e) =>
+                        setDataFn((p) => ({
+                          ...p,
+                          onboardingDetails: {
+                            ...(p.onboardingDetails || {}),
+                            [field.followUpKey]: e.target.value,
+                          },
+                        }))
+                      }
+                    />
+                  )}
+                </div>
+              );
+            }
+
+            if (field.type === "select") {
+              return (
+                <FormSelect
+                  key={field.key}
+                  label={field.label}
+                  required={field.required}
+                  value={val}
+                  onChange={(e) => setFieldVal(e.target.value)}
+                  options={(field.options || []).map((o) => ({ value: o, label: o }))}
+                />
+              );
+            }
+
+            return (
+              <FormInput
+                key={field.key}
+                type={field.type || "text"}
+                label={field.label}
+                required={field.required}
+                value={val}
+                onChange={(e) => setFieldVal(e.target.value)}
+              />
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   const resolvedSellerPayable = useMemo(() => {
     if (!isUnlockMode && isHydratingDraft) return null;
@@ -1583,328 +1759,151 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               {/* ======================================================== */}
               {role === "buyer" && (
                 <div className="space-y-6">
-                  {/* 5 Buyer Types Selection Pills / Cards */}
-                  <div>
-                    <label htmlFor="buyer-classification" className="block text-sm font-bold text-gray-800 mb-2.5">
-                      Buyer Classification <span className="text-red-500">*</span>
-                    </label>
-                    <select
+                  {/* Dynamic Searchable Buyer Classification Dropdown (scales cleanly for any number of Admin categories) */}
+                  <div className="relative">
+                    <div className="flex items-center justify-between mb-2">
+                      <label htmlFor="buyer-classification" className="block text-sm font-bold text-gray-800">
+                        Buyer Classification <span className="text-red-500">*</span>
+                      </label>
+                      <span className="text-xs font-semibold text-gray-600 bg-gray-100 px-2.5 py-1 rounded-full shrink-0">
+                        {finalBuyerOptions.length} types available
+                      </span>
+                    </div>
+
+                    {/* Dropdown Trigger */}
+                    <button
                       id="buyer-classification"
-                      value={buyerType}
-                      onChange={(event) => handleBuyerTypeChange(event.target.value)}
-                      className="min-h-12 w-full rounded-xl border border-[#cbd8cb] bg-white px-3 text-base font-semibold text-[#174B35] focus:outline-2 focus:outline-[#246146] sm:hidden"
+                      type="button"
+                      onClick={() => setIsBuyerCatDropdownOpen((prev) => !prev)}
+                      className="w-full min-h-[46px] px-4 py-2.5 bg-white border border-gray-300 hover:border-[#174B35] rounded-xl flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
                     >
-                      {BUYER_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-                    </select>
-                    <div className="hidden sm:grid sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                      {BUYER_TYPES.map((type) => {
-                        const isSelected = buyerType === type;
-                        return (
-                          <button
-                            key={type}
-                            type="button"
-                            onClick={() => handleBuyerTypeChange(type)}
-                            className={`p-3 rounded-2xl border text-center text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center justify-center min-h-[50px] ${isSelected
-                              ? "bg-[#174B35] text-white border-[#174B35] shadow-sm shadow-emerald-900/20 scale-[1.02]"
-                              : "bg-white hover:bg-emerald-50/50 text-gray-700 hover:text-[#174B35] border-gray-200/90 hover:border-[#174B35]/40 shadow-2xs"
-                              }`}
-                          >
-                            <span className="leading-tight">{type}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                      <span className={`text-sm truncate ${activeBuyerOption ? "text-gray-900 font-semibold" : "text-gray-400"}`}>
+                        {activeBuyerOption
+                          ? activeBuyerCategoryLabel
+                          : buyerCatsLoaded && finalBuyerOptions.length === 0
+                            ? "No buyer classifications available"
+                            : "Select your buyer classification..."}
+                      </span>
+                      <span className="text-xs text-gray-500 font-bold shrink-0">
+                        {isBuyerCatDropdownOpen ? "▲" : "▼"}
+                      </span>
+                    </button>
 
-                  {/* Sub-form 2: Business */}
-                  {buyerType === "Business" && (
-                    <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                        <span>Commercial Enterprise Buyer Form</span>
-                      </div>
-                      <FormInput
-                        label="Business / Enterprise Name"
-                        required
-                        placeholder="e.g. Kongu Agri Traders"
-                        value={buyerData.businessName}
-                        onChange={(e) => setBuyerData((p) => ({ ...p, businessName: e.target.value }))}
-                      />
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Are you GST Registered?
-                          </label>
-                          <div className="flex items-center gap-6 h-11">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="businessIsGst"
-                                value="Yes"
-                                checked={buyerData.businessIsGst === "Yes"}
-                                onChange={() => setBuyerData((p) => ({ ...p, businessIsGst: "Yes" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">Yes</span>
-                            </label>
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="businessIsGst"
-                                value="No"
-                                checked={buyerData.businessIsGst === "No"}
-                                onChange={() => setBuyerData((p) => ({ ...p, businessIsGst: "No", businessGstin: "" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">No</span>
-                            </label>
-                          </div>
-                        </div>
-
-                        {buyerData.businessIsGst === "Yes" && (
-                          <FormInput
-                            label="GSTIN (15 Digits)"
-                            required
-                            maxLength={15}
-                            placeholder="e.g. 33AAAAA0000A1Z5"
-                            value={buyerData.businessGstin}
-                            onChange={(e) => setBuyerData((p) => ({ ...p, businessGstin: e.target.value.toUpperCase() }))}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Sub-form 3: Manufacturer */}
-                  {buyerType === "Manufacturer" && (
-                    <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                        <span>Industrial Manufacturer Form</span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <FormInput
-                          label="Legal Company Name"
-                          required
-                          placeholder="e.g. Apex Bio-Industries Pvt Ltd"
-                          value={buyerData.mfgCompanyName}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, mfgCompanyName: e.target.value }))}
-                        />
-                        <FormSelect
-                          label="Manufacturing Category"
-                          value={buyerData.mfgCategory}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, mfgCategory: e.target.value }))}
-                          options={[
-                            "Food & Beverage", "Textiles & Cotton", "Animal & Cattle Feed",
-                            "Herbal & Ayurvedic Extracts", "Starch & Derivatives", "Bio-Energy"
-                          ]}
-                        />
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Are you GST Registered?
-                          </label>
-                          <div className="flex items-center gap-6 h-11">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="mfgIsGst"
-                                value="Yes"
-                                checked={buyerData.mfgIsGst === "Yes"}
-                                onChange={() => setBuyerData((p) => ({ ...p, mfgIsGst: "Yes" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">Yes</span>
-                            </label>
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="mfgIsGst"
-                                value="No"
-                                checked={buyerData.mfgIsGst === "No"}
-                                onChange={() => setBuyerData((p) => ({ ...p, mfgIsGst: "No", mfgGstin: "" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">No</span>
-                            </label>
-                          </div>
-                        </div>
-
-                        {buyerData.mfgIsGst === "Yes" && (
-                          <FormInput
-                            label="Company GSTIN (15 Digits)"
-                            required
-                            maxLength={15}
-                            placeholder="e.g. 33AAAAA0000A1Z5"
-                            value={buyerData.mfgGstin}
-                            onChange={(e) => setBuyerData((p) => ({ ...p, mfgGstin: e.target.value.toUpperCase() }))}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Sub-form 4: Reseller */}
-                  {buyerType === "Reseller" && (
-                    <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                        <span>Mandi Reseller &amp; Retail Merchant Form</span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <FormInput
-                          label="Shop / Mandi Stall Name"
-                          required
-                          placeholder="e.g. Madurai Vegetable Mandi Stall No. 24"
-                          value={buyerData.resellerShopName}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, resellerShopName: e.target.value }))}
-                        />
-                        <FormSelect
-                          label="Reseller Type"
-                          value={buyerData.resellerType}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, resellerType: e.target.value }))}
-                          options={["Mandi Wholesale Commission Agent", "Retail Grocery / Supermarket", "Vegetable Vendor Group", "Mobile Delivery Van"]}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Sub-form 7: Other */}
-                  {buyerType === "Other" && (
-                    <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                        <span>Custom Institution / Buyer Form</span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <FormInput
-                          label="Organization / Applicant Name"
-                          required
-                          placeholder="e.g. Sri Krishna Educational Trust Hostel"
-                          value={buyerData.otherOrgName}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, otherOrgName: e.target.value }))}
-                        />
-                        <FormInput
-                          label="Applicant Category / Sector"
-                          placeholder="e.g. Hostel, Temple Trust, NGO, Exporter"
-                          value={buyerData.otherCategory}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, otherCategory: e.target.value }))}
-                        />
-                      </div>
-                      <FormInput
-                        label="Purpose of Agricultural Purchase"
-                        placeholder="e.g. Daily meals procurement for 500 hostel students"
-                        value={buyerData.otherPurpose}
-                        onChange={(e) => setBuyerData((p) => ({ ...p, otherPurpose: e.target.value }))}
-                      />
-                    </div>
-                  )}
-
-                  {/* Sub-form: Dynamic Custom Category Added via Admin Portal */}
-                  {!BUYER_TYPES.includes(buyerType) && (
-                    <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                          <span>{buyerType} Procurement Form</span>
-                        </div>
-                        <span className="text-[10px] font-bold text-emerald-800 bg-[#E8F0E3] px-2 py-0.5 rounded-md border border-[#729B59]/40">
-                          Admin Synced Category
+                    {/* Active Classification Pill & Subtitle */}
+                    {activeBuyerOption && (
+                      <div className="flex flex-wrap items-center gap-2 mt-2.5">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#174B35] text-white">
+                          <span>✓</span>
+                          <span>{activeBuyerCategoryLabel}</span>
                         </span>
+                        {activeBuyerOption.description && (
+                          <span className="text-xs text-gray-500 font-medium">
+                            {activeBuyerOption.description}
+                          </span>
+                        )}
                       </div>
+                    )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <FormInput
-                          label="Business / Enterprise Name"
-                          required
-                          placeholder={`e.g. Prime ${buyerType} Enterprises`}
-                          value={buyerData.businessName}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, businessName: e.target.value }))}
+                    {/* Dropdown Menu */}
+                    {isBuyerCatDropdownOpen && (
+                      <div className="mt-2 bg-white border border-gray-200 rounded-2xl shadow-lg p-3 space-y-2 z-30 relative">
+                        <input
+                          type="text"
+                          value={buyerCatSearch}
+                          onChange={(e) => setBuyerCatSearch(e.target.value)}
+                          placeholder="Search buyer classifications..."
+                          className="w-full px-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#174B35]"
                         />
-                        <FormInput
-                          label="Designation / Role"
-                          placeholder="e.g. Managing Partner / Procurement Lead"
-                          value={buyerData.businessDesignation}
-                          onChange={(e) => setBuyerData((p) => ({ ...p, businessDesignation: e.target.value }))}
-                        />
-                      </div>
-
-                      {/* Dynamic subcategory pills if configured by Admin */}
-                      {selectedBuyerCategoryObj?.subcategories?.length > 0 && (
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Commodities &amp; Products of Interest:
-                          </label>
-                          <div className="flex flex-wrap gap-2">
-                            {selectedBuyerCategoryObj.subcategories.map((sub) => {
-                              const isChecked = buyerData.businessCommodities?.includes(sub);
+                        <div className="max-h-56 overflow-y-auto divide-y divide-gray-100">
+                          {finalBuyerOptions
+                            .filter(
+                              (opt) =>
+                                opt.label.toLowerCase().includes(buyerCatSearch.trim().toLowerCase()) ||
+                                opt.value.toLowerCase().includes(buyerCatSearch.trim().toLowerCase())
+                            )
+                            .map((opt) => {
+                              const isSelected = buyerType === opt.value;
                               return (
                                 <button
-                                  key={sub}
+                                  key={opt.value}
                                   type="button"
-                                  onClick={() => {
-                                    setBuyerData((prev) => {
-                                      const current = prev.businessCommodities || [];
-                                      const next = current.includes(sub)
-                                        ? current.filter((c) => c !== sub)
-                                        : [...current, sub];
-                                      return { ...prev, businessCommodities: next };
-                                    });
-                                  }}
-                                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${isChecked
-                                      ? "bg-[#174B35] text-white border-[#174B35] shadow-xs"
-                                      : "bg-white text-gray-700 border-gray-200 hover:border-[#174B35]/40"
-                                    }`}
+                                  onClick={() => handleBuyerTypeChange(opt.value)}
+                                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left text-sm transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? "bg-emerald-50/90 text-[#174B35]"
+                                      : "hover:bg-emerald-50/50 text-gray-800"
+                                  }`}
                                 >
-                                  {isChecked && "✓ "}
-                                  {sub}
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span
+                                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                        isSelected
+                                          ? "border-[#174B35] bg-[#174B35]"
+                                          : "border-gray-300 bg-white"
+                                      }`}
+                                    >
+                                      {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <span className="font-semibold block truncate">{opt.label}</span>
+                                      {opt.description && (
+                                        <span className="text-[11px] text-gray-500 block truncate">
+                                          {opt.description}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {isSelected && (
+                                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#174B35]/10 text-[#174B35] shrink-0">
+                                      Selected
+                                    </span>
+                                  )}
                                 </button>
                               );
                             })}
-                          </div>
+                          {finalBuyerOptions.filter(
+                            (opt) =>
+                              opt.label.toLowerCase().includes(buyerCatSearch.trim().toLowerCase()) ||
+                              opt.value.toLowerCase().includes(buyerCatSearch.trim().toLowerCase())
+                          ).length === 0 && (
+                            <div className="py-4 text-center text-xs text-gray-400">
+                              {buyerCatsLoaded && finalBuyerOptions.length === 0
+                                ? "No active buyer classifications found in database. Please add one in Admin Portal."
+                                : <>No buyer classification found matching &quot;{buyerCatSearch}&quot;</>}
+                            </div>
+                          )}
                         </div>
-                      )}
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Are you GST Registered?
-                          </label>
-                          <div className="flex items-center gap-6 h-11">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="customBuyerIsGst"
-                                value="Yes"
-                                checked={buyerData.businessIsGst === "Yes"}
-                                onChange={() => setBuyerData((p) => ({ ...p, businessIsGst: "Yes" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">Yes</span>
-                            </label>
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="customBuyerIsGst"
-                                value="No"
-                                checked={buyerData.businessIsGst === "No"}
-                                onChange={() => setBuyerData((p) => ({ ...p, businessIsGst: "No", businessGstin: "" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">No</span>
-                            </label>
-                          </div>
+                        <div className="pt-2 border-t border-gray-100 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setIsBuyerCatDropdownOpen(false)}
+                            className="px-4 py-1.5 rounded-xl bg-[#174B35] text-white text-xs font-bold cursor-pointer"
+                          >
+                            Done
+                          </button>
                         </div>
-
-                        {buyerData.businessIsGst === "Yes" && (
-                          <FormInput
-                            label="GSTIN (15 Digits)"
-                            required
-                            maxLength={15}
-                            placeholder="e.g. 33AAAAA0000A1Z5"
-                            value={buyerData.businessGstin}
-                            onChange={(e) => setBuyerData((p) => ({ ...p, businessGstin: e.target.value.toUpperCase() }))}
-                          />
-                        )}
                       </div>
-                    </div>
+                    )}
+                  </div>
+
+                  {/* Static Business / Organization Name (Admin-controlled per buyer_categories.requires_business_name) */}
+                  {showBuyerBusinessNameField && (
+                    <FormInput
+                      label="Business / Organization / Shop Name"
+                      required
+                      placeholder={`e.g. Kongu ${activeBuyerCategoryLabel} / Sri Murugan Traders`}
+                      value={buyerData.businessName}
+                      onChange={(e) => setBuyerData((p) => ({ ...p, businessName: e.target.value }))}
+                    />
+                  )}
+
+                  {/* Admin-Configured Green Box Questions (from buyer_categories.onboarding_schema) */}
+                  {renderDynamicComplianceSection(
+                    dynamicBuyerOnboardingFields,
+                    buyerData,
+                    setBuyerData,
+                    "buyer_onb",
+                    `${activeBuyerCategoryLabel} Details`
                   )}
 
                   {/* Common Location Details for Buyer */}
@@ -2541,101 +2540,12 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                   )}
 
                   {/* Dynamic Category Compliance Questions (Admin-controlled via onboarding_schema) */}
-                  {dynamicOnboardingFields.length > 0 && (
-                    <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                          Compliance &amp; License Details
-                        </span>
-                        <span className="text-[10px] font-bold text-emerald-800 bg-[#E8F0E3] px-2 py-0.5 rounded-md border border-[#729B59]/40">
-                          Category Requirements
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {dynamicOnboardingFields.map((field) => {
-                          const val = sellerData.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "");
-                          const setFieldVal = (nextVal) =>
-                            setSellerData((p) => ({
-                              ...p,
-                              onboardingDetails: { ...(p.onboardingDetails || {}), [field.key]: nextVal },
-                            }));
-
-                          if (field.type === "yesno") {
-                            const followUpVal = field.followUpKey
-                              ? sellerData.onboardingDetails?.[field.followUpKey] ?? ""
-                              : "";
-                            return (
-                              <div key={field.key} className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                                <div>
-                                  <label className="block text-sm font-bold text-gray-800 mb-2">
-                                    {field.label}
-                                    {field.required && <span className="text-rose-500 ml-0.5">*</span>}
-                                  </label>
-                                  <div className="flex items-center gap-6 h-11">
-                                    {["Yes", "No"].map((opt) => (
-                                      <label key={opt} className="inline-flex items-center gap-2 cursor-pointer select-none">
-                                        <input
-                                          type="radio"
-                                          name={`onb_${field.key}`}
-                                          value={opt}
-                                          checked={val === opt}
-                                          onChange={() => setFieldVal(opt)}
-                                          className="w-4 h-4 text-[#174B35] accent-[#174B35] cursor-pointer"
-                                        />
-                                        <span className="text-sm font-semibold text-gray-800">{opt}</span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                </div>
-
-                                {val === "Yes" && field.followUpKey && (
-                                  <FormInput
-                                    label={field.followUpLabel || "License / Registration Number"}
-                                    required={field.required}
-                                    placeholder={`Enter ${field.followUpLabel || "number"}`}
-                                    value={followUpVal}
-                                    onChange={(e) =>
-                                      setSellerData((p) => ({
-                                        ...p,
-                                        onboardingDetails: {
-                                          ...(p.onboardingDetails || {}),
-                                          [field.followUpKey]: e.target.value,
-                                        },
-                                      }))
-                                    }
-                                  />
-                                )}
-                              </div>
-                            );
-                          }
-
-                          if (field.type === "select") {
-                            return (
-                              <FormSelect
-                                key={field.key}
-                                label={field.label}
-                                required={field.required}
-                                value={val}
-                                onChange={(e) => setFieldVal(e.target.value)}
-                                options={(field.options || []).map((o) => ({ value: o, label: o }))}
-                              />
-                            );
-                          }
-
-                          return (
-                            <FormInput
-                              key={field.key}
-                              type={field.type || "text"}
-                              label={field.label}
-                              required={field.required}
-                              value={val}
-                              onChange={(e) => setFieldVal(e.target.value)}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
+                  {renderDynamicComplianceSection(
+                    dynamicOnboardingFields,
+                    sellerData,
+                    setSellerData,
+                    "onb",
+                    "Compliance & License Details"
                   )}
 
                   {/* Common Location Details for Seller */}
@@ -2713,55 +2623,43 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 </div>
                 <div>
                   <h2 className="text-2xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight">
-                    {role === "buyer" ? "Verification Documents (Optional)" : "Required Verification Documents"}
+                    {activeDocRulesMap.size === 0
+                      ? "Verification Documents (Not Required)"
+                      : Array.from(activeDocRulesMap.values()).some(Boolean)
+                        ? "Required Verification Documents"
+                        : "Verification Documents (Optional)"}
                   </h2>
                   <p className="text-xs sm:text-sm font-medium text-gray-600 mt-1">
                     {role === "buyer"
-                      ? "Upload identity or business verification documents (optional). Allowed formats: PDF, JPG, PNG up to 5MB."
+                      ? activeDocRulesMap.size === 0
+                        ? `No verification documents are required for ${activeBuyerCategoryLabel || buyerType}. You can review and continue.`
+                        : <>Upload verification proofs configured for your selected classification (<strong className="text-gray-900 font-bold">{activeBuyerCategoryLabel || buyerType}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>
                       : <>Upload verification proofs required for your selected classification (<strong className="text-gray-900 font-bold">{selectedSellerTypes.join(", ")}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>}
                   </p>
                 </div>
               </div>
 
               <div className="space-y-4">
-                {/* Individual Buyer: Aadhaar Card & PAN Card */}
-                {role === "buyer" && buyerType === "Individual" && (
-                  <>
-                    <DocumentUploader
-                      documentType="AADHAAR_CARD"
-                      title="Aadhaar Card"
-                      description="Upload your Aadhaar Card (Front & Back) or valid Government ID proof."
-                      required={false}
-                      uploadedDoc={uploadedDocs["AADHAAR_CARD"]}
-                      onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, AADHAAR_CARD: doc }))}
-                      onRemove={() =>
-                        setUploadedDocs((prev) => {
-                          const next = { ...prev };
-                          delete next.AADHAAR_CARD;
-                          return next;
-                        })
-                      }
-                    />
-                    <DocumentUploader
-                      documentType="PAN_CARD"
-                      title="PAN Card"
-                      description="Upload your PAN Card proof document."
-                      required={false}
-                      uploadedDoc={uploadedDocs["PAN_CARD"]}
-                      onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, PAN_CARD: doc }))}
-                      onRemove={() =>
-                        setUploadedDocs((prev) => {
-                          const next = { ...prev };
-                          delete next.PAN_CARD;
-                          return next;
-                        })
-                      }
-                    />
-                  </>
+                {role === "buyer" && activeDocRulesMap.size === 0 && (
+                  <div className="p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#174B35] text-white flex items-center justify-center shrink-0">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                      </svg>
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-[#174B35]">No Verification Documents Required</h4>
+                      <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">
+                        Admin has not configured document uploads for{" "}
+                        <strong>{activeBuyerCategoryLabel || buyerType}</strong>. Click{" "}
+                        <strong>Continue to Review &amp; Submit</strong> below to proceed.
+                      </p>
+                    </div>
+                  </div>
                 )}
 
-                {/* Common: PAN / Government ID for other buyers or Other/Custom sellers */}
-                {((role === "buyer" && buyerType !== "Individual") || needIdProof) && (
+                {/* Government Identity Proof (Admin-configured ID_PROOF) */}
+                {needIdProof && (
                   <DocumentUploader
                     documentType="ID_PROOF"
                     title={
@@ -2774,7 +2672,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                         ? "Upload valid Business or Proprietor PAN Card proof."
                         : "Government identity proof of the account owner or registered business."
                     }
-                    required={role !== "buyer"}
+                    required={Boolean(activeDocRulesMap.get("ID_PROOF"))}
                     uploadedDoc={uploadedDocs["ID_PROOF"]}
                     onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, ID_PROOF: doc }))}
                     onRemove={() =>
@@ -2812,7 +2710,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     documentType="LAND_PROOF"
                     title="Patta / Chitta Document"
                     description="Upload your official Patta / Chitta document for farm cultivation verification."
-                    required
+                    required={Boolean(activeDocRulesMap.get("LAND_PROOF"))}
                     uploadedDoc={uploadedDocs["LAND_PROOF"]}
                     onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, LAND_PROOF: doc }))}
                     onRemove={() =>
@@ -2831,7 +2729,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     documentType="ORGANIC_CERTIFICATE"
                     title="Organic Certification Document (NPOP / PGS-India)"
                     description="Upload valid NPOP scope certificate from accredited organic certification agency."
-                    required
+                    required={Boolean(activeDocRulesMap.get("ORGANIC_CERTIFICATE"))}
                     uploadedDoc={uploadedDocs["ORGANIC_CERTIFICATE"]}
                     onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, ORGANIC_CERTIFICATE: doc }))}
                     onRemove={() =>
@@ -2850,7 +2748,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     documentType="FPO_CERTIFICATE"
                     title="FPO / Cooperative Registration Certificate"
                     description="Certificate of Incorporation or Society Registration proof."
-                    required
+                    required={Boolean(activeDocRulesMap.get("FPO_CERTIFICATE"))}
                     uploadedDoc={uploadedDocs["FPO_CERTIFICATE"]}
                     onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, FPO_CERTIFICATE: doc }))}
                     onRemove={() =>
@@ -2869,7 +2767,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     documentType="FSSAI_LICENSE"
                     title="FSSAI Food Safety License Certificate"
                     description="Mandatory state or central FSSAI registration certificate for food products."
-                    required
+                    required={Boolean(activeDocRulesMap.get("FSSAI_LICENSE"))}
                     uploadedDoc={uploadedDocs["FSSAI_LICENSE"]}
                     onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, FSSAI_LICENSE: doc }))}
                     onRemove={() =>
@@ -2883,12 +2781,12 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 )}
 
                 {/* GST Certificate */}
-                {(role === "buyer" ? isGstProvided : needGstCert) && (
+                {needGstCert && (
                   <DocumentUploader
                     documentType="GST_CERTIFICATE"
                     title="GST Registration Certificate (Form REG-06)"
                     description="Upload valid GST registration certificate for your business."
-                    required={role !== "buyer"}
+                    required={Boolean(activeDocRulesMap.get("GST_CERTIFICATE"))}
                     uploadedDoc={uploadedDocs["GST_CERTIFICATE"]}
                     onUploadSuccess={(doc) => setUploadedDocs((prev) => ({ ...prev, GST_CERTIFICATE: doc }))}
                     onRemove={() =>
@@ -2912,8 +2810,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       key={docType}
                       documentType={docType}
                       title={readableTitle}
-                      description={`Upload valid ${readableTitle} required for your selected category.`}
-                      required
+                      description={`Upload valid ${readableTitle} ${role === "buyer" ? "for verification." : "required for your selected category."}`}
+                      required={Boolean(activeDocRulesMap.get(docType))}
                       uploadedDoc={uploadedDocs[docType]}
                       onUploadSuccess={(doc) =>
                         setUploadedDocs((prev) => ({ ...prev, [docType]: doc }))
@@ -3070,13 +2968,28 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       {role === "buyer" ? "Buyer classification" : "Seller classification"}
                     </span>
                     <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                      {role === "buyer" ? buyerType : selectedSellerTypes.join(", ")}
+                      {role === "buyer" ? activeBuyerCategoryLabel : selectedSellerTypes.join(", ")}
                     </span>
                   </div>
 
                   {role === "buyer" ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      {buyerType === "Individual" && (
+                      {showBuyerBusinessNameField && (
+                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
+                          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5" />
+                            </svg>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <span className="text-xs text-gray-400 block font-normal">Business / Organization / Shop Name</span>
+                            <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
+                              {buyerData.businessName || "—"}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                      {!showBuyerBusinessNameField && dynamicBuyerOnboardingFields.length === 0 && (
                         <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
                           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3086,101 +2999,34 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                           <div className="min-w-0 flex-1">
                             <span className="text-xs text-gray-400 block font-normal">Account Category</span>
                             <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                              Individual Direct Consumer
+                              {activeBuyerCategoryLabel}
                             </span>
                           </div>
                         </div>
                       )}
-                      {buyerType === "Business" && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
+                      {dynamicBuyerOnboardingFields.map((field) => {
+                        const ans = buyerData.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "—");
+                        const followUpVal = field.followUpKey ? buyerData.onboardingDetails?.[field.followUpKey] : "";
+                        return (
+                          <div
+                            key={field.key}
+                            className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs"
+                          >
                             <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                               </svg>
                             </div>
                             <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Enterprise Name</span>
+                              <span className="text-xs text-gray-400 block font-normal">{field.label}</span>
                               <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {buyerData.businessName}
+                                {ans}
+                                {ans === "Yes" && followUpVal ? ` (${followUpVal})` : ""}
                               </span>
                             </div>
                           </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">GST Status</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {buyerData.businessIsGst === "Yes" ? buyerData.businessGstin : "Unregistered"}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
-                      {buyerType === "Manufacturer" && (
-                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                            </svg>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <span className="text-xs text-gray-400 block font-normal">Company &amp; Sector</span>
-                            <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                              {buyerData.mfgCompanyName} • {buyerData.mfgCategory}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                      {buyerType === "Reseller" && (
-                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
-                            </svg>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <span className="text-xs text-gray-400 block font-normal">Mandi Shop / Stall</span>
-                            <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                              {buyerData.resellerShopName} • {buyerData.resellerType}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                      {buyerType === "Other" && (
-                        <>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Organization</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {buyerData.otherOrgName} • {buyerData.otherCategory}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
-                            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                              </svg>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs text-gray-400 block font-normal">Buying Purpose</span>
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                                {buyerData.otherPurpose}
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      )}
+                        );
+                      })}
                       {/* Operating District Card */}
                       <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
                         <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">

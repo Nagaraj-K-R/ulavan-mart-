@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Plus,
   Layers,
@@ -22,13 +22,6 @@ import {
 import {
   getSellerCategories,
   getBuyerCategories,
-  createCategoryItem,
-  addSubcategoryItem,
-  updateCategoryItem,
-  toggleCategoryStatus,
-  deleteCategoryItem,
-  reorderCategoryItem,
-  resetCategoriesToDefault,
 } from "@/services/categoryStorage";
 import {
   getAdminCategories,
@@ -36,6 +29,359 @@ import {
   updateAdminCategory,
   toggleAdminCategoryStatus,
 } from "@/services/adminApi";
+
+const mapCategoryRow = (cat) => ({
+  ...cat,
+  status: cat.isActive ? "Active" : "Inactive",
+  subcategories: Array.isArray(cat.subcategories) ? cat.subcategories : [],
+  requiredDocuments: Array.isArray(cat.requiredDocuments) ? cat.requiredDocuments : [],
+  formSchema: Array.isArray(cat.formSchema) ? cat.formSchema : [],
+  onboardingSchema: Array.isArray(cat.onboardingSchema) ? cat.onboardingSchema : [],
+});
+
+const fetchCategoriesSnapshot = async () => {
+  try {
+    const [sellerRes, buyerRes] = await Promise.all([
+      getAdminCategories("seller"),
+      getAdminCategories("buyer"),
+    ]);
+
+    return {
+      seller:
+        sellerRes?.success && Array.isArray(sellerRes.data)
+          ? sellerRes.data.map(mapCategoryRow)
+          : getSellerCategories(),
+      buyer:
+        buyerRes?.success && Array.isArray(buyerRes.data)
+          ? buyerRes.data.map(mapCategoryRow)
+          : getBuyerCategories(),
+    };
+  } catch (err) {
+    console.error("Failed to load categories from backend:", err);
+    return {
+      seller: getSellerCategories(),
+      buyer: getBuyerCategories(),
+    };
+  }
+};
+
+const DOCUMENT_OPTIONS = [
+  "LAND_PROOF",
+  "ORGANIC_CERTIFICATE",
+  "GST_CERTIFICATE",
+  "FSSAI_LICENSE",
+  "FPO_CERTIFICATE",
+  "ID_PROOF",
+];
+
+const toEditableDocEntries = (docs = []) => {
+  if (!Array.isArray(docs)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of docs) {
+    if (item && typeof item === "object") {
+      const type = String(item.type || item.documentType || item.code || "").trim().toUpperCase();
+      if (!type || seen.has(type)) continue;
+      seen.add(type);
+      result.push({ type, required: Boolean(item.required) });
+    } else {
+      const type = String(item || "").trim().toUpperCase();
+      if (!type || seen.has(type)) continue;
+      seen.add(type);
+      result.push({ type, required: true });
+    }
+  }
+  return result;
+};
+
+function DocumentRequirementsSelector({ role, docs, setDocs }) {
+  const [customInput, setCustomInput] = useState("");
+  const editableDocs = toEditableDocEntries(docs);
+  const selectedTypes = new Set(editableDocs.map((d) => d.type));
+
+  const toggleDoc = (docType) => {
+    setDocs((prev) => {
+      const current = toEditableDocEntries(prev);
+      const exists = current.some((d) => d.type === docType);
+      if (exists) {
+        return current.filter((d) => d.type !== docType);
+      }
+      return [...current, { type: docType, required: role === "seller" }];
+    });
+  };
+
+  const setDocRequired = (docType, isRequired) => {
+    setDocs((prev) =>
+      toEditableDocEntries(prev).map((d) =>
+        d.type === docType ? { ...d, required: isRequired } : d
+      )
+    );
+  };
+
+  const handleAddCustomDoc = () => {
+    const code = customInput
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    if (!code) return;
+    setDocs((prev) => {
+      const current = toEditableDocEntries(prev);
+      if (current.some((d) => d.type === code)) return current;
+      return [...current, { type: code, required: role === "seller" }];
+    });
+    setCustomInput("");
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
+          Onboarding Documents (Required / Optional)
+        </label>
+        <span className="text-[10px] font-semibold text-gray-500">
+          {editableDocs.length === 0 ? "None selected" : `${editableDocs.length} selected`}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {DOCUMENT_OPTIONS.map((doc) => {
+          const checked = selectedTypes.has(doc);
+          return (
+            <button
+              key={doc}
+              type="button"
+              onClick={() => toggleDoc(doc)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
+                checked
+                  ? "bg-[#174B35] text-white border-[#174B35]"
+                  : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
+              }`}
+            >
+              {doc}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex gap-2">
+        <input
+          type="text"
+          placeholder="Add custom doc (e.g. APEDA Certificate, Trade License)"
+          value={customInput}
+          onChange={(e) => setCustomInput(e.target.value)}
+          className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+        />
+        <button
+          type="button"
+          onClick={handleAddCustomDoc}
+          className="px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-xs font-bold cursor-pointer"
+        >
+          + Add Doc
+        </button>
+      </div>
+
+      {editableDocs.length > 0 && (
+        <div className="space-y-1.5 pt-1">
+          {editableDocs.map((doc) => (
+            <div
+              key={doc.type}
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200"
+            >
+              <span className="text-[11px] font-bold text-gray-800 truncate">{doc.type}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDocRequired(doc.type, true)}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+                    doc.required
+                      ? "bg-[#174B35] text-white border-[#174B35]"
+                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                  }`}
+                >
+                  Required
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocRequired(doc.type, false)}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+                    !doc.required
+                      ? "bg-amber-600 text-white border-amber-600"
+                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                  }`}
+                >
+                  Optional
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleDoc(doc.type)}
+                  className="text-rose-500 hover:text-rose-700 pl-1 cursor-pointer"
+                  title="Remove document"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const normalizeOnboardingFieldsPayload = (fields = []) =>
+  (Array.isArray(fields) ? fields : [])
+    .filter((f) => f && String(f.label || "").trim())
+    .map((f) => ({
+      ...(f.key ? { key: String(f.key).trim() } : {}),
+      label: String(f.label).trim(),
+      type: f.type || "text",
+      required: Boolean(f.required),
+      ...(f.type === "select"
+        ? {
+            options: String(f.optionsStr ?? (Array.isArray(f.options) ? f.options.join(", ") : ""))
+              .split(",")
+              .map((o) => o.trim())
+              .filter(Boolean),
+          }
+        : {}),
+      ...(f.type === "yesno" && String(f.followUpLabel || "").trim()
+        ? {
+            followUpKey:
+              f.followUpKey ||
+              String(f.followUpLabel)
+                .trim()
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "_"),
+            followUpLabel: String(f.followUpLabel).trim(),
+          }
+        : {}),
+    }));
+
+const toEditableOnboardingField = (f = {}) => ({
+  key: f.key || "",
+  label: f.label || "",
+  type: f.type || "text",
+  required: Boolean(f.required),
+  optionsStr: Array.isArray(f.options) ? f.options.join(", ") : f.optionsStr || "",
+  followUpKey: f.followUpKey || "",
+  followUpLabel: f.followUpLabel || "",
+});
+
+function OnboardingSchemaBuilder({ role, fields, setFields }) {
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
+          {role === "seller"
+            ? "Seller Onboarding Compliance Fields"
+            : "Buyer Onboarding Green-Box Fields"}
+        </label>
+        <button
+          type="button"
+          onClick={() =>
+            setFields((prev) => [
+              ...prev,
+              { label: "", type: "text", required: false, optionsStr: "", followUpLabel: "" },
+            ])
+          }
+          className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
+        >
+          + Add Question
+        </button>
+      </div>
+
+      {fields.length === 0 ? (
+        <p className="text-[11px] text-gray-500 italic p-2.5 rounded-xl bg-gray-50 border border-dashed border-gray-200">
+          No custom fields configured. Only location details will appear unless you add questions above.
+        </p>
+      ) : (
+        <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+          {fields.map((field, idx) => (
+            <div key={idx} className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/70 space-y-2">
+              <div className="grid grid-cols-12 gap-2 items-center">
+                <input
+                  type="text"
+                  placeholder="Field label (e.g. Business Name, FSSAI?)"
+                  value={field.label}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFields((prev) => prev.map((f, i) => (i === idx ? { ...f, label: val } : f)));
+                  }}
+                  className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                />
+                <select
+                  value={field.type}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFields((prev) => prev.map((f, i) => (i === idx ? { ...f, type: val } : f)));
+                  }}
+                  className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                >
+                  <option value="text">Text</option>
+                  <option value="yesno">Yes / No</option>
+                  <option value="select">Dropdown</option>
+                  <option value="number">Number</option>
+                  <option value="date">Date</option>
+                </select>
+                <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(field.required)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFields((prev) =>
+                        prev.map((f, i) => (i === idx ? { ...f, required: checked } : f))
+                      );
+                    }}
+                  />
+                  Req
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setFields((prev) => prev.filter((_, i) => i !== idx))}
+                  className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {field.type === "yesno" && (
+                <input
+                  type="text"
+                  placeholder="If Yes, ask for (optional, e.g. GSTIN Number)"
+                  value={field.followUpLabel || ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFields((prev) =>
+                      prev.map((f, i) => (i === idx ? { ...f, followUpLabel: val } : f))
+                    );
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                />
+              )}
+
+              {field.type === "select" && (
+                <input
+                  type="text"
+                  placeholder="Dropdown options (comma separated)"
+                  value={field.optionsStr || ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFields((prev) =>
+                      prev.map((f, i) => (i === idx ? { ...f, optionsStr: val } : f))
+                    );
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function CategoriesTab({ onNotify }) {
   // Role Tab: 'seller' | 'buyer'
@@ -55,20 +401,10 @@ export default function CategoriesTab({ onNotify }) {
   const [newCatRole, setNewCatRole] = useState("seller");
   const [newCatName, setNewCatName] = useState("");
   const [newCatSubcategories, setNewCatSubcategories] = useState("");
-
-  // Available onboarding document types Admin can require per category
-  const DOCUMENT_OPTIONS = [
-    "LAND_PROOF",
-    "ORGANIC_CERTIFICATE",
-    "GST_CERTIFICATE",
-    "FSSAI_LICENSE",
-    "FPO_CERTIFICATE",
-    "ID_PROOF",
-  ];
+  const [newCatRequiresBusinessName, setNewCatRequiresBusinessName] = useState(true);
 
   // Dynamic Add-Product form fields & required docs for Create Category modal
   const [newCatDocs, setNewCatDocs] = useState([]);
-  const [customDocInput, setCustomDocInput] = useState("");
   const [newCatOnboardingFields, setNewCatOnboardingFields] = useState([
     { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
   ]);
@@ -100,33 +436,20 @@ export default function CategoriesTab({ onNotify }) {
     { name: "Origin Geo-tag", values: "District / Taluk certification" },
   ]);
 
-  // Load and refresh categories from backend DB (seller) and storage (buyer)
-  const loadCategories = async () => {
-    const b = getBuyerCategories();
-    setBuyerCats(b);
-
-    try {
-      const res = await getAdminCategories();
-      if (res?.success && Array.isArray(res.data)) {
-        const mapped = res.data.map((cat) => ({
-          ...cat,
-          status: cat.isActive ? "Active" : "Inactive",
-          subcategories: Array.isArray(cat.subcategories) ? cat.subcategories : [],
-          requiredDocuments: Array.isArray(cat.requiredDocuments) ? cat.requiredDocuments : [],
-          formSchema: Array.isArray(cat.formSchema) ? cat.formSchema : [],
-        }));
-        setSellerCats(mapped);
-        return;
-      }
-    } catch (err) {
-      console.error("Failed to load seller categories from backend:", err);
-    }
-
-    setSellerCats(getSellerCategories());
-  };
+  // Load and refresh Seller & Buyer categories from PostgreSQL backend
+  const loadCategories = useCallback(async () => {
+    const snapshot = await fetchCategoriesSnapshot();
+    setSellerCats(snapshot.seller);
+    setBuyerCats(snapshot.buyer);
+  }, []);
 
   useEffect(() => {
-    loadCategories();
+    let active = true;
+    fetchCategoriesSnapshot().then((snapshot) => {
+      if (!active) return;
+      setSellerCats(snapshot.seller);
+      setBuyerCats(snapshot.buyer);
+    });
 
     const handleUpdate = () => {
       loadCategories();
@@ -135,10 +458,11 @@ export default function CategoriesTab({ onNotify }) {
     window.addEventListener("ulavan_categories_updated", handleUpdate);
     window.addEventListener("storage", handleUpdate);
     return () => {
+      active = false;
       window.removeEventListener("ulavan_categories_updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
-  }, []);
+  }, [loadCategories]);
 
   const currentCategories = activeRole === "seller" ? sellerCats : buyerCats;
 
@@ -149,49 +473,81 @@ export default function CategoriesTab({ onNotify }) {
     return matchesName || matchesSub;
   });
 
-  // Handle Toggle Active/Inactive
+  const emitCategorySyncEvent = () => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("ulavan_categories_updated"));
+    }
+  };
+
+  // Handle Toggle Active/Inactive in PostgreSQL
   const handleToggle = async (catId) => {
-    if (activeRole === "seller") {
-      const target = sellerCats.find((c) => c.id === catId);
-      const nextActive = target ? !target.isActive : true;
-      const res = await toggleAdminCategoryStatus(catId, nextActive);
-      if (res?.success) {
-        await loadCategories();
-        if (onNotify) onNotify(`Category marked as ${nextActive ? "Active" : "Inactive"} in database.`);
-      } else if (onNotify) {
-        onNotify(res?.message || "Failed to update category status.");
-      }
+    const target = currentCategories.find((c) => c.id === catId);
+    const nextActive = target ? !target.isActive : true;
+    const res = await toggleAdminCategoryStatus(catId, nextActive, activeRole);
+    if (res?.success) {
+      await loadCategories();
+      emitCategorySyncEvent();
+      if (onNotify) onNotify(`Category marked as ${nextActive ? "Active" : "Inactive"} in database.`);
+    } else if (onNotify) {
+      onNotify(res?.message || "Failed to update category status.");
+    }
+  };
+
+  // Handle Soft Deactivate (preserves existing profiles/listings safely)
+  const handleDelete = async (cat) => {
+    if (cat.isActive === false) {
+      if (onNotify) onNotify(`"${cat.name}" is already Inactive in PostgreSQL.`);
       return;
     }
-
-    const newStatus = toggleCategoryStatus(activeRole, catId);
-    loadCategories();
-    if (onNotify) {
-      onNotify(`Category marked as ${newStatus}. Synced with onboarding form.`);
-    }
-  };
-
-  // Handle Delete
-  const handleDelete = (cat) => {
-    if (confirm(`Are you sure you want to delete category "${cat.name}"?`)) {
-      deleteCategoryItem(activeRole, cat.id);
-      loadCategories();
-      if (onNotify) {
-        onNotify(`Category "${cat.name}" deleted. Removed from onboarding form.`);
+    if (
+      confirm(
+        `Deactivate category "${cat.name}"? It will be hidden from new onboarding while preserving existing profiles.`
+      )
+    ) {
+      const res = await toggleAdminCategoryStatus(cat.id, false, activeRole);
+      if (res?.success) {
+        await loadCategories();
+        emitCategorySyncEvent();
+        if (onNotify) {
+          onNotify(`Category "${cat.name}" deactivated in database.`);
+        }
+      } else if (onNotify) {
+        onNotify(res?.message || "Failed to deactivate category.");
       }
     }
   };
 
-  // Handle Reorder
-  const handleReorder = (catId, dir) => {
-    reorderCategoryItem(activeRole, catId, dir);
-    loadCategories();
-    if (onNotify) {
-      onNotify(`Category priority updated.`);
+  // Handle Reorder (persists sortOrder swap to PostgreSQL)
+  const handleReorder = async (catId, dir) => {
+    const idx = currentCategories.findIndex((c) => c.id === catId);
+    if (idx === -1) return;
+    const swapIdx = dir === "up" ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= currentCategories.length) return;
+
+    const currentItem = currentCategories[idx];
+    const targetItem = currentCategories[swapIdx];
+    const baseOrderA = Number.isFinite(Number(currentItem.sortOrder)) ? Number(currentItem.sortOrder) : idx + 1;
+    const baseOrderB = Number.isFinite(Number(targetItem.sortOrder)) ? Number(targetItem.sortOrder) : swapIdx + 1;
+    const nextOrderCurrent = baseOrderA === baseOrderB ? swapIdx + 1 : baseOrderB;
+    const nextOrderTarget = baseOrderA === baseOrderB ? idx + 1 : baseOrderA;
+
+    const [resA, resB] = await Promise.all([
+      updateAdminCategory(currentItem.id, { sortOrder: nextOrderCurrent }, activeRole),
+      updateAdminCategory(targetItem.id, { sortOrder: nextOrderTarget }, activeRole),
+    ]);
+
+    if (resA?.success && resB?.success) {
+      await loadCategories();
+      emitCategorySyncEvent();
+      if (onNotify) {
+        onNotify(`Category order updated in database.`);
+      }
+    } else if (onNotify) {
+      onNotify("Failed to update category order.");
     }
   };
 
-  // Handle Submit Create Category
+  // Handle Submit Create Category (Seller & Buyer -> PostgreSQL)
   const handleCreateCategory = async (e) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
@@ -201,104 +557,101 @@ export default function CategoriesTab({ onNotify }) {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    if (newCatRole === "seller") {
-      const formSchema = newCatFields
-        .filter((f) => f.label.trim())
-        .map((f) => ({
-          label: f.label.trim(),
-          type: f.type || "text",
-          required: Boolean(f.required),
-          ...(f.type === "select"
-            ? {
-                options: String(f.optionsStr || "")
-                  .split(",")
-                  .map((o) => o.trim())
-                  .filter(Boolean),
-              }
-            : {}),
-        }));
+    const onboardingSchema = normalizeOnboardingFieldsPayload(newCatOnboardingFields);
 
-      const onboardingSchema = newCatOnboardingFields
-        .filter((f) => f.label.trim())
-        .map((f) => ({
-          label: f.label.trim(),
-          type: f.type || "text",
-          required: Boolean(f.required),
-          ...(f.type === "select"
-            ? {
-                options: String(f.optionsStr || "")
-                  .split(",")
-                  .map((o) => o.trim())
-                  .filter(Boolean),
-              }
-            : {}),
-          ...(f.type === "yesno" && f.followUpLabel?.trim()
-            ? {
-                followUpKey: f.followUpLabel
-                  .trim()
-                  .toLowerCase()
-                  .replace(/[^a-z0-9]+/g, "_"),
-                followUpLabel: f.followUpLabel.trim(),
-              }
-            : {}),
-        }));
+    const formSchema =
+      newCatRole === "seller"
+        ? newCatFields
+            .filter((f) => f.label.trim())
+            .map((f) => ({
+              label: f.label.trim(),
+              type: f.type || "text",
+              required: Boolean(f.required),
+              ...(f.type === "select"
+                ? {
+                    options: String(f.optionsStr || "")
+                      .split(",")
+                      .map((o) => o.trim())
+                      .filter(Boolean),
+                  }
+                : {}),
+            }))
+        : undefined;
 
-      const res = await createAdminCategory({
+    const roleCategories = newCatRole === "seller" ? sellerCats : buyerCats;
+    const res = await createAdminCategory(
+      {
+        role: newCatRole,
         name: newCatName.trim(),
         subcategories: subList.length > 0 ? subList : ["General Agricultural Produce"],
         requiredDocuments: newCatDocs,
-        formSchema,
         onboardingSchema,
-        planId: "SELLER_ANNUAL",
-      });
+        ...(newCatRole === "seller"
+          ? { formSchema }
+          : { requiresBusinessName: Boolean(newCatRequiresBusinessName) }),
+        planId: newCatRole === "buyer" ? "BUYER_ANNUAL" : "SELLER_ANNUAL",
+        sortOrder: roleCategories.length + 1,
+      },
+      newCatRole
+    );
 
-      if (res?.success) {
-        await loadCategories();
-        setShowAddCatModal(false);
-        setNewCatName("");
-        setNewCatSubcategories("");
-        setNewCatDocs([]);
-        setNewCatOnboardingFields([
-          { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
-        ]);
-        setNewCatFields([{ label: "Variety", type: "text", required: true, optionsStr: "" }]);
-        if (onNotify) {
-          onNotify(`Created "${res.data.name}" in database with ${formSchema.length} dynamic field(s)!`);
-        }
-      } else if (onNotify) {
-        onNotify(res?.message || "Failed to create category.");
+    if (res?.success) {
+      await loadCategories();
+      emitCategorySyncEvent();
+      setShowAddCatModal(false);
+      setNewCatName("");
+      setNewCatSubcategories("");
+      setNewCatRequiresBusinessName(true);
+      setNewCatDocs([]);
+      setNewCatOnboardingFields(
+        newCatRole === "seller"
+          ? [{ label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" }]
+          : []
+      );
+      setNewCatFields([{ label: "Variety", type: "text", required: true, optionsStr: "" }]);
+      if (onNotify) {
+        onNotify(
+          `Created "${res.data.name}" in PostgreSQL for ${newCatRole === "seller" ? "Seller" : "Buyer"} onboarding!`
+        );
       }
-      return;
-    }
-
-    const created = createCategoryItem(newCatRole, {
-      name: newCatName.trim(),
-      subcategories: subList.length > 0 ? subList : ["General Agricultural Produce"],
-      status: "Active",
-    });
-
-    loadCategories();
-    setShowAddCatModal(false);
-    setNewCatName("");
-    setNewCatSubcategories("");
-
-    if (onNotify) {
-      onNotify(`Created "${created.name}" for ${newCatRole === "seller" ? "Seller" : "Buyer"} onboarding!`);
+    } else if (onNotify) {
+      onNotify(res?.message || "Failed to create category.");
     }
   };
 
-  // Handle Submit Create Subcategory
-  const handleCreateSubcategory = (e) => {
+  // Handle Submit Create Subcategory (persists to PostgreSQL)
+  const handleCreateSubcategory = async (e) => {
     e.preventDefault();
-    if (!subcatName.trim() || !subcatParentId) return;
+    const trimmedSub = subcatName.trim();
+    if (!trimmedSub || !subcatParentId) return;
 
-    addSubcategoryItem(subcatRole, subcatParentId, subcatName.trim());
-    loadCategories();
-    setShowAddSubcatModal(false);
-    setSubcatName("");
+    const roleList = subcatRole === "seller" ? sellerCats : buyerCats;
+    const parentCat = roleList.find((c) => c.id === subcatParentId);
+    if (!parentCat) return;
 
-    if (onNotify) {
-      onNotify(`Added subcategory "${subcatName}" to onboarding options.`);
+    const existingSubs = Array.isArray(parentCat.subcategories) ? parentCat.subcategories : [];
+    const alreadyExists = existingSubs.some((s) => s.toLowerCase() === trimmedSub.toLowerCase());
+    if (alreadyExists) {
+      if (onNotify) onNotify(`Subcategory "${trimmedSub}" already exists under ${parentCat.name}.`);
+      return;
+    }
+
+    const res = await updateAdminCategory(
+      subcatParentId,
+      { subcategories: [...existingSubs, trimmedSub] },
+      subcatRole
+    );
+
+    if (res?.success) {
+      await loadCategories();
+      emitCategorySyncEvent();
+      setShowAddSubcatModal(false);
+      setSubcatName("");
+      if (onNotify) {
+        onNotify(`Added subcategory "${trimmedSub}" to ${parentCat.name} in database.`);
+      }
+    } else if (onNotify) {
+      onNotify(res?.message || "Failed to add subcategory.");
     }
   };
 
@@ -306,13 +659,18 @@ export default function CategoriesTab({ onNotify }) {
   const handleOpenEdit = (cat) => {
     setEditingCategory({
       ...cat,
+      requiresBusinessName: cat.requiresBusinessName !== false,
+      requiredDocuments: toEditableDocEntries(cat.requiredDocuments),
+      onboardingFields: Array.isArray(cat.onboardingSchema)
+        ? cat.onboardingSchema.map(toEditableOnboardingField)
+        : [],
       subcategoriesStr: cat.subcategories?.join(", ") || "",
     });
     setShowEditCatModal(true);
   };
 
-  // Handle Save Edit
-  const handleSaveEdit = (e) => {
+  // Handle Save Edit (persists to PostgreSQL)
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingCategory || !editingCategory.name.trim()) return;
 
@@ -321,28 +679,39 @@ export default function CategoriesTab({ onNotify }) {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    updateCategoryItem(activeRole, {
-      ...editingCategory,
-      name: editingCategory.name.trim(),
-      subcategories: subList,
-    });
+    const onboardingSchema = normalizeOnboardingFieldsPayload(editingCategory.onboardingFields || []);
 
-    loadCategories();
-    setShowEditCatModal(false);
+    const res = await updateAdminCategory(
+      editingCategory.id,
+      {
+        name: editingCategory.name.trim(),
+        subcategories: subList,
+        requiredDocuments: editingCategory.requiredDocuments || [],
+        onboardingSchema,
+        ...(activeRole === "buyer"
+          ? { requiresBusinessName: Boolean(editingCategory.requiresBusinessName) }
+          : {}),
+      },
+      activeRole
+    );
 
-    if (onNotify) {
-      onNotify(`Updated "${editingCategory.name}". Changes live in onboarding forms.`);
+    if (res?.success) {
+      await loadCategories();
+      emitCategorySyncEvent();
+      setShowEditCatModal(false);
+      if (onNotify) {
+        onNotify(`Updated "${editingCategory.name}" in database. Changes live in onboarding forms.`);
+      }
+    } else if (onNotify) {
+      onNotify(res?.message || "Failed to update category.");
     }
   };
 
-  // Handle Reset to Defaults
-  const handleResetDefaults = () => {
-    if (confirm("Reset categories to standard agricultural baseline?")) {
-      resetCategoriesToDefault(activeRole);
-      loadCategories();
-      if (onNotify) {
-        onNotify(`Reset ${activeRole} categories to default taxonomy.`);
-      }
+  // Handle Refresh / Sync from PostgreSQL
+  const handleResetDefaults = async () => {
+    await loadCategories();
+    if (onNotify) {
+      onNotify(`Synced live ${activeRole} categories from PostgreSQL database.`);
     }
   };
 
@@ -428,6 +797,15 @@ export default function CategoriesTab({ onNotify }) {
                   type="button"
                   onClick={() => {
                     setNewCatRole(activeRole);
+                    if (activeRole === "buyer") {
+                      setNewCatOnboardingFields([]);
+                      setNewCatDocs([]);
+                      setNewCatRequiresBusinessName(true);
+                    } else if (newCatOnboardingFields.length === 0) {
+                      setNewCatOnboardingFields([
+                        { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+                      ]);
+                    }
                     setShowAddCatModal(true);
                   }}
                   className="px-4 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold shadow-sm hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
@@ -469,7 +847,7 @@ export default function CategoriesTab({ onNotify }) {
                 onClick={handleResetDefaults}
                 className="text-[11px] font-bold text-gray-500 hover:text-[#174B35] underline cursor-pointer"
               >
-                Reset Defaults
+                Sync from DB
               </button>
             </div>
 
@@ -509,15 +887,22 @@ export default function CategoriesTab({ onNotify }) {
                                 <span className="text-xs sm:text-sm font-extrabold text-gray-900 block leading-tight">
                                   {cat.name}
                                 </span>
-                                <span
-                                  className={`inline-block mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    isActive
-                                      ? "bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/40"
-                                      : "bg-gray-100 text-gray-500 border border-gray-200"
-                                  }`}
-                                >
-                                  {cat.status}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                  <span
+                                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      isActive
+                                        ? "bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/40"
+                                        : "bg-gray-100 text-gray-500 border border-gray-200"
+                                    }`}
+                                  >
+                                    {cat.status}
+                                  </span>
+                                  {activeRole === "buyer" && (
+                                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-600 border border-gray-200">
+                                      {cat.requiresBusinessName !== false ? "Business Name Required" : "Personal / No Business Name"}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </td>
@@ -752,7 +1137,14 @@ export default function CategoriesTab({ onNotify }) {
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setNewCatRole("seller")}
+                    onClick={() => {
+                      setNewCatRole("seller");
+                      if (newCatOnboardingFields.length === 0) {
+                        setNewCatOnboardingFields([
+                          { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+                        ]);
+                      }
+                    }}
                     className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${
                       newCatRole === "seller"
                         ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
@@ -764,7 +1156,12 @@ export default function CategoriesTab({ onNotify }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setNewCatRole("buyer")}
+                    onClick={() => {
+                      setNewCatRole("buyer");
+                      setNewCatOnboardingFields([]);
+                      setNewCatDocs([]);
+                      setNewCatRequiresBusinessName(true);
+                    }}
                     className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${
                       newCatRole === "buyer"
                         ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
@@ -796,6 +1193,26 @@ export default function CategoriesTab({ onNotify }) {
                 />
               </div>
 
+              {/* Business / Organization Name Toggle (Buyer only) */}
+              {newCatRole === "buyer" && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(newCatRequiresBusinessName)}
+                    onChange={(e) => setNewCatRequiresBusinessName(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                  />
+                  <div>
+                    <span className="block text-xs font-bold text-[#174B35]">
+                      Collect Business / Organization / Shop Name
+                    </span>
+                    <span className="block text-[11px] text-gray-500 mt-0.5">
+                      Turn ON for B2B buyers (Traders, Retailers, Companies). Turn OFF for personal household buyers.
+                    </span>
+                  </div>
+                </label>
+              )}
+
               {/* Subcategories */}
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
@@ -813,188 +1230,23 @@ export default function CategoriesTab({ onNotify }) {
                 </p>
               </div>
 
-              {newCatRole === "seller" && (
-                <div className="space-y-4 pt-2 border-t border-gray-100">
-                  {/* Required Onboarding Documents */}
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
-                      Required Onboarding Documents
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {DOCUMENT_OPTIONS.map((doc) => {
-                        const checked = newCatDocs.includes(doc);
-                        return (
-                          <button
-                            key={doc}
-                            type="button"
-                            onClick={() =>
-                              setNewCatDocs((prev) =>
-                                prev.includes(doc) ? prev.filter((d) => d !== doc) : [...prev, doc]
-                              )
-                            }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
-                              checked
-                                ? "bg-[#174B35] text-white border-[#174B35]"
-                                : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
-                            }`}
-                          >
-                            {doc}
-                          </button>
-                        );
-                      })}
-                      {newCatDocs
-                        .filter((doc) => !DOCUMENT_OPTIONS.includes(doc))
-                        .map((doc) => (
-                          <button
-                            key={doc}
-                            type="button"
-                            onClick={() => setNewCatDocs((prev) => prev.filter((d) => d !== doc))}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-[#174B35] text-white border-[#174B35] cursor-pointer"
-                            title="Click to remove"
-                          >
-                            {doc} ×
-                          </button>
-                        ))}
-                    </div>
+              <div className="space-y-4 pt-2 border-t border-gray-100">
+                {/* Onboarding Documents (Admin decides Required vs Optional per doc) */}
+                <DocumentRequirementsSelector
+                  role={newCatRole}
+                  docs={newCatDocs}
+                  setDocs={setNewCatDocs}
+                />
 
-                    {/* Add any custom document type beyond the 6 defaults */}
-                    <div className="flex gap-2 mt-2">
-                      <input
-                        type="text"
-                        placeholder="Add custom doc (e.g. APEDA Certificate, Trade License)"
-                        value={customDocInput}
-                        onChange={(e) => setCustomDocInput(e.target.value)}
-                        className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const code = customDocInput
-                            .trim()
-                            .toUpperCase()
-                            .replace(/[^A-Z0-9]+/g, "_")
-                            .replace(/^_+|_+$/g, "");
-                          if (!code) return;
-                          setNewCatDocs((prev) => (prev.includes(code) ? prev : [...prev, code]));
-                          setCustomDocInput("");
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-xs font-bold cursor-pointer"
-                      >
-                        + Add Doc
-                      </button>
-                    </div>
-                  </div>
+                {/* Dynamic Onboarding Compliance Questions */}
+                  <OnboardingSchemaBuilder
+                    role={newCatRole}
+                    fields={newCatOnboardingFields}
+                    setFields={setNewCatOnboardingFields}
+                  />
 
-                  {/* Dynamic Seller Onboarding Compliance Questions */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
-                        Seller Onboarding Compliance Fields
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setNewCatOnboardingFields((prev) => [
-                            ...prev,
-                            { label: "", type: "yesno", required: false, optionsStr: "", followUpLabel: "" },
-                          ])
-                        }
-                        className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
-                      >
-                        + Add Question
-                      </button>
-                    </div>
-
-                    <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                      {newCatOnboardingFields.map((field, idx) => (
-                        <div key={idx} className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/70 space-y-2">
-                          <div className="grid grid-cols-12 gap-2 items-center">
-                            <input
-                              type="text"
-                              placeholder="Question (e.g. Do you have FSSAI?)"
-                              value={field.label}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setNewCatOnboardingFields((prev) =>
-                                  prev.map((f, i) => (i === idx ? { ...f, label: val } : f))
-                                );
-                              }}
-                              className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            />
-                            <select
-                              value={field.type}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setNewCatOnboardingFields((prev) =>
-                                  prev.map((f, i) => (i === idx ? { ...f, type: val } : f))
-                                );
-                              }}
-                              className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            >
-                              <option value="yesno">Yes / No</option>
-                              <option value="text">Text</option>
-                              <option value="select">Dropdown</option>
-                              <option value="number">Number</option>
-                            </select>
-                            <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={field.required}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setNewCatOnboardingFields((prev) =>
-                                    prev.map((f, i) => (i === idx ? { ...f, required: checked } : f))
-                                  );
-                                }}
-                              />
-                              Req
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNewCatOnboardingFields((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-
-                          {field.type === "yesno" && (
-                            <input
-                              type="text"
-                              placeholder="If Yes, ask for (optional, e.g. FSSAI License Number)"
-                              value={field.followUpLabel || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setNewCatOnboardingFields((prev) =>
-                                  prev.map((f, i) => (i === idx ? { ...f, followUpLabel: val } : f))
-                                );
-                              }}
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            />
-                          )}
-
-                          {field.type === "select" && (
-                            <input
-                              type="text"
-                              placeholder="Dropdown options (comma separated)"
-                              value={field.optionsStr || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setNewCatOnboardingFields((prev) =>
-                                  prev.map((f, i) => (i === idx ? { ...f, optionsStr: val } : f))
-                                );
-                              }}
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Dynamic Add-Product Form Fields Builder */}
+                  {/* Dynamic Add-Product Form Fields Builder (Seller Product Listings only) */}
+                  {newCatRole === "seller" && (
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
@@ -1091,8 +1343,8 @@ export default function CategoriesTab({ onNotify }) {
                       ))}
                     </div>
                   </div>
+                  )}
                 </div>
-              )}
 
               {/* Live Info Banner */}
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px] text-emerald-900 font-medium flex items-start gap-2.5">
@@ -1301,6 +1553,58 @@ export default function CategoriesTab({ onNotify }) {
                   className="w-full px-3.5 py-2.5 text-xs bg-white border border-gray-300 hover:border-gray-400 rounded-xl text-gray-900 font-medium focus:bg-white focus:outline-none focus:border-[#174B35] focus:ring-4 focus:ring-emerald-600/10 transition-all shadow-2xs leading-relaxed"
                 />
               </div>
+
+              {activeRole === "buyer" && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingCategory.requiresBusinessName)}
+                    onChange={(e) =>
+                      setEditingCategory((prev) => ({
+                        ...prev,
+                        requiresBusinessName: e.target.checked,
+                      }))
+                    }
+                    className="mt-0.5 w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                  />
+                  <div>
+                    <span className="block text-xs font-bold text-[#174B35]">
+                      Collect Business / Organization / Shop Name
+                    </span>
+                    <span className="block text-[11px] text-gray-500 mt-0.5">
+                      Turn ON for B2B buyers (Traders, Retailers, Companies). Turn OFF for personal household buyers.
+                    </span>
+                  </div>
+                </label>
+              )}
+
+              <DocumentRequirementsSelector
+                role={activeRole}
+                docs={editingCategory.requiredDocuments || []}
+                setDocs={(updater) =>
+                  setEditingCategory((prev) => ({
+                    ...prev,
+                    requiredDocuments:
+                      typeof updater === "function"
+                        ? updater(prev.requiredDocuments || [])
+                        : updater,
+                  }))
+                }
+              />
+
+              <OnboardingSchemaBuilder
+                role={activeRole}
+                fields={editingCategory.onboardingFields || []}
+                setFields={(updater) =>
+                  setEditingCategory((prev) => ({
+                    ...prev,
+                    onboardingFields:
+                      typeof updater === "function"
+                        ? updater(prev.onboardingFields || [])
+                        : updater,
+                  }))
+                }
+              />
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
                 <button

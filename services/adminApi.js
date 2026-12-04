@@ -75,42 +75,55 @@ export async function getSellerDocuments(userId) {
 
 /**
  * Fetch all categories (active + inactive) for Admin Portal
+ * @param {"seller"|"buyer"} [role="seller"]
  */
-export async function getAdminCategories() {
-  return apiFetch("/api/v1/admin/categories", {
+export async function getAdminCategories(role = "seller") {
+  const query = role === "buyer" ? "?role=buyer" : "";
+  return apiFetch(`/api/v1/admin/categories${query}`, {
     method: "GET",
   });
 }
 
 /**
- * Create a new category with subcategories, requiredDocuments, and dynamic formSchema
+ * Create a new category with subcategories, requiredDocuments, and dynamic schemas
+ * @param {object} payload
+ * @param {"seller"|"buyer"} [role="seller"]
  */
-export async function createAdminCategory(payload) {
-  return apiFetch("/api/v1/admin/categories", {
+export async function createAdminCategory(payload, role = payload?.role || "seller") {
+  const query = role === "buyer" ? "?role=buyer" : "";
+  return apiFetch(`/api/v1/admin/categories${query}`, {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, role }),
   });
 }
 
 /**
- * Update an existing category's details or dynamic formSchema
+ * Update an existing category's details or dynamic schemas
+ * @param {string} categoryId
+ * @param {object} payload
+ * @param {"seller"|"buyer"} [role="seller"]
  */
-export async function updateAdminCategory(categoryId, payload) {
+export async function updateAdminCategory(categoryId, payload, role = payload?.role || "seller") {
   const cleanId = encodeURIComponent(String(categoryId || "").trim());
-  return apiFetch(`/api/v1/admin/categories/${cleanId}`, {
+  const query = role === "buyer" ? "?role=buyer" : "";
+  return apiFetch(`/api/v1/admin/categories/${cleanId}${query}`, {
     method: "PUT",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, role }),
   });
 }
 
 /**
- * Toggle category active/inactive status (soft disable — never breaks existing products)
+ * Toggle category active/inactive status (soft disable — never breaks existing records)
+ * @param {string} categoryId
+ * @param {boolean} isActive
+ * @param {"seller"|"buyer"} [role="seller"]
  */
-export async function toggleAdminCategoryStatus(categoryId, isActive) {
+export async function toggleAdminCategoryStatus(categoryId, isActive, role = "seller") {
   const cleanId = encodeURIComponent(String(categoryId || "").trim());
-  return apiFetch(`/api/v1/admin/categories/${cleanId}/status`, {
+  const query = role === "buyer" ? "?role=buyer" : "";
+  return apiFetch(`/api/v1/admin/categories/${cleanId}/status${query}`, {
     method: "PATCH",
-    body: JSON.stringify({ isActive }),
+    body: JSON.stringify({ isActive, role }),
   });
 }
 
