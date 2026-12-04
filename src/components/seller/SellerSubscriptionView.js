@@ -16,14 +16,6 @@ import {
   verifySellerPlanPayment,
 } from '../../services/sellerPortalApi';
 
-const FLOW_STEPS = [
-  'Select plan or service',
-  'Payment initiation',
-  'Payment gateway',
-  'Payment confirmation',
-  'Subscription activation',
-];
-
 const POSSIBLE_STATUSES = [
   'Active',
   'Pending Payment',
@@ -32,6 +24,44 @@ const POSSIBLE_STATUSES = [
   'Suspended',
   'Failed Payment',
 ];
+
+function KpiCardIcon({ type }) {
+  if (type === 'checkCircle') {
+    return (
+      <View style={s.kpiBadge}>
+        <View style={s.kpiCheckCircle}>
+          <View style={s.kpiCheckMark} />
+        </View>
+      </View>
+    );
+  }
+  if (type === 'calendarClock') {
+    return (
+      <View style={s.kpiBadge}>
+        <View style={s.kpiCalWrap}>
+          <View style={s.kpiCalPinsRow}>
+            <View style={s.kpiCalPin} />
+            <View style={s.kpiCalPin} />
+          </View>
+          <View style={s.kpiCalBox}>
+            <View style={s.kpiCalBar} />
+          </View>
+          <View style={s.kpiClockCircle}>
+            <View style={s.kpiClockHandV} />
+            <View style={s.kpiClockHandH} />
+          </View>
+        </View>
+      </View>
+    );
+  }
+  return (
+    <View style={s.kpiBadge}>
+      <View style={s.kpiReceiptBox}>
+        <Text style={s.kpiReceiptGlyph}>$</Text>
+      </View>
+    </View>
+  );
+}
 
 function BillNoteIcon() {
   return (
@@ -133,7 +163,6 @@ export default function SellerSubscriptionView({
       const code = String(c.code || '').trim().toLowerCase();
       return name && !unlockedSet.has(name) && (!code || !unlockedSet.has(code));
     });
-  const lockedCategories = lockedCategoryObjects.map((c) => c.name || c.code);
 
   const sub = profile?.subscription || {
     status: 'Active',
@@ -626,18 +655,36 @@ export default function SellerSubscriptionView({
 
       {/* 3 KPI Summary Cards */}
       <View style={s.kpiRow}>
-        <View style={s.kpiCard}>
-          <Text style={s.kpiLabel}>Active Categories</Text>
-          <Text style={s.kpiValue}>{unlockedList.length}</Text>
-        </View>
-        <View style={s.kpiCard}>
-          <Text style={s.kpiLabel}>Next Plan Expiry</Text>
-          <Text style={s.kpiValue}>{sub.daysRemaining ?? 365} days left</Text>
-        </View>
-        <View style={s.kpiCard}>
-          <Text style={s.kpiLabel}>Total Payments</Text>
-          <Text style={s.kpiValue}>{paymentHistory.length}</Text>
-        </View>
+        {[
+          {
+            key: 'categories',
+            icon: 'checkCircle',
+            label: 'Active Categories',
+            value: String(unlockedList.length),
+          },
+          {
+            key: 'expiry',
+            icon: 'calendarClock',
+            label: 'Next Plan Expiry',
+            value: `${sub.daysRemaining ?? 365} days left`,
+          },
+          {
+            key: 'payments',
+            icon: 'receipt',
+            label: 'Total Payments',
+            value: String(paymentHistory.length),
+          },
+        ].map((item) => (
+          <View key={item.key} style={s.kpiCard}>
+            <KpiCardIcon type={item.icon} />
+            <View style={s.kpiTextCol}>
+              <Text style={s.kpiLabel}>{item.label}</Text>
+              <Text style={s.kpiValue} numberOfLines={1}>
+                {item.value}
+              </Text>
+            </View>
+          </View>
+        ))}
       </View>
 
       {/* Claimed Categories & Active Plans */}
@@ -831,97 +878,6 @@ export default function SellerSubscriptionView({
         <Text style={s.helperNote}>
           You will be taken to the secure payment gateway. Your subscription activates after payment is confirmed.
         </Text>
-      </View>
-
-      {/* Unlock Additional Classifications Card */}
-      {lockedCategories.length > 0 && (
-        <View style={s.card}>
-          <View style={s.cardHead}>
-            <Text style={s.cardTitle}>Unlock additional classifications</Text>
-            <Text style={s.headTag}>₹365 / category</Text>
-          </View>
-          <Text style={s.helperNote}>
-            Expand into new Admin-synced classifications. Already unlocked:{' '}
-            {Array.from(unlockedSet).length > 0 ? (profile?.unlockedCategories || profile?.sellerTypes || []).join(', ') : 'None'}
-          </Text>
-          <View style={{ gap: 8, marginTop: 10 }}>
-            {lockedCategories.map((catName) => (
-              <TouchableOpacity
-                key={catName}
-                style={s.planOption}
-                onPress={() => onUnlockClassification?.(catName)}
-              >
-                <View style={s.planLeft}>
-                  <Text style={s.planName}>{catName}</Text>
-                </View>
-                <Text style={s.planPrice}>Unlock • ₹365 →</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      )}
-
-      {/* Payment Flow Card */}
-      <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Payment flow</Text>
-          <Text style={s.headTag}>Standard Process</Text>
-        </View>
-
-        <View style={{ gap: 10 }}>
-          {FLOW_STEPS.map((stepTitle, idx) => (
-            <View key={stepTitle} style={s.flowRow}>
-              <View style={s.flowBadge}>
-                <Text style={s.flowNum}>{idx + 1}</Text>
-              </View>
-              <Text style={s.flowTitle}>{stepTitle}</Text>
-            </View>
-          ))}
-        </View>
-      </View>
-
-      {/* Payment Result Screens */}
-      <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Payment result screens</Text>
-          <Text style={s.headTag}>Gateway Outcomes</Text>
-        </View>
-
-        <View style={[s.outcomeBox, { borderColor: '#BEE3C8', backgroundColor: '#F5FAF6' }]}>
-          <StatusPill status="Success" compact />
-          <Text style={s.outcomeTitle}>Payment successful</Text>
-          <Text style={s.outcomeDesc}>
-            Shows the transaction reference and confirms your subscription is active. A notification is sent.
-          </Text>
-          <Text style={s.outcomeMeta}>Status: Confirmed &amp; Active</Text>
-        </View>
-
-        <View style={[s.outcomeBox, { borderColor: '#FAC7C7', backgroundColor: '#FCF6F6' }]}>
-          <StatusPill status="Failed" compact />
-          <Text style={s.outcomeTitle}>Payment failed</Text>
-          <Text style={s.outcomeDesc}>
-            Access is not activated. The status is recorded and you are notified.
-          </Text>
-          <TouchableOpacity style={s.retryBtn} onPress={handlePay}>
-            <Text style={s.retryBtnText}>Retry payment</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={[s.outcomeBox, { borderColor: '#FDE0B4', backgroundColor: '#FCF9F3' }]}>
-          <StatusPill status="Pending" compact />
-          <Text style={s.outcomeTitle}>Payment pending</Text>
-          <Text style={s.outcomeDesc}>
-            Waiting for the gateway to confirm. The subscription stays at Pending Payment until then.
-          </Text>
-        </View>
-
-        <View style={[s.outcomeBox, { borderColor: '#DFE3E6', backgroundColor: '#FAFBFB' }]}>
-          <StatusPill status="Cancelled" compact />
-          <Text style={s.outcomeTitle}>Payment cancelled</Text>
-          <Text style={s.outcomeDesc}>
-            You left the gateway before paying. Nothing was charged and you can start again.
-          </Text>
-        </View>
       </View>
 
       {/* Payment History Table */}
@@ -1144,45 +1100,6 @@ const s = StyleSheet.create({
   },
   noticeText: { fontSize: 12.5, fontWeight: '700', color: '#24583B', textAlign: 'center' },
   helperNote: { fontSize: 12, color: '#7A877E', lineHeight: 18 },
-
-  flowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#FAF8F5',
-    borderWidth: 1,
-    borderColor: '#EFECE5',
-    borderRadius: 12,
-    padding: 12,
-  },
-  flowBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#24583B',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  flowNum: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  flowTitle: { fontSize: 13.5, fontWeight: '700', color: '#1F2922' },
-
-  outcomeBox: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    gap: 8,
-  },
-  outcomeTitle: { fontSize: 13.5, fontWeight: '800', color: '#1F2922' },
-  outcomeDesc: { fontSize: 12.5, color: '#4A594E', lineHeight: 18 },
-  outcomeMeta: { fontSize: 12, color: '#6E7D72', fontFamily: 'monospace' },
-  retryBtn: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#24583B',
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  retryBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
 
   emptyHistory: { paddingVertical: 20, alignItems: 'center' },
   emptyHistoryText: { fontSize: 13, color: '#6B7280' },
@@ -1474,18 +1391,126 @@ const s = StyleSheet.create({
     paddingVertical: 7,
   },
   addProdCatBtnText: { fontSize: 12, fontWeight: '800', color: '#0B3C26' },
-  kpiRow: { flexDirection: 'row', gap: 8 },
+  kpiRow: { gap: 12 },
   kpiCard: {
-    flex: 1,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E8E4DB',
-    borderRadius: 12,
-    padding: 10,
-    gap: 4,
+    borderColor: '#EAE6DD',
+    borderRadius: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
   },
-  kpiLabel: { fontSize: 10.5, fontWeight: '600', color: '#6E7D72' },
-  kpiValue: { fontSize: 13.5, fontWeight: '800', color: '#0B3C26' },
+  kpiBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#ECF9CC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiCheckCircle: {
+    width: 21,
+    height: 21,
+    borderRadius: 11,
+    borderWidth: 1.7,
+    borderColor: '#1D6A35',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiCheckMark: {
+    width: 9,
+    height: 5,
+    borderLeftWidth: 1.8,
+    borderBottomWidth: 1.8,
+    borderColor: '#1D6A35',
+    transform: [{ rotate: '-45deg' }, { translateY: -1 }],
+  },
+  kpiCalWrap: {
+    width: 22,
+    height: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  kpiCalPinsRow: {
+    position: 'absolute',
+    top: 1,
+    left: 5,
+    right: 6,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    zIndex: 2,
+  },
+  kpiCalPin: {
+    width: 1.8,
+    height: 4,
+    borderRadius: 1,
+    backgroundColor: '#1D6A35',
+  },
+  kpiCalBox: {
+    width: 17,
+    height: 15,
+    borderRadius: 3.5,
+    borderWidth: 1.6,
+    borderColor: '#1D6A35',
+    marginTop: 2,
+    alignItems: 'center',
+  },
+  kpiCalBar: {
+    width: '100%',
+    height: 1.5,
+    backgroundColor: '#1D6A35',
+    marginTop: 4,
+  },
+  kpiClockCircle: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: '#ECF9CC',
+    borderWidth: 1.5,
+    borderColor: '#1D6A35',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiClockHandV: {
+    width: 1.4,
+    height: 3,
+    backgroundColor: '#1D6A35',
+    position: 'absolute',
+    top: 2,
+    left: 4,
+  },
+  kpiClockHandH: {
+    width: 2.5,
+    height: 1.4,
+    backgroundColor: '#1D6A35',
+    position: 'absolute',
+    top: 4,
+    left: 4,
+  },
+  kpiReceiptBox: {
+    width: 16,
+    height: 20,
+    borderRadius: 3,
+    borderWidth: 1.6,
+    borderColor: '#1D6A35',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiReceiptGlyph: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#1D6A35',
+    lineHeight: 13,
+  },
+  kpiTextCol: { flex: 1, gap: 3 },
+  kpiLabel: { fontSize: 13, fontWeight: '500', color: '#58685E' },
+  kpiValue: { fontSize: 20, fontWeight: '800', color: '#0B3C26' },
   claimedFooterRow: {
     marginTop: 4,
     paddingTop: 10,
