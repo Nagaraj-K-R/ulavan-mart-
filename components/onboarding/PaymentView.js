@@ -216,7 +216,7 @@ export default function PaymentView({
       onFailure: (err) => {
         if (err?.code === "MEMBERSHIP_ALREADY_ACTIVE") {
           setTimeout(() => {
-            router.push(isBuyer ? "/onboarding/status" : "/get-started");
+            router.push(isBuyer ? "/buyer" : "/get-started");
           }, 1800);
         }
       },
@@ -485,10 +485,10 @@ export default function PaymentView({
                         Role Switcher (Buyer / Seller)
                       </Link>
                       <Link
-                        href={isBuyer ? "/onboarding/status" : "/onboarding/status"}
+                        href={isBuyer ? "/buyer" : "/onboarding/status"}
                         className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] text-white text-xs font-bold shadow-md transition-colors text-center"
                       >
-                        {isBuyer ? "View Buyer Status" : "Check Verification Status"} &rarr;
+                        {isBuyer ? "Go to Buyer Dashboard" : "Check Verification Status"} &rarr;
                       </Link>
                     </>
                   )}

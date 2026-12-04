@@ -465,6 +465,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [termsAgreed, setTermsAgreed] = useState(false);
   const [isHydratingDraft, setIsHydratingDraft] = useState(!isUnlockMode);
+  const [redirectNotice, setRedirectNotice] = useState("");
   const [backendPayableAmount, setBackendPayableAmount] = useState(null);
 
   // Automatic reset when role switches or query changes
@@ -512,6 +513,66 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
         const backendUser = userRes?.success && userRes.user ? userRes.user : {};
         const backendDraft = draftRes?.success && draftRes.data ? draftRes.data : {};
+        const isPaidBuyer =
+          userRes?.success && userRes.user
+            ? Boolean(userRes.user.buyerPaid)
+            : Boolean(sessionObj?.buyerPaid);
+        if (role === "buyer" && isPaidBuyer && modeParam !== "edit") {
+          try {
+            const mergedSession = {
+              ...sessionObj,
+              ...(backendUser || {}),
+              buyerPaid: true,
+              buyerOnboarded: true,
+            };
+            sessionStorage.setItem("ulavan_user", JSON.stringify(mergedSession));
+          } catch {
+            // ignore storage errors
+          }
+          setRedirectNotice("Redirecting to Buyer Dashboard...");
+          router.replace("/buyer");
+          return;
+        }
+
+        const isPaidSeller =
+          userRes?.success && userRes.user
+            ? Boolean(userRes.user.sellerPaid)
+            : Boolean(sessionObj?.sellerPaid);
+        const isApprovedSeller =
+          userRes?.success && userRes.user
+            ? Boolean(userRes.user.sellerApproved)
+            : Boolean(sessionObj?.sellerApproved);
+        if (role === "seller" && !isUnlockMode && isPaidSeller && modeParam !== "edit") {
+          const sellerAppId = backendDraft?.applicationId || "";
+          try {
+            const mergedSession = {
+              ...sessionObj,
+              ...(backendUser || {}),
+              sellerPaid: true,
+              sellerOnboarded: true,
+            };
+            sessionStorage.setItem("ulavan_user", JSON.stringify(mergedSession));
+            if (sellerAppId) {
+              sessionStorage.setItem("ulavan_latest_app_id", sellerAppId);
+            }
+          } catch {
+            // ignore storage errors
+          }
+          setRedirectNotice(
+            isApprovedSeller
+              ? "Redirecting to Seller Dashboard..."
+              : "Redirecting to Verification Status..."
+          );
+          router.replace(
+            isApprovedSeller
+              ? "/seller/dashboard"
+              : sellerAppId
+                ? `/onboarding/status?id=${encodeURIComponent(sellerAppId)}`
+                : "/onboarding/status"
+          );
+          return;
+        }
+
         const activeUserId =
           backendUser?.id ||
           backendUser?.userId ||
@@ -651,7 +712,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     return () => {
       active = false;
     };
-  }, [role, isUnlockMode]);
+  }, [role, isUnlockMode, modeParam, router]);
 
   const handleBuyerTypeChange = (type) => {
     if (type !== buyerType) {
@@ -994,6 +1055,19 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     scrollToTop();
   };
 
+  const buildBuyerProfilePayload = () => {
+    const fallbackUserName = userAuth?.name?.trim() || "";
+    return {
+      ...buyerData,
+      userName: fallbackUserName,
+      businessName: showBuyerBusinessNameField
+        ? buyerData.businessName?.trim() || fallbackUserName
+        : fallbackUserName,
+      buyerType,
+      ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+    };
+  };
+
   // Stage 3 -> Stage 4 Transition (Persist onboarding draft & backend application before payment)
   const handleProceedToPayment = async () => {
     if (!termsAgreed) {
@@ -1064,12 +1138,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         }
       }
 
-      const buyerProfileWithCategory = {
-        ...buyerData,
-        businessName: showBuyerBusinessNameField ? buyerData.businessName?.trim() || "" : null,
-        buyerType,
-        ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
-      };
+      const buyerProfileWithCategory = buildBuyerProfilePayload();
 
       // 2. Persist to backend BEFORE opening payment gateway so failed/cancelled payments retain DB data
       if (!isUnlockMode) {
@@ -1209,7 +1278,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       subType: role === "buyer" ? buyerType : mergedSellerTypesLabel,
       account: userAuth,
       selectedSellerTypes: role === "seller" ? resolvedSellerTypes : [sellerType],
-      profile: role === "buyer" ? buyerData : resolvedSellerData,
+      profile: role === "buyer" ? buildBuyerProfilePayload() : resolvedSellerData,
       documents: uploadedDocs,
       status: role === "seller" && !isUnlockMode ? "PENDING_REVIEW" : "active",
       submittedAt: startDate,
@@ -1483,6 +1552,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     }
     return Math.max(1, selectedSellerTypes.length) * 365;
   }, [isUnlockMode, isHydratingDraft, selectedSellerTypes, dynamicSellerCats, backendPayableAmount]);
+
+  if (redirectNotice) {
+    return (
+      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#F5F8EC] text-[#174B35] gap-3">
+        <div className="w-8 h-8 rounded-full border-3 border-[#174B35] border-t-transparent animate-spin" />
+        <p className="text-sm font-bold">{redirectNotice}</p>
+      </div>
+    );
+  }
 
   if (currentStep === 4) {
     const resolvedPayableAmount =
