@@ -298,6 +298,92 @@ const KNOWN_DOC_MAP = {
   ],
 };
 
+function inferFollowUpLabelFromQuestion(question, fieldKey = '') {
+  const q = String(question || '').trim();
+  const probe = `${q} ${String(fieldKey || '')}`.toLowerCase();
+
+  if (/gstin|\bgst\s*(no|number|reg|id|\b)/.test(probe)) return 'GSTIN Number';
+  if (/fssai|fassi|food\s*(safety|licen[cs]e)/.test(probe)) {
+    return /cert/i.test(q) ? 'FSSAI Certificate Number' : 'FSSAI License Number';
+  }
+  if (/msme|udyam/.test(probe)) return 'MSME Number';
+  if (/\bpan\b/.test(probe)) return 'PAN Number';
+  if (/aadhaar|aadhar/.test(probe)) return 'Aadhaar Number';
+  if (/npop|pgs|organic\s*(cert|licen[cs]e|reg|no\.?|number)/.test(probe)) {
+    return 'Organic Certificate Number';
+  }
+  if (/\bcin\b|fpo\s*(reg|no\.?|number|cert)/.test(probe)) return 'Registration Number';
+  if (/apeda|\biec\b|export\s*(licen[cs]e|reg|no\.?|number)/.test(probe)) {
+    return 'Export License / Registration Number';
+  }
+  if (/\biso\b/.test(probe)) return 'ISO Certificate Number';
+  if (/trade\s*licen[cs]e/.test(probe)) return 'Trade License Number';
+  if (/certificat(e|ion)/.test(probe)) return 'Certificate Number';
+  if (/licen[cs]e/.test(probe)) return 'License Number';
+  if (/reg(istration|istered)?/.test(probe)) return 'Registration Number';
+  if (/\b(no\.?|number|num|id|code|permit|tin|tan|scope)\b/i.test(q)) {
+    return 'License / Registration Number';
+  }
+  return '';
+}
+
+function resolveComplianceFollowUp(rawField, normType, fieldKey) {
+  const f = rawField || {};
+  const followUpObj =
+    f.followUp && typeof f.followUp === 'object' && !Array.isArray(f.followUp)
+      ? f.followUp
+      : null;
+
+  const explicitKey = String(
+    f.followUpKey ||
+      f.follow_up_key ||
+      f.followupKey ||
+      f.numberKey ||
+      f.subFieldKey ||
+      followUpObj?.key ||
+      ''
+  ).trim();
+
+  const explicitLabel = String(
+    f.followUpLabel ||
+      f.follow_up_label ||
+      f.followupLabel ||
+      f.followUpPlaceholder ||
+      f.followUpPrompt ||
+      f.followUpTitle ||
+      f.numberLabel ||
+      f.subFieldLabel ||
+      followUpObj?.label ||
+      (typeof f.followUp === 'string' ? f.followUp : '') ||
+      ''
+  ).trim();
+
+  const hasFlag = Boolean(
+    f.hasFollowUp ||
+      f.requiresFollowUp ||
+      f.requireFollowUp ||
+      f.hasNumber ||
+      f.requiresNumber ||
+      f.requireNumber ||
+      f.askNumber ||
+      f.followUp === true ||
+      followUpObj
+  );
+
+  let followUpLabel = explicitLabel;
+  if (!followUpLabel && normType === 'Yes / No') {
+    followUpLabel = inferFollowUpLabelFromQuestion(f.question || f.label, fieldKey);
+    if (!followUpLabel && (explicitKey || hasFlag)) {
+      followUpLabel = 'License / Registration Number';
+    }
+  }
+
+  const followUpKey =
+    explicitKey || (followUpLabel && fieldKey ? `${fieldKey}_number` : '');
+
+  return { followUpKey, followUpLabel };
+}
+
 function sanitizeList(val) {
   if (Array.isArray(val)) return val.map((v) => String(v || '').trim()).filter(Boolean);
   if (typeof val === 'string') return val.split(',').map((v) => v.trim()).filter(Boolean);
@@ -346,21 +432,29 @@ export function normalizeClassificationItem(raw, defaultRole = 'seller') {
     .map((f, idx) => {
       const tNorm = String(f.type || 'Text').trim().toLowerCase();
       const normType =
-        tNorm === 'yesno' || tNorm === 'yes / no' || tNorm === 'yes_no'
+        tNorm === 'yesno' ||
+        tNorm === 'yes / no' ||
+        tNorm === 'yes/no' ||
+        tNorm === 'yes_no' ||
+        tNorm === 'boolean'
           ? 'Yes / No'
           : tNorm === 'select'
             ? 'Select'
             : 'Text';
+      const fieldKey = f.key || f.id || `cmp_${idx}`;
+      const { followUpKey, followUpLabel } = resolveComplianceFollowUp(
+        f,
+        normType,
+        fieldKey
+      );
       return {
-        id: f.key || f.id || `cmp_${idx}`,
-        key: f.key || f.id || `cmp_${idx}`,
+        id: fieldKey,
+        key: fieldKey,
         question: String(f.question || f.label || '').trim(),
         type: normType,
         required: Boolean(f.required),
-        followUpKey: String(f.followUpKey || '').trim(),
-        followUpLabel: String(
-          f.followUpLabel || (f.followUpKey ? 'License / Registration Number' : '')
-        ).trim(),
+        followUpKey,
+        followUpLabel,
         options: sanitizeList(f.options),
       };
     });
@@ -733,8 +827,15 @@ export function getSelectedComplianceQuestions(
       const qKey = String(field.question || '').trim().toLowerCase();
       if (!qKey || seen.has(qKey)) continue;
       seen.add(qKey);
+      const { followUpKey, followUpLabel } = resolveComplianceFollowUp(
+        field,
+        field.type,
+        field.key || field.id
+      );
       questions.push({
         ...field,
+        followUpKey,
+        followUpLabel,
         categoryName: cat.code || cat.name,
         answerKey: `admin_${String(field.id || qKey).replace(/[^a-z0-9_]/gi, '_')}`,
       });

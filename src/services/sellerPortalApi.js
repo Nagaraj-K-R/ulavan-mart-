@@ -4,6 +4,17 @@ import { fetchLiveUser, getSessionCache } from './authService';
 
 export const SELLER_CATEGORIES_LIST = [];
 
+export const TAMIL_NADU_DISTRICTS = [
+  'Ariyalur', 'Chengalpattu', 'Chennai', 'Coimbatore', 'Cuddalore',
+  'Dharmapuri', 'Dindigul', 'Erode', 'Kallakurichi', 'Kanchipuram',
+  'Kanyakumari', 'Karur', 'Krishnagiri', 'Madurai', 'Mayiladuthurai',
+  'Nagapattinam', 'Namakkal', 'Nilgiris', 'Perambalur', 'Pudukkottai',
+  'Ramanathapuram', 'Ranipet', 'Salem', 'Sivaganga', 'Tenkasi',
+  'Thanjavur', 'Theni', 'Thoothukudi', 'Tiruchirappalli', 'Tirunelveli',
+  'Tirupathur', 'Tiruppur', 'Tiruvallur', 'Tiruvannamalai', 'Tiruvarur',
+  'Vellore', 'Viluppuram', 'Virudhunagar',
+];
+
 function authHeaders(tokenOverride, sellerIdOverride) {
   const cache = getSessionCache();
   const token = tokenOverride || cache?.token || '';
@@ -78,12 +89,104 @@ export function formatListingStatus(status) {
     UNDER_REVIEW: 'Under Review',
     APPROVED: 'Approved',
     PUBLISHED: 'Published',
+    ACTIVE: 'Published',
+    LIVE: 'Published',
     REJECTED: 'Rejected',
     INACTIVE: 'Inactive',
     EXPIRED: 'Expired / Unavailable',
+    NEW: 'New',
+    OPEN: 'New',
+    PENDING: 'New',
+    UNREAD: 'New',
+    REPLIED: 'Replied',
+    RESPONDED: 'Replied',
+    ANSWERED: 'Replied',
+    CLOSED: 'Closed',
+    RESOLVED: 'Closed',
   };
   const key = String(status || '').trim().toUpperCase();
   return map[key] || status || 'Draft';
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export function parseValidDate(val) {
+  if (!val) return null;
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val;
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof val === 'string') {
+    const clean = val.trim();
+    if (
+      !clean ||
+      /^(active|pending|expired|1 year|\d+\s*days?)/i.test(clean)
+    ) {
+      return null;
+    }
+    const d = new Date(clean);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+function toUtcDayMs(date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+export function computeRemainingDaysFromDates({
+  startDate = null,
+  expiryDate = null,
+  durationDays = 365,
+  fallbackDays = null,
+  now = new Date(),
+} = {}) {
+  const cleanDuration = Number(durationDays) > 0 ? Math.round(Number(durationDays)) : 365;
+  const startObj = parseValidDate(startDate);
+  let expiryObj = parseValidDate(expiryDate);
+  let resolvedStartObj = startObj;
+  let daysRemaining;
+
+  if (expiryObj) {
+    daysRemaining = Math.max(
+      0,
+      Math.round((toUtcDayMs(expiryObj) - toUtcDayMs(now)) / MS_PER_DAY)
+    );
+    if (!resolvedStartObj) {
+      resolvedStartObj = new Date(expiryObj.getTime() - cleanDuration * MS_PER_DAY);
+    }
+  } else if (startObj) {
+    const elapsedDays = Math.max(
+      0,
+      Math.round((toUtcDayMs(now) - toUtcDayMs(startObj)) / MS_PER_DAY)
+    );
+    daysRemaining = Math.max(0, cleanDuration - elapsedDays);
+    expiryObj = new Date(startObj.getTime() + cleanDuration * MS_PER_DAY);
+  } else if (fallbackDays !== null && fallbackDays !== undefined && Number.isFinite(Number(fallbackDays))) {
+    daysRemaining = Math.max(0, Math.round(Number(fallbackDays)));
+  } else {
+    daysRemaining = cleanDuration;
+  }
+
+  return {
+    durationDays: cleanDuration,
+    daysRemaining,
+    startDateObj: resolvedStartObj,
+    expiryDateObj: expiryObj,
+  };
+}
+
+function extractApiList(res, keys = []) {
+  if (Array.isArray(res?.data)) return res.data;
+  for (const key of keys) {
+    if (Array.isArray(res?.data?.[key])) return res.data[key];
+    if (Array.isArray(res?.raw?.[key])) return res.raw[key];
+  }
+  if (Array.isArray(res?.raw)) return res.raw;
+  return null;
 }
 
 const normalizeKey = (val) =>
@@ -145,9 +248,18 @@ export function resolveUnlockedSellerCategories(user, profile, categoryList = []
   return out;
 }
 
-export function buildSellerProfileSummary(user, dashboardData, planInfo, categoryList = []) {
+export function buildSellerProfileSummary(
+  user,
+  dashboardData,
+  planInfo,
+  categoryList = [],
+  paymentHistory = [],
+  localActivatedAt = null
+) {
   const dashSeller = dashboardData?.seller || {};
   const dashProfile = dashboardData?.profile || {};
+  const dashSub = dashboardData?.subscription || {};
+  const userSub = user?.subscription || user?.sellerSubscription || {};
   const sessionSellerData = user?.sellerData || {};
   const categoryDetails = dashProfile?.categoryDetails || {};
 
@@ -156,7 +268,20 @@ export function buildSellerProfileSummary(user, dashboardData, planInfo, categor
     dashProfile,
     categoryList
   );
-  const primaryType = dashProfile.sellerType || sellerTypes[0] || sessionSellerData.sellerType || '';
+  const rawPrimary = dashProfile.sellerType || sellerTypes[0] || sessionSellerData.sellerType || '';
+  const primaryMatched = categoryList.find((c) => {
+    const norm = normalizeKey(rawPrimary);
+    return (
+      norm &&
+      (norm === normalizeKey(c.code || c.name) ||
+        norm === normalizeKey(c.name) ||
+        norm === normalizeKey(c.id))
+    );
+  });
+  const primaryType =
+    (primaryMatched ? primaryMatched.name || primaryMatched.code : '') ||
+    sellerTypes[0] ||
+    rawPrimary;
 
   const businessName =
     dashProfile.businessName ||
@@ -190,8 +315,101 @@ export function buildSellerProfileSummary(user, dashboardData, planInfo, categor
 
   const roleCount = Math.max(1, sellerTypes.length || Number(sessionSellerData.roleCount) || 1);
   const unitPrice = planInfo?.amountRupees ? Math.round(Number(planInfo.amountRupees)) : 365;
-  const totalAmount = unitPrice * roleCount;
-  const durationDays = Number(planInfo?.durationDays) || 365;
+  const totalAmount = Number(dashSub?.totalAmount) || unitPrice * roleCount;
+  const rawDurationDays =
+    Number(dashSub?.durationDays ?? userSub?.durationDays ?? planInfo?.durationDays) || 365;
+
+  const latestPaidFromHistory = (Array.isArray(paymentHistory) ? paymentHistory : [])
+    .filter((p) => p && p.paidAtRaw && String(p.status || '').toLowerCase() !== 'failed')
+    .reduce((latest, p) => {
+      const candidate = parseValidDate(p.paidAtRaw);
+      if (!candidate) return latest;
+      if (!latest || candidate.getTime() > latest.getTime()) return candidate;
+      return latest;
+    }, null);
+
+  const candidateStartDate =
+    dashSub?.paidAt ||
+    dashSub?.activatedAt ||
+    dashSub?.startDate ||
+    dashSub?.startedAt ||
+    userSub?.paidAt ||
+    userSub?.activatedAt ||
+    userSub?.startDate ||
+    user?.latestPayment?.paidAt ||
+    user?.latestPayment?.createdAt ||
+    user?.sellerPaidAt ||
+    latestPaidFromHistory ||
+    dashProfile?.paidAt ||
+    dashProfile?.activatedAt ||
+    dashProfile?.approvedAt ||
+    dashProfile?.createdAt ||
+    user?.sellerData?.updatedAt ||
+    user?.sellerData?.createdAt ||
+    user?.createdAt ||
+    localActivatedAt ||
+    null;
+
+  const candidateExpiryDate =
+    dashSub?.expiresAt ||
+    dashSub?.expiryDate ||
+    dashSub?.validUntil ||
+    dashSub?.endDate ||
+    userSub?.expiresAt ||
+    userSub?.expiryDate ||
+    user?.sellerExpiresAt ||
+    user?.expiresAt ||
+    dashProfile?.expiresAt ||
+    dashProfile?.subscriptionExpiresAt ||
+    null;
+
+  const timeline = computeRemainingDaysFromDates({
+    startDate: candidateStartDate,
+    expiryDate: candidateExpiryDate,
+    durationDays: rawDurationDays,
+    fallbackDays: dashSub?.daysRemaining ?? userSub?.daysRemaining ?? null,
+  });
+
+  const isPendingPayment =
+    user?.sellerPaid === false &&
+    !user?.sellerOnboarded &&
+    !user?.sellerApproved &&
+    !latestPaidFromHistory;
+
+  const explicitSubStatus = dashSub?.status || userSub?.status;
+  const subStatus = isPendingPayment
+    ? 'Pending Payment'
+    : timeline.daysRemaining <= 0 && (timeline.expiryDateObj || timeline.startDateObj)
+      ? 'Expired'
+      : explicitSubStatus && !['pending'].includes(String(explicitSubStatus).toLowerCase())
+        ? formatListingStatus(explicitSubStatus)
+        : 'Active';
+
+  const rawAccountStatus =
+    dashboardData?.accountStatus ||
+    dashProfile?.status ||
+    user?.sellerStatus ||
+    user?.status ||
+    'Active';
+  const accountStatusNorm = String(rawAccountStatus).trim().toLowerCase();
+  const accountStatus =
+    accountStatusNorm === 'approved' || accountStatusNorm === 'active'
+      ? 'Active'
+      : formatListingStatus(rawAccountStatus);
+  const accountVerified =
+    Boolean(
+      user?.sellerApproved ||
+        ['approved', 'active', 'verified'].includes(accountStatusNorm)
+    ) && Boolean(businessName && businessName !== 'Seller');
+
+  const formatShortDate = (d) =>
+    d
+      ? d.toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '';
 
   const gstOrFssai = dashProfile.fssaiNumber
     ? { type: 'FSSAI Food License', num: dashProfile.fssaiNumber }
@@ -204,26 +422,44 @@ export function buildSellerProfileSummary(user, dashboardData, planInfo, categor
     ownerName: displayOwnerName,
     businessName,
     sellerType: primaryType,
-    sellerTypes: sellerTypes.length > 0 ? sellerTypes : [primaryType],
-    unlockedCategories: sellerTypes.length > 0 ? sellerTypes : [primaryType],
+    sellerTypes: sellerTypes.length > 0 ? sellerTypes : primaryType ? [primaryType] : [],
+    unlockedCategories: sellerTypes.length > 0 ? sellerTypes : primaryType ? [primaryType] : [],
     avatarInitials: initials || 'S',
     email: dashSeller.email || user?.email || '',
     phone: formattedPhone,
     businessDetails:
       categoryDetails.otherActivity ||
+      dashProfile.otherActivity ||
       dashProfile.primaryProducts ||
       sessionSellerData.otherActivity ||
       '',
     address: dashProfile.farmAddress || sessionSellerData.farmAddress || '',
-    city:
-      dashProfile.village ||
-      dashProfile.district ||
-      sessionSellerData.village ||
-      sessionSellerData.district ||
-      '',
+    city: dashProfile.village || sessionSellerData.village || '',
     district: dashProfile.district || sessionSellerData.district || 'Coimbatore',
-    state: 'Tamil Nadu',
+    state: dashProfile.state || sessionSellerData.state || 'Tamil Nadu',
     pinCode: dashProfile.pinCode || sessionSellerData.pinCode || '',
+    onboardingDetails:
+      dashProfile.onboardingDetails ||
+      sessionSellerData.onboardingDetails ||
+      {},
+    gstin: dashProfile.gstin || sessionSellerData.gstin || '',
+    fssaiNumber: dashProfile.fssaiNumber || sessionSellerData.fssaiNumber || '',
+    documents:
+      (Array.isArray(dashProfile.documents) && dashProfile.documents.length > 0)
+        ? dashProfile.documents
+        : (Array.isArray(dashboardData?.documents) && dashboardData.documents.length > 0)
+          ? dashboardData.documents
+          : (Array.isArray(user?.documents) && user.documents.length > 0)
+            ? user.documents
+            : (Array.isArray(user?.sellerData?.documents) && user.sellerData.documents.length > 0)
+              ? user.sellerData.documents
+              : (dashProfile.documents && typeof dashProfile.documents === 'object')
+                ? dashProfile.documents
+                : (dashboardData?.documents && typeof dashboardData.documents === 'object')
+                  ? dashboardData.documents
+                  : (user?.sellerData?.documents && typeof user.sellerData.documents === 'object')
+                    ? user.sellerData.documents
+                    : [],
     categories:
       (Array.isArray(categoryDetails.crops) && categoryDetails.crops.length > 0)
         ? categoryDetails.crops
@@ -231,16 +467,15 @@ export function buildSellerProfileSummary(user, dashboardData, planInfo, categor
           ? sessionSellerData.farmerCrops
           : sellerTypes.length > 0
             ? sellerTypes
-            : [primaryType],
+            : primaryType
+              ? [primaryType]
+              : [],
     licenseType: dashProfile.licenseType || gstOrFssai.type,
     licenseNumber: dashProfile.licenseNumber || gstOrFssai.num,
-    accountStatus: user?.status || 'Active',
+    accountStatus,
+    accountVerified,
     approvedDate: dashProfile.createdAt
-      ? new Date(dashProfile.createdAt).toLocaleDateString('en-IN', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        })
+      ? formatShortDate(new Date(dashProfile.createdAt))
       : 'Active',
     useAsBuyerToo: Boolean(user?.buyerOnboarded || user?.buyerPaid || user?.useAsBuyerToo),
     emailVerified: user?.isVerified !== false,
@@ -252,18 +487,19 @@ export function buildSellerProfileSummary(user, dashboardData, planInfo, categor
       push: true,
     },
     subscription: {
-      status: user?.sellerPaid === false && !user?.sellerOnboarded ? 'Pending Payment' : 'Active',
-      plan: planInfo?.name || 'Seller plan',
+      status: subStatus,
+      plan: dashSub?.plan || planInfo?.name || 'Seller plan',
       price: `₹${totalAmount} / year`,
       unitPrice,
       totalAmount,
       roleCount,
-      duration: durationDays >= 365 ? '1 year' : `${durationDays} days`,
-      startDate: user?.latestPayment?.paidAt
-        ? new Date(user.latestPayment.paidAt).toLocaleDateString('en-IN')
-        : 'Active',
-      expiryDate: `${durationDays} days from activation`,
-      daysRemaining: durationDays,
+      duration: timeline.durationDays >= 365 ? '1 year' : `${timeline.durationDays} days`,
+      durationDays: timeline.durationDays,
+      startDate: formatShortDate(timeline.startDateObj) || 'Active',
+      expiryDate:
+        formatShortDate(timeline.expiryDateObj) ||
+        `${timeline.durationDays} days from activation`,
+      daysRemaining: timeline.daysRemaining,
     },
     rawProfile: dashProfile,
   };
@@ -293,6 +529,47 @@ export async function fetchSellerPlans(token) {
   return null;
 }
 
+export function normalizeSellerProduct(p) {
+  const primaryImg = p.images?.find((img) => img.isPrimary) || p.images?.[0];
+  const originStr =
+    p.originLocation?.placeOfOrigin ||
+    p.originLocation?.productionLocation ||
+    'Tamil Nadu';
+  const moqStr = p.moq?.quantity
+    ? `${p.moq.quantity} ${p.moq.unit || 'kg'}`
+    : '1 kg';
+
+  return {
+    id: p.id,
+    name: p.name,
+    type: p.productType || p.variety || 'Agricultural Produce',
+    productType: p.productType || '',
+    variety: p.variety || '',
+    qualityGrade: p.qualityGrade || '',
+    size: p.size || '',
+    description: p.description || '',
+    category: p.category,
+    subcategory: p.subcategory || '',
+    origin: originStr,
+    originLocation: p.originLocation || {},
+    moq: moqStr,
+    moqData: p.moq || {},
+    processing: p.processing || {},
+    specifications: Array.isArray(p.specifications) ? p.specifications : [],
+    otherAttributes: Array.isArray(p.otherAttributes) ? p.otherAttributes : [],
+    certifications: Array.isArray(p.certifications) ? p.certifications : [],
+    images: Array.isArray(p.images) ? p.images : [],
+    availability: p.moq?.availability || 'Available',
+    rawStatus: String(p.status || 'DRAFT').toUpperCase(),
+    listingStatus: formatListingStatus(p.status),
+    image: primaryImg?.url || '',
+    adminComments: p.adminComments || '',
+    views: Number(p.views ?? p.viewCount ?? p.clicks ?? p.impressions ?? 0) || 0,
+    createdAt: p.createdAt || p.updatedAt || null,
+    raw: p,
+  };
+}
+
 export async function fetchSellerProducts(filters = {}, token, sellerId) {
   const qs = [];
   if (filters.search) qs.push(`search=${encodeURIComponent(filters.search)}`);
@@ -308,47 +585,9 @@ export async function fetchSellerProducts(filters = {}, token, sellerId) {
   const path = `/api/v1/seller/products${qs.length ? `?${qs.join('&')}` : ''}`;
   const res = await apiRequest(path, { token, sellerId });
 
-  const rawProducts = res?.raw?.products || res?.data?.products || [];
+  const rawProducts = extractApiList(res, ['products', 'items']) || [];
   if (res.success && Array.isArray(rawProducts)) {
-    const normalized = rawProducts.map((p) => {
-      const primaryImg = p.images?.find((img) => img.isPrimary) || p.images?.[0];
-      const originStr =
-        p.originLocation?.placeOfOrigin ||
-        p.originLocation?.productionLocation ||
-        'Tamil Nadu';
-      const moqStr = p.moq?.quantity
-        ? `${p.moq.quantity} ${p.moq.unit || 'kg'}`
-        : '1 kg';
-
-      return {
-        id: p.id,
-        name: p.name,
-        type: p.productType || p.variety || 'Agricultural Produce',
-        productType: p.productType || '',
-        variety: p.variety || '',
-        qualityGrade: p.qualityGrade || '',
-        size: p.size || '',
-        description: p.description || '',
-        category: p.category,
-        subcategory: p.subcategory || '',
-        origin: originStr,
-        originLocation: p.originLocation || {},
-        moq: moqStr,
-        moqData: p.moq || {},
-        processing: p.processing || {},
-        specifications: Array.isArray(p.specifications) ? p.specifications : [],
-        otherAttributes: Array.isArray(p.otherAttributes) ? p.otherAttributes : [],
-        certifications: Array.isArray(p.certifications) ? p.certifications : [],
-        images: Array.isArray(p.images) ? p.images : [],
-        availability: p.moq?.availability || 'Available',
-        rawStatus: String(p.status || 'DRAFT').toUpperCase(),
-        listingStatus: formatListingStatus(p.status),
-        image: primaryImg?.url || '',
-        adminComments: p.adminComments || '',
-        createdAt: p.createdAt,
-        raw: p,
-      };
-    });
+    const normalized = rawProducts.map(normalizeSellerProduct);
 
     return {
       success: true,
@@ -593,8 +832,35 @@ export async function deleteSellerProduct(productId, token, sellerId) {
 export async function updateSellerProfileOnBackend(updates, existingUser, token) {
   const sellerType = String(updates.sellerType || '').trim();
   const businessName = String(updates.businessName || '').trim();
+  const onboardingDetails = updates.onboardingDetails || {};
+  const complianceAnswers = updates.complianceAnswers || {};
+
+  let derivedGstin =
+    updates.gstin ||
+    (String(updates.licenseType || '').toUpperCase().includes('GST')
+      ? updates.licenseNumber
+      : undefined);
+  let derivedFssai =
+    updates.fssaiNumber ||
+    (String(updates.licenseType || '').toUpperCase().includes('FSSAI')
+      ? updates.licenseNumber
+      : undefined);
+
+  for (const [k, v] of Object.entries(onboardingDetails)) {
+    const kl = k.toLowerCase();
+    if (!derivedGstin && kl.includes('gst') && String(v || '').trim() && !['yes', 'no'].includes(String(v).trim().toLowerCase())) {
+      derivedGstin = String(v).trim();
+    }
+    if (!derivedFssai && (kl.includes('fssai') || kl.includes('fassi')) && String(v || '').trim() && !['yes', 'no'].includes(String(v).trim().toLowerCase())) {
+      derivedFssai = String(v).trim();
+    }
+  }
+
   const payload = {
     sellerType,
+    sellerTypes: Array.isArray(updates.unlockedCategories) && updates.unlockedCategories.length > 0
+      ? updates.unlockedCategories
+      : undefined,
     businessName,
     farmerFarmName: businessName,
     fpoName: businessName,
@@ -606,20 +872,18 @@ export async function updateSellerProfileOnBackend(updates, existingUser, token)
     otherSellerName: businessName,
     email: updates.email,
     mobile: String(updates.phone || '').replace(/\D/g, ''),
-    district: updates.city || updates.district || 'Coimbatore',
+    district: updates.district || updates.city || 'Coimbatore',
     village: updates.city || '',
     farmAddress: updates.address || '',
+    state: updates.state || 'Tamil Nadu',
     pinCode: updates.pinCode || '',
     farmerCrops: Array.isArray(updates.categories) ? updates.categories : [],
     otherActivity: updates.businessDetails || '',
-    gstin:
-      String(updates.licenseType || '').toUpperCase().includes('GST')
-        ? updates.licenseNumber
-        : undefined,
-    fssaiNumber:
-      String(updates.licenseType || '').toUpperCase().includes('FSSAI')
-        ? updates.licenseNumber
-        : undefined,
+    onboardingDetails,
+    complianceAnswers,
+    documents: Array.isArray(updates.documents) ? updates.documents : undefined,
+    gstin: derivedGstin,
+    fssaiNumber: derivedFssai,
   };
 
   const putRes = await apiRequest('/api/v1/seller/profile', {
@@ -672,10 +936,11 @@ export async function verifySellerPlanPayment(receipt, token) {
 
 export async function fetchSellerPaymentHistory(token, user) {
   const res = await apiRequest('/api/v1/payments/history', { token });
-  const rows = Array.isArray(res.data) ? res.data : res.raw?.payments;
+  const rows = extractApiList(res, ['payments', 'history', 'items']);
   if (res.success && Array.isArray(rows)) {
     return rows.map((item, idx) => ({
       id: item.id || item.transactionId || `pay_${idx}`,
+      paidAtRaw: item.paidAt || item.createdAt || null,
       date: item.paidAt
         ? new Date(item.paidAt).toLocaleDateString('en-IN')
         : item.createdAt
@@ -696,7 +961,8 @@ export async function fetchSellerPaymentHistory(token, user) {
     return [
       {
         id: latest.razorpay_payment_id,
-        date: 'Today',
+        paidAtRaw: latest.paidAt || latest.createdAt || null,
+        date: latest.paidAt ? new Date(latest.paidAt).toLocaleDateString('en-IN') : 'Today',
         amount: `₹${user?.sellerData?.totalAmount || 365}`,
         paymentType: 'Seller subscription',
         status: 'Success',
@@ -709,29 +975,45 @@ export async function fetchSellerPaymentHistory(token, user) {
   return [];
 }
 
+export function normalizeSellerEnquiry(e, idx = 0) {
+  const rawStatus = String(e?.status || 'New').trim().toUpperCase();
+  const normalizedStatus = ['NEW', 'OPEN', 'PENDING', 'UNREAD'].includes(rawStatus)
+    ? 'New'
+    : ['REPLIED', 'RESPONDED', 'ANSWERED'].includes(rawStatus)
+      ? 'Replied'
+      : formatListingStatus(e?.status || 'New');
+
+  return {
+    id: e?.id || `enq-${idx}`,
+    buyerName: e?.buyerName || 'Buyer',
+    buyerMobile: e?.buyerMobile || '',
+    buyerType: e?.buyerType || 'Verified Buyer',
+    productName: e?.productTitle || e?.productName || 'Produce Requirement',
+    enquiryType: e?.enquiryType || 'Enquiry',
+    status: normalizedStatus,
+    message: e?.message || '',
+    messages: Array.isArray(e?.messages) ? e.messages : [],
+    quantityRequired: e?.quantity || e?.requestedQuantity || e?.quantityRequired || '',
+    targetPrice: e?.targetPrice || '',
+    intendedUse: e?.intendedUse || e?.deliveryLocation || '',
+    createdAt: e?.createdAt || e?.updatedAt || null,
+    timeAgo:
+      e?.timeAgo ||
+      (e?.createdAt ? new Date(e.createdAt).toLocaleDateString('en-IN') : 'Recent'),
+    receivedDate: e?.createdAt
+      ? new Date(e.createdAt).toLocaleDateString('en-IN')
+      : 'Recent',
+  };
+}
+
 export async function fetchSellerEnquiries(sellerId, token) {
   const path = sellerId
     ? `/api/v1/seller/enquiries?sellerId=${encodeURIComponent(sellerId)}`
     : '/api/v1/seller/enquiries';
   const res = await apiRequest(path, { token, sellerId });
-  const list = Array.isArray(res.data) ? res.data : res.raw?.enquiries;
+  const list = extractApiList(res, ['enquiries', 'items']);
   if (res.success && Array.isArray(list)) {
-    return list.map((e, idx) => ({
-      id: e.id || `enq-${idx}`,
-      buyerName: e.buyerName || 'Buyer',
-      buyerMobile: e.buyerMobile || '',
-      buyerType: e.buyerType || 'Verified Buyer',
-      productName: e.productTitle || e.productName || 'Produce Requirement',
-      enquiryType: e.enquiryType || 'Enquiry',
-      status: formatListingStatus(e.status || 'New'),
-      message: e.message || '',
-      messages: Array.isArray(e.messages) ? e.messages : [],
-      quantityRequired: e.quantity || e.requestedQuantity || e.quantityRequired || '',
-      targetPrice: e.targetPrice || '',
-      intendedUse: e.intendedUse || e.deliveryLocation || '',
-      timeAgo: e.timeAgo || (e.createdAt ? new Date(e.createdAt).toLocaleDateString('en-IN') : 'Recent'),
-      receivedDate: e.createdAt ? new Date(e.createdAt).toLocaleDateString('en-IN') : 'Recent',
-    }));
+    return list.map(normalizeSellerEnquiry);
   }
   return [];
 }
@@ -763,18 +1045,25 @@ export async function respondToSellerEnquiry(enquiryId, message, token, sellerId
   });
 }
 
+export function normalizeSellerNotification(n, idx = 0) {
+  return {
+    id: n?.id || `notif-${idx}`,
+    title: n?.title || 'Platform Alert',
+    message: n?.message || '',
+    category: n?.type || n?.category || 'Account',
+    unread: n?.unread !== undefined ? Boolean(n.unread) : !Boolean(n?.read),
+    createdAt: n?.createdAt || n?.updatedAt || null,
+    time:
+      n?.time ||
+      (n?.createdAt ? new Date(n.createdAt).toLocaleDateString('en-IN') : 'Just now'),
+  };
+}
+
 export async function fetchSellerNotifications(sellerId, token) {
   const res = await apiRequest('/api/v1/seller/notifications', { token, sellerId });
-  const list = Array.isArray(res.data) ? res.data : res.raw?.notifications;
+  const list = extractApiList(res, ['notifications', 'items']);
   if (res.success && Array.isArray(list)) {
-    return list.map((n, idx) => ({
-      id: n.id || `notif-${idx}`,
-      title: n.title || 'Platform Alert',
-      message: n.message || '',
-      category: n.type || n.category || 'Account',
-      unread: n.unread !== undefined ? Boolean(n.unread) : !Boolean(n.read),
-      time: n.time || (n.createdAt ? new Date(n.createdAt).toLocaleDateString('en-IN') : 'Just now'),
-    }));
+    return list.map(normalizeSellerNotification);
   }
   return [];
 }
@@ -986,11 +1275,13 @@ export function buildPipelineStages(products = []) {
 
   return {
     publishedCount: counts.Published || 0,
+    liveCount,
     stages: [
       {
         key: 'Draft',
         num: '01',
-        label: 'DRAFT',
+        label: 'Draft',
+        dotColor: '#6B7280',
         filterStatus: 'Draft',
         count: draftCount,
         pctLabel: pct(draftCount),
@@ -999,8 +1290,9 @@ export function buildPipelineStages(products = []) {
       {
         key: 'In Review',
         num: '02',
-        label: 'IN REVIEW',
-        filterStatus: 'Under Review',
+        label: 'In Review',
+        dotColor: '#D97706',
+        filterStatus: 'In Review',
         count: reviewCount,
         pctLabel: pct(reviewCount),
         tone: 'warning',
@@ -1008,8 +1300,9 @@ export function buildPipelineStages(products = []) {
       {
         key: 'Approved',
         num: '03',
-        label: 'APPROVED & LIVE',
-        filterStatus: 'Published',
+        label: 'Approved & Live',
+        dotColor: '#16A34A',
+        filterStatus: 'Approved & Live',
         count: liveCount,
         pctLabel: pct(liveCount),
         tone: 'lime',
@@ -1017,8 +1310,9 @@ export function buildPipelineStages(products = []) {
       {
         key: 'Inactive',
         num: '04',
-        label: 'INACTIVE / ISSUES',
-        filterStatus: 'Inactive',
+        label: 'Inactive',
+        dotColor: '#DC2626',
+        filterStatus: 'Inactive / Issues',
         count: inactiveCount,
         pctLabel: pct(inactiveCount),
         tone: 'danger',

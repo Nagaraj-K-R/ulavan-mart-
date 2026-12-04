@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
+  Image,
+  Linking,
+  Modal,
   StyleSheet,
   Text,
   TextInput,
@@ -8,13 +10,114 @@ import {
   View,
 } from 'react-native';
 import {
-  OptionPickerModal,
+  SELLER_DARK_GREEN,
   SELLER_GREEN,
+  SellerIcon,
   StatusPill,
 } from './SellerUiKit';
+import { getBaseUrl } from '../../config/api';
 import {
   updateSellerProfileOnBackend,
 } from '../../services/sellerPortalApi';
+import {
+  getSelectedComplianceQuestions,
+  resolveSellerVerificationDocuments,
+} from '../../services/categorySyncService';
+
+function formatMobileDisplay(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return '—';
+  if (clean.startsWith('+')) return clean;
+  const digits = clean.replace(/\D/g, '');
+  if (!digits) return '—';
+  return `+91 ${digits.slice(-10)}`;
+}
+
+function resolvePreviewUri(rawUri) {
+  const clean = String(rawUri || '').trim();
+  if (!clean) return '';
+  if (/^(https?:|file:|content:|data:|blob:)/i.test(clean)) return clean;
+  if (clean.startsWith('/')) return `${getBaseUrl()}${clean}`;
+  return clean;
+}
+
+function hydrateComplianceMap(questions, profile, user) {
+  const details =
+    profile?.onboardingDetails ||
+    profile?.rawProfile?.onboardingDetails ||
+    user?.sellerData?.onboardingDetails ||
+    {};
+  const savedAnswers =
+    user?.sellerData?.complianceAnswers ||
+    profile?.rawProfile?.complianceAnswers ||
+    {};
+  const gstin = profile?.gstin || user?.sellerData?.gstin || '';
+  const fssai = profile?.fssaiNumber || user?.sellerData?.fssaiNumber || '';
+  const out = { ...savedAnswers };
+
+  for (const q of questions) {
+    const k = q.key || q.id;
+    const rawVal = out[q.answerKey] ?? (k ? details[k] : undefined) ?? (k ? user?.sellerData?.[k] : undefined);
+    if (rawVal !== undefined && rawVal !== null && rawVal !== '') {
+      out[q.answerKey] = String(rawVal);
+    }
+    const followKey = `${q.answerKey}_followUp`;
+    let followVal =
+      out[followKey] ??
+      (q.followUpKey ? details[q.followUpKey] : undefined) ??
+      (q.followUpKey ? user?.sellerData?.[q.followUpKey] : undefined);
+
+    if (!followVal && /gst/i.test(q.question) && gstin) {
+      followVal = gstin;
+      if (!out[q.answerKey]) out[q.answerKey] = 'Yes';
+    }
+    if (!followVal && /(fssai|fassi)/i.test(q.question) && fssai) {
+      followVal = fssai;
+      if (!out[q.answerKey]) out[q.answerKey] = 'Yes';
+    }
+    if (followVal) {
+      out[followKey] = String(followVal);
+    }
+  }
+  return out;
+}
+
+function hydrateDocsMap(profile, user) {
+  const rawDocs =
+    (profile?.documents && (Array.isArray(profile.documents) ? profile.documents.length > 0 : Object.keys(profile.documents).length > 0))
+      ? profile.documents
+      : (user?.documents && (Array.isArray(user.documents) ? user.documents.length > 0 : Object.keys(user.documents).length > 0))
+        ? user.documents
+        : user?.sellerData?.documents || [];
+
+  const entries = Array.isArray(rawDocs)
+    ? rawDocs.map((item) => [null, item])
+    : rawDocs && typeof rawDocs === 'object'
+      ? Object.entries(rawDocs)
+      : [];
+
+  const map = {};
+  for (const [entryKey, item] of entries) {
+    if (!item) continue;
+    const docObj = typeof item === 'string'
+      ? {
+          documentId: item,
+          documentType: entryKey ? String(entryKey).toUpperCase() : item,
+          fileName: item,
+          title: entryKey || item,
+        }
+      : {
+          documentId: item.documentId || item.id || item._id || item.url || '',
+          url: resolvePreviewUri(item.url || item.fileUrl || item.uri || ''),
+          fileName: item.fileName || item.name || item.title || entryKey || item.documentType || 'Uploaded document',
+          documentType: String(item.documentType || item.type || item.code || entryKey || '').toUpperCase(),
+          title: item.title || item.name || entryKey || '',
+        };
+    const key = docObj.documentType || docObj.title || docObj.documentId;
+    if (key) map[key] = docObj;
+  }
+  return map;
+}
 
 export default function SellerProfileView({
   mode = 'profile', // 'profile' | 'settings'
@@ -39,11 +142,14 @@ export default function SellerProfileView({
     businessDetails: profile?.businessDetails || '',
     address: profile?.address || '',
     city: profile?.city || '',
+    district: profile?.district || 'Coimbatore',
     state: profile?.state || 'Tamil Nadu',
     pinCode: profile?.pinCode || '',
     categories: Array.isArray(profile?.categories) ? profile.categories : [],
     licenseType: profile?.licenseType || '',
     licenseNumber: profile?.licenseNumber || '',
+    gstRegistered: profile?.gstin ? 'Yes' : 'No',
+    gstin: profile?.gstin || '',
     useAsBuyerToo: Boolean(profile?.useAsBuyerToo),
     notificationChannels: profile?.notificationChannels || {
       inApp: true,
@@ -53,7 +159,7 @@ export default function SellerProfileView({
     },
   });
 
-  const [showSellerTypePicker, setShowSellerTypePicker] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const [saveIsErr, setSaveIsErr] = useState(false);
@@ -62,6 +168,23 @@ export default function SellerProfileView({
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordNotice, setPasswordNotice] = useState('');
+
+  const unlockedCategories = useMemo(
+    () =>
+      Array.isArray(profile?.unlockedCategories) && profile.unlockedCategories.length > 0
+        ? profile.unlockedCategories
+        : Array.isArray(profile?.sellerTypes) && profile.sellerTypes.length > 0
+          ? profile.sellerTypes
+          : profile?.sellerType
+            ? [profile.sellerType]
+            : [],
+    [profile]
+  );
+
+  const complianceQuestions = useMemo(
+    () => getSelectedComplianceQuestions(unlockedCategories, categories),
+    [unlockedCategories, categories]
+  );
 
   React.useEffect(() => {
     setForm((prev) => ({
@@ -73,6 +196,7 @@ export default function SellerProfileView({
       businessDetails: profile?.businessDetails || prev.businessDetails,
       address: profile?.address || prev.address,
       city: profile?.city || prev.city,
+      district: profile?.district || prev.district,
       state: profile?.state || prev.state,
       pinCode: profile?.pinCode || prev.pinCode,
       categories:
@@ -81,30 +205,59 @@ export default function SellerProfileView({
           : prev.categories,
       licenseType: profile?.licenseType || prev.licenseType,
       licenseNumber: profile?.licenseNumber || prev.licenseNumber,
+      gstRegistered: profile?.gstin ? 'Yes' : prev.gstRegistered,
+      gstin: profile?.gstin || prev.gstin,
       useAsBuyerToo: Boolean(profile?.useAsBuyerToo),
     }));
   }, [profile]);
 
-  const sellerClassifications = useMemo(
-    () =>
-      (Array.isArray(categories) ? categories : [])
-        .filter((c) => String(c?.status || 'Active').toLowerCase() === 'active')
-        .map((c) => String(c.name || c.code || '').trim())
-        .filter(Boolean),
-    [categories]
+  const complianceAnswers = useMemo(
+    () => hydrateComplianceMap(complianceQuestions, profile, user),
+    [complianceQuestions, profile, user]
   );
 
-  const toggleCategory = (cat) => {
-    setForm((prev) => {
-      const exists = prev.categories.includes(cat);
+  const uploadedDocsMap = useMemo(
+    () => hydrateDocsMap(profile, user),
+    [profile, user]
+  );
+
+  const verificationDocs = useMemo(() => {
+    const resolved = resolveSellerVerificationDocuments({
+      sellerTypes: unlockedCategories,
+      categories,
+      answers: complianceAnswers,
+      sellerData: user?.sellerData,
+    });
+    const list = resolved.map(([title, description, code, required = true]) => {
+      const upperCode = String(code || title).toUpperCase();
+      const docRecord = uploadedDocsMap[upperCode] || uploadedDocsMap[title] || null;
       return {
-        ...prev,
-        categories: exists
-          ? prev.categories.filter((c) => c !== cat)
-          : [...prev.categories, cat],
+        key: upperCode,
+        code: upperCode,
+        title,
+        description,
+        required: required !== false,
+        docRecord,
       };
     });
-  };
+    for (const [k, rec] of Object.entries(uploadedDocsMap)) {
+      if (!list.some((item) => item.code === k || item.title === k)) {
+        list.push({
+          key: k,
+          code: k,
+          title: rec.title || rec.fileName || k,
+          description: '',
+          required: false,
+          docRecord: rec,
+        });
+      }
+    }
+    return list;
+  }, [unlockedCategories, categories, complianceAnswers, user, uploadedDocsMap]);
+
+  const uploadedDocsCount = verificationDocs.filter((d) =>
+    Boolean(d.docRecord?.documentId || d.docRecord?.url)
+  ).length;
 
   const toggleChannel = (key) => {
     setForm((prev) => ({
@@ -116,13 +269,7 @@ export default function SellerProfileView({
     }));
   };
 
-  const handleSaveProfile = async () => {
-    if (!form.businessName.trim()) {
-      setSaveIsErr(true);
-      setSaveNotice('Seller / business name is required.');
-      return;
-    }
-
+  const handleSaveSettings = async () => {
     setSaving(true);
     setSaveIsErr(false);
     setSaveNotice('');
@@ -132,11 +279,11 @@ export default function SellerProfileView({
 
     if (res.success || !token) {
       setSaveIsErr(false);
-      setSaveNotice('Seller profile updated successfully.');
+      setSaveNotice('Settings updated successfully.');
       onProfileSaved?.(form);
     } else {
       setSaveIsErr(true);
-      setSaveNotice(res.error || 'Could not update profile on backend.');
+      setSaveNotice(res.error || 'Could not update settings on backend.');
     }
 
     setTimeout(() => setSaveNotice(''), 3500);
@@ -157,15 +304,6 @@ export default function SellerProfileView({
     setConfirmPassword('');
     setTimeout(() => setPasswordNotice(''), 3500);
   };
-
-  const unlockedCategories =
-    Array.isArray(profile?.unlockedCategories) && profile.unlockedCategories.length > 0
-      ? profile.unlockedCategories
-      : Array.isArray(profile?.sellerTypes) && profile.sellerTypes.length > 0
-        ? profile.sellerTypes
-        : profile?.sellerType
-          ? [profile.sellerType]
-          : [];
 
   if (mode === 'settings') {
     return (
@@ -307,7 +445,7 @@ export default function SellerProfileView({
           <TouchableOpacity
             style={[s.limeBtn, saving && { opacity: 0.65 }]}
             disabled={saving}
-            onPress={handleSaveProfile}
+            onPress={handleSaveSettings}
           >
             <Text style={s.limeBtnText}>
               {saving ? 'Saving...' : '💾 Save settings'}
@@ -363,351 +501,362 @@ export default function SellerProfileView({
 
       {/* Account Registration Card */}
       <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Account registration</Text>
-          <StatusPill status="Verified" compact />
+        <View style={s.regCardHead}>
+          <View style={s.regIconBadge}>
+            <SellerIcon name="user" color={SELLER_DARK_GREEN} size={15} />
+          </View>
+          <Text style={s.regCardTitle}>Account registration</Text>
         </View>
-        <Text style={s.helper}>Name: {user?.name || form.businessName || 'Seller'}</Text>
-        <Text style={s.helper}>Email: {form.email || '—'}</Text>
-        <Text style={s.helper}>Mobile: {form.phone ? `+91 ${form.phone}` : '—'}</Text>
+
+        <View style={s.regFieldBlock}>
+          <Text style={s.regLabel}>Username</Text>
+          <View style={s.regReadBox}>
+            <SellerIcon name="user" color="#526458" size={15} />
+            <Text style={s.regReadText} numberOfLines={1}>
+              {user?.name || profile?.ownerName || form.businessName || 'Seller'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={s.regFieldBlock}>
+          <View style={s.regLabelRow}>
+            <Text style={s.regLabel}>Email address</Text>
+            {profile?.emailVerified !== false ? (
+              <View style={s.regVerifiedPill}>
+                <Text style={s.regVerifiedText}>Verified</Text>
+              </View>
+            ) : (
+              <StatusPill status="Pending" compact />
+            )}
+          </View>
+          <View style={s.regReadBox}>
+            <SellerIcon name="mail" color="#526458" size={15} />
+            <Text style={s.regReadText} numberOfLines={1}>
+              {form.email || profile?.email || '—'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={s.regFieldBlock}>
+          <Text style={s.regLabel}>Mobile number</Text>
+          <View style={s.regReadBox}>
+            <SellerIcon name="phone" color="#526458" size={15} />
+            <Text style={s.regReadText} numberOfLines={1}>
+              {formatMobileDisplay(form.phone || profile?.phone)}
+            </Text>
+          </View>
+        </View>
       </View>
 
       {/* Seller Onboarding Details Card */}
       <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Seller onboarding details</Text>
+        <View style={s.regCardHead}>
+          <View style={s.regIconBadge}>
+            <SellerIcon name="store" color={SELLER_DARK_GREEN} size={15} />
+          </View>
+          <Text style={[s.regCardTitle, { flex: 1 }]}>Seller onboarding details</Text>
           {onUnlockMore && (
             <TouchableOpacity style={s.unlockMoreBtn} onPress={onUnlockMore}>
-              <Text style={s.unlockMoreText}>🔒 Unlock more</Text>
+              <SellerIcon name="lock" color={SELLER_DARK_GREEN} size={13} />
+              <Text style={s.unlockMoreText}>Unlock more</Text>
             </TouchableOpacity>
           )}
         </View>
-        <View style={s.chipsWrap}>
-          {unlockedCategories.map((cat) => (
-            <View key={cat} style={s.unlockedPill}>
-              <Text style={s.unlockedPillText}>• {cat}</Text>
+
+        {unlockedCategories.length > 0 && (
+          <View style={s.chipsWrap}>
+            {unlockedCategories.map((cat) => (
+              <View key={cat} style={s.unlockedPill}>
+                <Text style={s.unlockedPillText}>• {cat}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        <View style={s.onboardPanel}>
+          <Text style={s.onboardKicker}>
+            {String(unlockedCategories[0] || form.sellerType || 'SELLER').toUpperCase()} ENTERPRISE
+          </Text>
+
+          <View style={s.fieldBlock}>
+            <Text style={s.regLabel}>Enterprise name</Text>
+            <View style={s.regReadBox}>
+              <Text style={s.regReadText} numberOfLines={1}>
+                {form.businessName || '—'}
+              </Text>
             </View>
-          ))}
+          </View>
+
+          {Boolean(form.businessDetails) && (
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>Primary enterprise activity</Text>
+              <View style={s.regReadBox}>
+                <Text style={s.regReadText}>
+                  {form.businessDetails}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {complianceQuestions.length > 0 ? (
+            complianceQuestions.map((q) => {
+              const val = complianceAnswers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '');
+              const followKey = `${q.answerKey}_followUp`;
+
+              if (q.type === 'Yes / No') {
+                return (
+                  <View key={q.answerKey} style={s.fieldBlock}>
+                    <Text style={s.regLabel}>{q.question}</Text>
+                    <View style={s.segPillWrap}>
+                      {['Yes', 'No'].map((opt) => {
+                        const active = val === opt;
+                        return (
+                          <View
+                            key={opt}
+                            style={[s.segPillBtn, active && s.segPillBtnActive]}
+                          >
+                            <Text style={[s.segPillText, active && s.segPillTextActive]}>
+                              {opt}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                    {val === 'Yes' && (q.followUpLabel || q.followUpKey) ? (
+                      <View style={[s.fieldBlock, { marginTop: 6 }]}>
+                        <Text style={s.regLabel}>
+                          {q.followUpLabel || 'License / Registration Number'}
+                        </Text>
+                        <View style={s.regReadBox}>
+                          <Text style={s.regReadText} numberOfLines={1}>
+                            {complianceAnswers[followKey] || '—'}
+                          </Text>
+                        </View>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              }
+
+              return (
+                <View key={q.answerKey} style={s.fieldBlock}>
+                  <Text style={s.regLabel}>{q.question}</Text>
+                  <View style={s.regReadBox}>
+                    <Text style={s.regReadText}>
+                      {val || '—'}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })
+          ) : (
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>Are you GST registered?</Text>
+              <View style={s.segPillWrap}>
+                {['Yes', 'No'].map((opt) => {
+                  const active = form.gstRegistered === opt;
+                  return (
+                    <View
+                      key={opt}
+                      style={[s.segPillBtn, active && s.segPillBtnActive]}
+                    >
+                      <Text style={[s.segPillText, active && s.segPillTextActive]}>
+                        {opt}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+              {form.gstRegistered === 'Yes' && (
+                <View style={[s.fieldBlock, { marginTop: 6 }]}>
+                  <Text style={s.regLabel}>GSTIN Number</Text>
+                  <View style={s.regReadBox}>
+                    <Text style={s.regReadText} numberOfLines={1}>
+                      {form.gstin || '—'}
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
         </View>
       </View>
 
-      {/* Section 2: Seller profile form */}
+      {/* Location Details Card (View Only) */}
       <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Seller profile</Text>
-          <Text style={s.headTag}>Captured at onboarding</Text>
+        <View style={s.regCardHead}>
+          <View style={s.regIconBadge}>
+            <SellerIcon name="pin" color={SELLER_DARK_GREEN} size={15} />
+          </View>
+          <Text style={s.regCardTitle}>Location details</Text>
         </View>
 
         <View style={s.fieldBlock}>
-          <Text style={s.label}>Seller / business name</Text>
-          <TextInput
-            style={s.input}
-            value={form.businessName}
-            onChangeText={(v) => setForm((p) => ({ ...p, businessName: v }))}
-            placeholder="Name of your farm, business or organisation"
-            placeholderTextColor="#9BA59E"
-          />
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Seller type</Text>
-          <TouchableOpacity
-            style={s.selectInput}
-            onPress={() => setShowSellerTypePicker(true)}
-          >
-            <Text style={s.selectText}>{form.sellerType}</Text>
-            <Text style={s.chevron}>⌄</Text>
-          </TouchableOpacity>
-          <Text style={s.helper}>
-            A classification only, not a separate role.
-          </Text>
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Contact email</Text>
-          <TextInput
-            style={s.input}
-            value={form.email}
-            onChangeText={(v) => setForm((p) => ({ ...p, email: v }))}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            placeholder="name@example.com"
-            placeholderTextColor="#9BA59E"
-          />
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Contact phone</Text>
-          <TextInput
-            style={s.input}
-            value={form.phone}
-            onChangeText={(v) => setForm((p) => ({ ...p, phone: v }))}
-            keyboardType="phone-pad"
-            placeholder="Mobile number"
-            placeholderTextColor="#9BA59E"
-          />
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Business details</Text>
-          <TextInput
-            style={[s.input, s.textarea]}
-            multiline
-            value={form.businessDetails}
-            onChangeText={(v) => setForm((p) => ({ ...p, businessDetails: v }))}
-            placeholder="About your farm or business"
-            placeholderTextColor="#9BA59E"
-          />
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Address</Text>
-          <TextInput
-            style={s.input}
-            value={form.address}
-            onChangeText={(v) => setForm((p) => ({ ...p, address: v }))}
-            placeholder="Street, village or area"
-            placeholderTextColor="#9BA59E"
-          />
+          <Text style={s.regLabel}>Street / farm address</Text>
+          <View style={s.regReadBox}>
+            <Text style={s.regReadText}>
+              {form.address || '—'}
+            </Text>
+          </View>
         </View>
 
         <View style={s.row2Col}>
           <View style={[s.fieldBlock, { flex: 1 }]}>
-            <Text style={s.label}>City / district</Text>
-            <TextInput
-              style={s.input}
-              value={form.city}
-              onChangeText={(v) => setForm((p) => ({ ...p, city: v }))}
-            />
+            <Text style={s.regLabel}>District</Text>
+            <View style={s.regReadBox}>
+              <Text style={s.regReadText} numberOfLines={1}>
+                {form.district || '—'}
+              </Text>
+            </View>
           </View>
+
           <View style={[s.fieldBlock, { flex: 1 }]}>
-            <Text style={s.label}>PIN code</Text>
-            <TextInput
-              style={s.input}
-              value={form.pinCode}
-              keyboardType="number-pad"
-              onChangeText={(v) => setForm((p) => ({ ...p, pinCode: v }))}
-            />
+            <Text style={s.regLabel}>Village / Taluk</Text>
+            <View style={s.regReadBox}>
+              <Text style={s.regReadText} numberOfLines={1}>
+                {form.city || '—'}
+              </Text>
+            </View>
           </View>
         </View>
 
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>State</Text>
-          <TextInput
-            style={s.input}
-            value={form.state}
-            onChangeText={(v) => setForm((p) => ({ ...p, state: v }))}
-          />
+        <View style={s.row2Col}>
+          <View style={[s.fieldBlock, { flex: 1 }]}>
+            <Text style={s.regLabel}>State</Text>
+            <View style={s.regReadBox}>
+              <Text style={s.regReadText} numberOfLines={1}>
+                {form.state || 'Tamil Nadu'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[s.fieldBlock, { flex: 1 }]}>
+            <Text style={s.regLabel}>PIN code</Text>
+            <View style={s.regReadBox}>
+              <Text style={s.regReadText} numberOfLines={1}>
+                {form.pinCode || '—'}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* Verification Documents Card (View Only) */}
+      <View style={s.card}>
+        <View style={s.regCardHead}>
+          <View style={s.regIconBadge}>
+            <SellerIcon name="doc" color={SELLER_DARK_GREEN} size={15} />
+          </View>
+          <Text style={[s.regCardTitle, { flex: 1 }]}>Verification documents</Text>
+          <View style={s.docCountPill}>
+            <Text style={s.docCountText}>{uploadedDocsCount} uploaded</Text>
+          </View>
         </View>
 
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Products offered (categories)</Text>
-          <View style={s.chipsWrap}>
-            {sellerClassifications.map((cat) => {
-              const checked = form.categories.includes(cat);
+        {verificationDocs.length === 0 ? (
+          <View style={s.docEmptyBox}>
+            <Text style={s.helper}>
+              No extra verification documents required for your active categories.
+            </Text>
+          </View>
+        ) : (
+          <View style={s.docListBox}>
+            {verificationDocs.map((docItem, idx) => {
+              const isUploaded = Boolean(docItem.docRecord?.documentId || docItem.docRecord?.url);
               return (
-                <TouchableOpacity
-                  key={cat}
-                  style={[s.catChip, checked && s.catChipActive]}
-                  onPress={() => toggleCategory(cat)}
+                <View
+                  key={docItem.key}
+                  style={[
+                    s.docRow,
+                    idx < verificationDocs.length - 1 && s.docRowDivider,
+                  ]}
                 >
-                  <Text style={[s.catChipText, checked && s.catChipTextActive]}>
-                    {checked ? `☑ ${cat}` : `☐ ${cat}`}
-                  </Text>
-                </TouchableOpacity>
+                  <View style={s.regIconBadge}>
+                    <SellerIcon name="doc" color={SELLER_DARK_GREEN} size={15} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.docRowTitle} numberOfLines={1}>
+                      {docItem.title}
+                    </Text>
+                    <Text
+                      style={[
+                        s.docRowStatus,
+                        isUploaded && { color: '#15803D', fontWeight: '600' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {isUploaded
+                        ? `Uploaded · ${docItem.docRecord.fileName || 'Document'}`
+                        : 'Not uploaded'}
+                    </Text>
+                  </View>
+
+                  {isUploaded ? (
+                    <TouchableOpacity
+                      style={s.docUploadBtn}
+                      onPress={() => setPreviewDoc(docItem.docRecord)}
+                      activeOpacity={0.8}
+                    >
+                      <SellerIcon name="eye" color={SELLER_DARK_GREEN} size={14} />
+                      <Text style={s.docUploadBtnText}>View</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={s.docPendingPill}>
+                      <Text style={s.docPendingText}>Pending</Text>
+                    </View>
+                  )}
+                </View>
               );
             })}
           </View>
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Registration / licence type</Text>
-          <TextInput
-            style={s.input}
-            value={form.licenseType}
-            onChangeText={(v) => setForm((p) => ({ ...p, licenseType: v }))}
-            placeholder="e.g. FSSAI licence, business registration"
-            placeholderTextColor="#9BA59E"
-          />
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.label}>Registration / licence number</Text>
-          <TextInput
-            style={s.input}
-            value={form.licenseNumber}
-            onChangeText={(v) => setForm((p) => ({ ...p, licenseNumber: v }))}
-            placeholder="Where applicable"
-            placeholderTextColor="#9BA59E"
-          />
-        </View>
-
-        {!!saveNotice && (
-          <View
-            style={[
-              s.noticeBox,
-              saveIsErr && { backgroundColor: '#FDECEC' },
-            ]}
-          >
-            <Text style={[s.noticeText, saveIsErr && { color: '#C53030' }]}>
-              {saveNotice}
-            </Text>
-          </View>
         )}
-
-        <TouchableOpacity
-          style={s.primaryBtn}
-          disabled={saving}
-          onPress={handleSaveProfile}
-        >
-          {saving ? (
-            <ActivityIndicator color="#FFFFFF" size="small" />
-          ) : (
-            <Text style={s.primaryBtnText}>Save changes</Text>
-          )}
-        </TouchableOpacity>
       </View>
 
-      {/* Section 3: Account Security & Verification */}
-      <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Account settings</Text>
-          <Text style={s.headTag}>Security</Text>
-        </View>
-
-        <Text style={s.subHeading}>Change password</Text>
-        <View style={{ gap: 10 }}>
-          <TextInput
-            style={s.input}
-            secureTextEntry
-            placeholder="Current password"
-            placeholderTextColor="#9BA59E"
-            value={currentPassword}
-            onChangeText={setCurrentPassword}
-          />
-          <TextInput
-            style={s.input}
-            secureTextEntry
-            placeholder="New password"
-            placeholderTextColor="#9BA59E"
-            value={newPassword}
-            onChangeText={setNewPassword}
-          />
-          <TextInput
-            style={s.input}
-            secureTextEntry
-            placeholder="Confirm new password"
-            placeholderTextColor="#9BA59E"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-          />
-        </View>
-
-        {!!passwordNotice && (
-          <View style={s.noticeBox}>
-            <Text style={s.noticeText}>{passwordNotice}</Text>
-          </View>
-        )}
-
-        <TouchableOpacity
-          style={[s.primaryBtn, { alignSelf: 'flex-start', paddingHorizontal: 18 }]}
-          onPress={handleUpdatePassword}
-        >
-          <Text style={s.primaryBtnText}>Update password</Text>
-        </TouchableOpacity>
-
-        <View style={s.divider} />
-
-        <Text style={s.subHeading}>Verification</Text>
-        <View style={s.verifyRow}>
-          <Text style={s.verifyLabel}>Email</Text>
-          <StatusPill
-            status={profile?.emailVerified !== false ? 'Verified' : 'Pending'}
-            compact
-          />
-          <Text style={[s.verifyLabel, { marginLeft: 12 }]}>Mobile</Text>
-          <StatusPill
-            status={profile?.mobileVerified ? 'Verified' : 'Pending'}
-            compact
-          />
-        </View>
+      {/* Read-Only Sync Status Footer */}
+      <View style={s.saveCard}>
+        <Text style={s.syncStatusText}>
+          ✓ Registration &amp; onboarding details synced · View only
+        </Text>
       </View>
 
-      {/* Section 4: Dual Role, Channels & Logout */}
-      <View style={s.card}>
-        <TouchableOpacity
-          style={s.checkboxRow}
-          onPress={() =>
-            setForm((p) => ({ ...p, useAsBuyerToo: !p.useAsBuyerToo }))
-          }
-        >
-          <Text style={s.checkboxIcon}>{form.useAsBuyerToo ? '☑' : '☐'}</Text>
-          <View style={{ flex: 1 }}>
-            <Text style={s.checkboxTitle}>
-              Use this account as a Buyer too
-            </Text>
-            <Text style={s.checkboxSub}>
-              Allow me to browse and source products as a Buyer with the same login.
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        {onSwitchToBuyer && (
-          <TouchableOpacity
-            style={s.switchBuyerBtn}
-            onPress={onSwitchToBuyer}
-          >
-            <Text style={s.switchBuyerText}>Switch Marketplace Role →</Text>
-          </TouchableOpacity>
-        )}
-
-        <View style={s.divider} />
-
-        <Text style={s.subHeading}>Notification channels</Text>
-        <View style={s.channelRow}>
-          {[
-            { key: 'inApp', label: 'In-app' },
-            { key: 'email', label: 'Email' },
-            { key: 'sms', label: 'SMS' },
-            { key: 'push', label: 'Push' },
-          ].map((ch) => (
-            <TouchableOpacity
-              key={ch.key}
-              style={s.channelCheck}
-              onPress={() => toggleChannel(ch.key)}
-            >
-              <Text style={s.channelIcon}>
-                {form.notificationChannels?.[ch.key] ? '☑' : '☐'}
+      {/* Document Preview Modal */}
+      <Modal
+        transparent
+        visible={Boolean(previewDoc)}
+        animationType="fade"
+        onRequestClose={() => setPreviewDoc(null)}
+      >
+        <View style={s.previewShade}>
+          <View style={s.previewCard}>
+            <View style={s.regLabelRow}>
+              <Text style={[s.regCardTitle, { flex: 1 }]} numberOfLines={1}>
+                {previewDoc?.title || previewDoc?.fileName || 'Document'}
               </Text>
-              <Text style={s.channelText}>{ch.label}</Text>
-            </TouchableOpacity>
-          ))}
+              <TouchableOpacity onPress={() => setPreviewDoc(null)} style={{ padding: 4 }}>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#4B5563' }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            {previewDoc?.uri || previewDoc?.url ? (
+              String(previewDoc?.fileName || previewDoc?.url || '').toLowerCase().endsWith('.pdf') ? (
+                <TouchableOpacity
+                  style={s.primaryBtn}
+                  onPress={() => Linking.openURL(previewDoc.url || previewDoc.uri).catch(() => {})}
+                >
+                  <Text style={s.primaryBtnText}>Open PDF Document</Text>
+                </TouchableOpacity>
+              ) : (
+                <Image
+                  source={{ uri: previewDoc.uri || previewDoc.url }}
+                  style={s.previewImg}
+                  resizeMode="contain"
+                />
+              )
+            ) : (
+              <Text style={s.helper}>Document ID: {previewDoc?.documentId || 'Uploaded'}</Text>
+            )}
+          </View>
         </View>
-
-        <View style={s.divider} />
-
-        <TouchableOpacity style={s.logoutRow} onPress={onLogout}>
-          <Text style={s.logoutText}>Log out of Ulavan Santhai</Text>
-        </TouchableOpacity>
-      </View>
-
-      <OptionPickerModal
-        visible={showSellerTypePicker}
-        title="Seller type"
-        options={sellerClassifications}
-        selectedValue={form.sellerType}
-        searchable
-        searchPlaceholder="Search categories..."
-        loading={categoriesLoading}
-        error={categoriesError}
-        onRetry={onRetryCategories}
-        emptyText="No active seller categories available."
-        onSelect={(item) => {
-          setForm((p) => ({ ...p, sellerType: item.value }));
-          setShowSellerTypePicker(false);
-        }}
-        onClose={() => setShowSellerTypePicker(false)}
-      />
+      </Modal>
     </View>
   );
 }
@@ -737,6 +886,72 @@ const s = StyleSheet.create({
   },
   cardTitle: { fontSize: 15, fontWeight: '800', color: '#1F2922' },
   headTag: { fontSize: 12, color: '#526458', fontWeight: '600' },
+
+  regCardHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF1EC',
+  },
+  regIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: '#ECF8C6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  regCardTitle: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: SELLER_DARK_GREEN,
+  },
+  regFieldBlock: {
+    gap: 6,
+  },
+  regLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  regLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#3F5648',
+  },
+  regVerifiedPill: {
+    backgroundColor: '#EAF5EC',
+    borderWidth: 1,
+    borderColor: '#C5E3CD',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+  },
+  regVerifiedText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D7446',
+  },
+  regReadBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FAFBF8',
+    borderWidth: 1,
+    borderColor: '#DDE4DA',
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    minHeight: 44,
+  },
+  regReadText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: SELLER_DARK_GREEN,
+  },
 
   statusRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
   statusMeta: { fontSize: 12.5, color: '#5C6A61' },
@@ -882,20 +1097,213 @@ const s = StyleSheet.create({
   },
   limeBtnText: { color: '#0B3C26', fontSize: 13.5, fontWeight: '800' },
   unlockMoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     borderWidth: 1,
     borderColor: '#D6D9D4',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    backgroundColor: '#FAF9F5',
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    backgroundColor: '#FAFBF7',
   },
-  unlockMoreText: { fontSize: 11.5, fontWeight: '700', color: '#1F2922' },
+  unlockMoreText: { fontSize: 12, fontWeight: '700', color: SELLER_DARK_GREEN },
   unlockedPill: {
     backgroundColor: '#ECF9C4',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  unlockedPillText: { fontSize: 11.5, fontWeight: '800', color: '#0B3C26' },
+  onboardPanel: {
+    backgroundColor: '#FAFBF7',
+    borderWidth: 1,
+    borderColor: '#DDE6D8',
+    borderRadius: 14,
+    padding: 14,
+    gap: 12,
+  },
+  onboardKicker: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#174B35',
+    letterSpacing: 0.4,
+  },
+  requiredStar: {
+    color: '#EF4444',
+    fontWeight: '800',
+  },
+  webInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DDE4DA',
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    minHeight: 44,
+    fontSize: 13.5,
+    color: SELLER_DARK_GREEN,
+    fontWeight: '500',
+  },
+  webSelectInput: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DDE4DA',
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    minHeight: 44,
+  },
+  segPillWrap: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DDE4DA',
+    borderRadius: 10,
+    padding: 3,
+    gap: 2,
+  },
+  segPillBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  segPillBtnActive: {
+    backgroundColor: SELLER_DARK_GREEN,
+  },
+  segPillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#3F5648',
+  },
+  segPillTextActive: {
+    color: '#FFFFFF',
+  },
+  docCountPill: {
+    backgroundColor: '#FAFBF7',
+    borderWidth: 1,
+    borderColor: '#DDE4DA',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  docCountText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#3F5648',
+  },
+  docEmptyBox: {
+    backgroundColor: '#FAFBF7',
+    borderWidth: 1,
+    borderColor: '#E5EAE2',
+    borderRadius: 12,
+    padding: 14,
+  },
+  docListBox: {
+    borderWidth: 1,
+    borderColor: '#E5EAE2',
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  docRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  docRowDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF1EC',
+  },
+  docRowTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: SELLER_DARK_GREEN,
+  },
+  docRowStatus: {
+    fontSize: 11.5,
+    color: '#6B7280',
+    marginTop: 2,
+  },
+  docUploadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#D6DDD4',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  docUploadBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: SELLER_DARK_GREEN,
+  },
+  docPendingPill: {
+    backgroundColor: '#FAFBF7',
+    borderWidth: 1,
+    borderColor: '#E5EAE2',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  unlockedPillText: { fontSize: 11.5, fontWeight: '800', color: '#0B3C26' },
+  docPendingText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#6B7280',
+  },
+  saveCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EAE6DD',
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+  },
+  saveProfileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#C5F340',
+    borderRadius: 12,
+    minHeight: 46,
+    paddingVertical: 12,
+  },
+  saveProfileText: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: SELLER_DARK_GREEN,
+  },
+  syncStatusText: {
+    fontSize: 12,
+    color: '#5C6A61',
+    textAlign: 'center',
+    fontWeight: '500',
+  },
+  previewShade: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  previewCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+  },
+  previewImg: {
+    width: '100%',
+    height: 300,
+    borderRadius: 10,
+    backgroundColor: '#F3F4F6',
+  },
 });
 

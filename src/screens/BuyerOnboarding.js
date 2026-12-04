@@ -269,7 +269,7 @@ function getClassificationReviewRows({
       if (val) {
         rows.push({
           label: q.question,
-          value: followUp ? `${val} (${followUp})` : val,
+          value: val === 'Yes' && followUp ? `${val} (${followUp})` : val,
           icon: 'doc',
         });
       }
@@ -671,7 +671,7 @@ export default function BuyerOnboarding({
 
     setSellerTypes(nextRoles);
     setProfile((previous) => ({ ...previous, sellerType: nextRoles[0] || '' }));
-    if (!isAlreadySelected && nextRoles.length > 0) {
+    if (nextRoles.length > 0) {
       setShowMultiRoleModal(true);
     }
     setFiles({});
@@ -741,7 +741,7 @@ export default function BuyerOnboarding({
         }
         if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
           const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
-          if (q.required && !followVal) {
+          if (!followVal) {
             return setError(`Please enter ${q.followUpLabel || 'the registration number'}.`);
           }
         }
@@ -791,11 +791,16 @@ export default function BuyerOnboarding({
     const onboardingDetails = {};
     for (const q of complianceQuestions) {
       const k = q.key || q.id;
+      const val = answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '');
       if (k) {
-        onboardingDetails[k] = answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '');
+        onboardingDetails[k] = val;
       }
-      if (q.followUpKey && answers[`${q.answerKey}_followUp`]) {
-        onboardingDetails[q.followUpKey] = answers[`${q.answerKey}_followUp`];
+      if (
+        q.followUpKey &&
+        (q.type !== 'Yes / No' || val === 'Yes') &&
+        answers[`${q.answerKey}_followUp`]
+      ) {
+        onboardingDetails[q.followUpKey] = String(answers[`${q.answerKey}_followUp`]).trim();
       }
     }
     return {

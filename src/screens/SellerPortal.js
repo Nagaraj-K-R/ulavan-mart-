@@ -8,6 +8,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   SELLER_CREAM,
   SellerDrawerModal,
@@ -32,6 +33,9 @@ import {
   fetchSellerProducts,
   fetchSellerUnlockedCategories,
   markSellerNotificationsRead,
+  normalizeSellerEnquiry,
+  normalizeSellerNotification,
+  normalizeSellerProduct,
   respondToSellerEnquiry,
   toggleSellerProductStatus,
 } from '../services/sellerPortalApi';
@@ -69,6 +73,8 @@ export default function SellerPortal({
   const [editingProduct, setEditingProduct] = useState(null);
   const [unlockCategoryTarget, setUnlockCategoryTarget] = useState(null);
   const [productStatusFilter, setProductStatusFilter] = useState('All statuses');
+  const [todayKey, setTodayKey] = useState(() => new Date().toDateString());
+  const [localActivatedAt, setLocalActivatedAt] = useState(null);
 
   const scrollRef = useRef(null);
   const activeToken = token || getSessionCache()?.token || '';
@@ -77,9 +83,41 @@ export default function SellerPortal({
     [user, liveUser]
   );
 
+  const sellerStorageId = String(
+    mergedUser?.id || mergedUser?.userId || mergedUser?.email || 'default'
+  ).toLowerCase();
+  const activationStorageKey = `@ulavan_seller_pass_activated_at_${sellerStorageId}`;
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(activationStorageKey)
+      .then((saved) => {
+        if (!active) return;
+        if (saved) {
+          setLocalActivatedAt(saved);
+        } else {
+          const nowIso = new Date().toISOString();
+          setLocalActivatedAt(nowIso);
+          AsyncStorage.setItem(activationStorageKey, nowIso).catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activationStorageKey]);
+
   const profile = useMemo(
-    () => buildSellerProfileSummary(mergedUser, dashboardData, planInfo),
-    [mergedUser, dashboardData, planInfo]
+    () =>
+      buildSellerProfileSummary(
+        mergedUser,
+        dashboardData,
+        planInfo,
+        categories,
+        paymentHistory,
+        localActivatedAt
+      ),
+    [mergedUser, dashboardData, planInfo, categories, paymentHistory, localActivatedAt, todayKey]
   );
 
   const syncSellerCategories = useCallback(async () => {
@@ -105,6 +143,7 @@ export default function SellerPortal({
 
   const syncAllSellerData = useCallback(async () => {
     const sellerId = mergedUser?.id || mergedUser?.userId;
+    setTodayKey(new Date().toDateString());
     setProductsLoading(true);
     try {
       const [
@@ -156,24 +195,54 @@ export default function SellerPortal({
         setLiveUser((prev) => ({ ...(prev || {}), ...nextUser }));
         onUserUpdated?.(nextUser);
       }
-      if (dashRes.dashboard) {
-        setDashboardData(dashRes.dashboard);
+      const dash = dashRes.dashboard || null;
+      if (dash) {
+        setDashboardData(dash);
       }
       if (planRes) {
         setPlanInfo(planRes);
       }
+      const dashFallbackProducts = Array.isArray(dash?.products)
+        ? dash.products.map(normalizeSellerProduct)
+        : Array.isArray(dash?.recentProducts)
+          ? dash.recentProducts.map(normalizeSellerProduct)
+          : [];
       if (prodRes.success) {
-        setProducts(prodRes.data);
+        setProducts(prodRes.data.length > 0 ? prodRes.data : dashFallbackProducts);
+      } else if (dashFallbackProducts.length > 0) {
+        setProducts(dashFallbackProducts);
       }
+
       if (liveClassRes?.success && Array.isArray(liveClassRes.activeCategories)) {
         setCategories(liveClassRes.activeCategories);
       }
-      if (Array.isArray(enqRes)) {
+
+      const dashFallbackEnquiries = Array.isArray(dash?.enquiries)
+        ? dash.enquiries.map(normalizeSellerEnquiry)
+        : Array.isArray(dash?.recentEnquiries)
+          ? dash.recentEnquiries.map(normalizeSellerEnquiry)
+          : [];
+      if (Array.isArray(enqRes) && enqRes.length > 0) {
+        setEnquiries(enqRes);
+      } else if (dashFallbackEnquiries.length > 0) {
+        setEnquiries(dashFallbackEnquiries);
+      } else if (Array.isArray(enqRes)) {
         setEnquiries(enqRes);
       }
-      if (Array.isArray(notifRes)) {
+
+      const dashFallbackNotifs = Array.isArray(dash?.notifications)
+        ? dash.notifications.map(normalizeSellerNotification)
+        : Array.isArray(dash?.recentNotifications)
+          ? dash.recentNotifications.map(normalizeSellerNotification)
+          : [];
+      if (Array.isArray(notifRes) && notifRes.length > 0) {
+        setNotifications(notifRes);
+      } else if (dashFallbackNotifs.length > 0) {
+        setNotifications(dashFallbackNotifs);
+      } else if (Array.isArray(notifRes)) {
         setNotifications(notifRes);
       }
+
       if (Array.isArray(historyRes)) {
         setPaymentHistory(historyRes);
       }
@@ -187,13 +256,14 @@ export default function SellerPortal({
 
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        syncSellerCategories();
+        setTodayKey(new Date().toDateString());
+        syncAllSellerData();
       }
     });
     return () => {
       sub?.remove?.();
     };
-  }, [syncAllSellerData, syncSellerCategories]);
+  }, [syncAllSellerData]);
 
   const navigate = useCallback((tab) => {
     if (tab !== 'addProduct') setEditingProduct(null);
@@ -280,6 +350,7 @@ export default function SellerPortal({
             products={products}
             enquiries={enquiries}
             notifications={notifications}
+            dashboardData={dashboardData}
             onNavigate={navigate}
             onNavigateProductsWithStatus={(status) => {
               setProductStatusFilter(status || 'All statuses');
@@ -294,12 +365,17 @@ export default function SellerPortal({
         {activeTab === 'products' && (
           <SellerProductsView
             products={products}
+            profile={profile}
             categories={categories}
             categoriesLoading={categoriesLoading}
             categoriesError={categoriesError}
             onRetryCategories={syncSellerCategories}
             loading={productsLoading}
             initialStatusFilter={productStatusFilter}
+            onUnlockClassification={(targetCategory) => {
+              setUnlockCategoryTarget(targetCategory);
+              navigate('subscription');
+            }}
             onAddProduct={() => {
               setEditingProduct(null);
               setActiveTab('addProduct');
@@ -441,21 +517,29 @@ export default function SellerPortal({
             onProfileSaved={async (updatedForm) => {
               setLiveUser((prev) => ({
                 ...(prev || {}),
-                name: updatedForm.businessName || prev?.name,
                 email: updatedForm.email || prev?.email,
                 mobile:
                   String(updatedForm.phone || '').replace(/\D/g, '') ||
                   prev?.mobile,
                 useAsBuyerToo: updatedForm.useAsBuyerToo,
                 notificationChannels: updatedForm.notificationChannels,
+                ...(Array.isArray(updatedForm.documents) && updatedForm.documents.length > 0
+                  ? { documents: updatedForm.documents }
+                  : {}),
                 sellerData: {
                   ...(prev?.sellerData || {}),
                   sellerType: updatedForm.sellerType,
                   businessName: updatedForm.businessName,
+                  otherActivity: updatedForm.businessDetails,
                   farmAddress: updatedForm.address,
+                  district: updatedForm.district,
                   village: updatedForm.city,
+                  state: updatedForm.state,
                   pinCode: updatedForm.pinCode,
                   farmerCrops: updatedForm.categories,
+                  onboardingDetails: updatedForm.onboardingDetails,
+                  complianceAnswers: updatedForm.complianceAnswers,
+                  gstin: updatedForm.gstin,
                 },
               }));
               await syncAllSellerData();

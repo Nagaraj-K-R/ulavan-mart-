@@ -153,7 +153,7 @@ export default function SellerOnboardingStep1({
             ellipsizeMode="tail"
           >
             {selectedTypes.length > 0
-              ? selectedTypes.join(', ')
+              ? `${selectedTypes.length} ${selectedTypes.length === 1 ? 'category' : 'categories'} selected`
               : 'Select categories you want to sell in...'}
           </Text>
           {isSyncingCategories && activeCategoryItems.length === 0 ? (
@@ -317,23 +317,6 @@ export default function SellerOnboardingStep1({
         )}
       </View>
 
-      {/* Live Multi-Category Pricing Banner */}
-      {selectedTypes.length > 0 && (
-        <View style={st.pricingBanner}>
-          <View style={{ flex: 1 }}>
-            <Text style={st.pricingRateText}>₹365 per category / month</Text>
-            <Text style={st.pricingSummaryText}>
-              {selectedTypes.length}{' '}
-              {selectedTypes.length === 1 ? 'category' : 'categories'} selected • Total:{' '}
-              <Text style={st.pricingBold}>₹{totalAmount.toLocaleString('en-IN')} / month</Text>
-            </Text>
-          </View>
-          <TouchableOpacity onPress={onOpenPricingModal} activeOpacity={0.75}>
-            <Text style={st.viewBreakdownLink}>View breakdown</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
       {/* Synced Dynamic Subcategories for Selected Categories */}
       {subcategoriesOptions.length > 0 && (
         <View style={st.subcatCard}>
@@ -402,18 +385,23 @@ export default function SellerOnboardingStep1({
                       );
                     })}
                   </View>
-                  {val === 'Yes' && q.followUpLabel ? (
-                    <View style={{ marginTop: 8 }}>
-                      <Text style={st.subLabel}>{q.followUpLabel}</Text>
-                      <TextInput
-                        style={st.input}
-                        value={answers[followUpKey] || ''}
-                        onChangeText={(txt) => onAnswerChange(followUpKey, txt)}
-                        placeholder={`Enter ${q.followUpLabel}`}
-                        placeholderTextColor="#9CA3AF"
-                      />
-                    </View>
-                  ) : null}
+                  {val === 'Yes' && (q.followUpLabel || q.followUpKey) ? (() => {
+                    const followUpTitle = q.followUpLabel || 'License / Registration Number';
+                    return (
+                      <View style={{ marginTop: 8 }}>
+                        <Text style={st.subLabel}>
+                          {followUpTitle} <Text style={st.required}>*</Text>
+                        </Text>
+                        <TextInput
+                          style={st.input}
+                          value={answers[followUpKey] || ''}
+                          onChangeText={(txt) => onAnswerChange(followUpKey, txt)}
+                          placeholder={`Enter ${followUpTitle}`}
+                          placeholderTextColor="#9CA3AF"
+                        />
+                      </View>
+                    );
+                  })() : null}
                 </View>
               );
             }
@@ -864,38 +852,6 @@ const st = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12.5,
     fontWeight: '800',
-  },
-  pricingBanner: {
-    backgroundColor: '#EDF7EE',
-    borderWidth: 1,
-    borderColor: '#D3E8D6',
-    borderRadius: 16,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  pricingRateText: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: GREEN,
-  },
-  pricingSummaryText: {
-    fontSize: 12,
-    color: '#4B5563',
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  pricingBold: {
-    color: '#111827',
-    fontWeight: '800',
-  },
-  viewBreakdownLink: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: GREEN,
-    textDecorationLine: 'underline',
   },
   subcatCard: {
     backgroundColor: '#FFFFFF',

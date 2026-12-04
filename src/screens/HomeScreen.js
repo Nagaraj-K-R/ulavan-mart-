@@ -23,6 +23,7 @@ import {
   fetchPlatformContent,
 } from '../services/categorySyncService';
 import {
+  computeRemainingDaysFromDates,
   createBuyerTopupOrder,
   fetchBuyerAccess,
   fetchBuyerEnquiries,
@@ -355,7 +356,24 @@ export default function HomeScreen({
                 Seller Connections: {buyerAccess.unlockedCount ?? buyerAccess.unlockedSellers?.length ?? 0} / {buyerAccess.slotsLimit ?? 10}
               </Text>
               <Text style={styles.accessSub}>
-                {buyerAccess.plan || 'Buyer Annual Plan'} · {buyerAccess.daysRemaining ?? 365} days left
+                {buyerAccess.plan || 'Buyer Annual Plan'} ·{' '}
+                {
+                  computeRemainingDaysFromDates({
+                    startDate:
+                      buyerAccess.paidAt ||
+                      buyerAccess.activatedAt ||
+                      buyerAccess.startDate ||
+                      activeUser?.latestPayment?.paidAt ||
+                      activeUser?.createdAt,
+                    expiryDate:
+                      buyerAccess.expiresAt ||
+                      buyerAccess.expiryDate ||
+                      buyerAccess.validUntil,
+                    durationDays: buyerAccess.durationDays || 365,
+                    fallbackDays: buyerAccess.daysRemaining,
+                  }).daysRemaining
+                }{' '}
+                days left
               </Text>
             </View>
             <TouchableOpacity style={styles.topupBtn} onPress={handleStartTopup}>

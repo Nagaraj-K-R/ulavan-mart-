@@ -23,13 +23,22 @@ import {
 const STATUS_OPTIONS = [
   'All statuses',
   'Published',
+  'Approved & Live',
+  'In Review',
   'Under Review',
   'Approved',
   'Submitted',
   'Draft',
+  'Inactive / Issues',
   'Inactive',
   'Rejected',
 ];
+
+const STAGE_STATUS_MAP = {
+  'In Review': ['Submitted', 'Under Review'],
+  'Approved & Live': ['Approved', 'Published'],
+  'Inactive / Issues': ['Inactive', 'Rejected', 'Expired / Unavailable'],
+};
 
 const AVAILABILITY_OPTIONS = [
   'All',
@@ -40,6 +49,7 @@ const AVAILABILITY_OPTIONS = [
 
 export default function SellerProductsView({
   products = [],
+  profile = null,
   categories = [],
   categoriesLoading = false,
   categoriesError = '',
@@ -53,6 +63,7 @@ export default function SellerProductsView({
   onRefresh,
 }) {
   const [searchName, setSearchName] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('All categories');
   const [statusFilter, setStatusFilter] = useState(initialStatusFilter || 'All statuses');
   const [availabilityFilter, setAvailabilityFilter] = useState('All');
@@ -63,16 +74,94 @@ export default function SellerProductsView({
     if (initialStatusFilter) setStatusFilter(initialStatusFilter);
   }, [initialStatusFilter]);
 
-  const categoryOptions = useMemo(() => {
-    const names = (Array.isArray(categories) ? categories : [])
-      .filter((c) => String(c?.status || 'Active').toLowerCase() === 'active')
-      .map((c) => String(c.name || c.code || '').trim())
-      .filter(Boolean);
-    const productCats = products.map((p) => p.category).filter(Boolean);
-    return ['All categories', ...Array.from(new Set([...names, ...productCats]))];
-  }, [categories, products]);
+  const unlockedCategories = useMemo(
+    () =>
+      Array.isArray(profile?.unlockedCategories) && profile.unlockedCategories.length > 0
+        ? profile.unlockedCategories
+        : Array.isArray(profile?.sellerTypes) && profile.sellerTypes.length > 0
+          ? profile.sellerTypes
+          : profile?.sellerType
+            ? [profile.sellerType]
+            : [],
+    [profile]
+  );
+
+  const hasActiveFilters =
+    categoryFilter !== 'All categories' ||
+    statusFilter !== 'All statuses' ||
+    availabilityFilter !== 'All';
+
+  const categoryResolution = useMemo(() => {
+    const unlockedNormSet = new Set(
+      unlockedCategories.map((u) => String(u || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const productCats = products.map((p) => String(p.category || '').trim()).filter(Boolean);
+    const productCatSet = new Set(productCats.map((c) => c.toLowerCase()));
+
+    const catByKey = new Map();
+    const activeCats = [];
+    for (const cat of Array.isArray(categories) ? categories : []) {
+      if (!cat) continue;
+      const display = String(cat.name || cat.code || '').trim();
+      const active = String(cat.status || 'Active').toLowerCase() === 'active';
+      if (display) {
+        for (const key of [cat.id, cat.code, cat.name]) {
+          const normKey = String(key || '').trim().toLowerCase();
+          if (normKey) catByKey.set(normKey, { display, active });
+        }
+      }
+      if (active && display) activeCats.push(cat);
+    }
+
+    const isUnlocked = (cat) => {
+      const candidates = [cat?.name, cat?.code, cat?.id]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean);
+      return candidates.some((c) => unlockedNormSet.has(c) || productCatSet.has(c));
+    };
+
+    const options = [{ value: 'All categories', label: 'All categories' }];
+    const seen = new Set(['all categories']);
+
+    for (const cat of activeCats) {
+      if (!isUnlocked(cat)) continue;
+      const label = String(cat.name || cat.code || '').trim();
+      const norm = label.toLowerCase();
+      if (!label || seen.has(norm)) continue;
+      seen.add(norm);
+      options.push({ value: label, label });
+    }
+
+    for (const rawUnlocked of unlockedCategories) {
+      const clean = String(rawUnlocked || '').trim();
+      if (!clean) continue;
+      const mapped = catByKey.get(clean.toLowerCase());
+      if (mapped && !mapped.active) continue;
+      const label = mapped ? mapped.display : clean;
+      const norm = label.toLowerCase();
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        options.push({ value: label, label });
+      }
+    }
+
+    for (const pCat of productCats) {
+      const mapped = catByKey.get(pCat.toLowerCase());
+      const label = mapped ? mapped.display : pCat;
+      const norm = label.toLowerCase();
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        options.push({ value: label, label });
+      }
+    }
+
+    return { options, catByKey };
+  }, [categories, products, unlockedCategories]);
+
+  const categoryOptions = categoryResolution.options;
 
   const filteredProducts = useMemo(() => {
+    const selectedNorm = String(categoryFilter || '').trim().toLowerCase();
     return products.filter((item) => {
       if (
         searchName &&
@@ -81,18 +170,31 @@ export default function SellerProductsView({
       ) {
         return false;
       }
-      if (categoryFilter !== 'All categories' && item.category !== categoryFilter) {
-        return false;
+      if (categoryFilter !== 'All categories') {
+        const rawItemCat = String(item.category || '').trim();
+        const mappedItemCat = categoryResolution.catByKey.get(rawItemCat.toLowerCase())?.display;
+        const matchesDirect = rawItemCat.toLowerCase() === selectedNorm;
+        const matchesMapped = mappedItemCat && mappedItemCat.toLowerCase() === selectedNorm;
+        if (!matchesDirect && !matchesMapped) {
+          return false;
+        }
       }
-      if (statusFilter !== 'All statuses' && item.listingStatus !== statusFilter) {
-        return false;
+      if (statusFilter !== 'All statuses') {
+        const group = STAGE_STATUS_MAP[statusFilter];
+        if (
+          group
+            ? !group.includes(item.listingStatus)
+            : item.listingStatus !== statusFilter
+        ) {
+          return false;
+        }
       }
       if (availabilityFilter !== 'All' && item.availability !== availabilityFilter) {
         return false;
       }
       return true;
     });
-  }, [products, searchName, categoryFilter, statusFilter, availabilityFilter]);
+  }, [products, searchName, categoryFilter, statusFilter, availabilityFilter, categoryResolution]);
 
   const confirmDelete = (item) => {
     Alert.alert(
@@ -131,56 +233,92 @@ export default function SellerProductsView({
       <View style={s.card}>
         <View style={s.fieldBlock}>
           <Text style={s.fieldLabel}>Search by product name</Text>
-          <View style={s.searchBox}>
-            <TextInput
-              style={s.searchInput}
-              placeholder="e.g. Millet flour"
-              placeholderTextColor="#9EA8A1"
-              value={searchName}
-              onChangeText={setSearchName}
-            />
-            <SellerIcon name="search" color="#8D9A91" size={15} />
+          <View style={s.searchRow}>
+            <View style={[s.searchBox, { flex: 1 }]}>
+              <TextInput
+                style={s.searchInput}
+                placeholder="e.g. Millet flour"
+                placeholderTextColor="#9EA8A1"
+                value={searchName}
+                onChangeText={setSearchName}
+              />
+              <SellerIcon name="search" color="#8D9A91" size={15} />
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Toggle product filters"
+              style={[
+                s.filterIconBtn,
+                (filtersOpen || hasActiveFilters) && s.filterIconBtnActive,
+              ]}
+              onPress={() => setFiltersOpen((prev) => !prev)}
+              activeOpacity={0.8}
+            >
+              <SellerIcon
+                name="filter"
+                color={filtersOpen || hasActiveFilters ? '#FFFFFF' : SELLER_DARK_GREEN}
+                size={16}
+              />
+              {hasActiveFilters && <View style={s.filterDot} />}
+            </TouchableOpacity>
           </View>
         </View>
 
-        <View style={s.fieldBlock}>
-          <Text style={s.fieldLabel}>Category</Text>
-          <TouchableOpacity
-            style={s.selectBtn}
-            onPress={() => setPickerType('category')}
-          >
-            <Text style={s.selectValue} numberOfLines={1}>
-              {categoryFilter}
-            </Text>
-            <Text style={s.chevron}>⌄</Text>
-          </TouchableOpacity>
-        </View>
+        {filtersOpen && (
+          <View style={s.expandedFilters}>
+            <View style={s.fieldBlock}>
+              <Text style={s.fieldLabel}>Category</Text>
+              <TouchableOpacity
+                style={s.selectBtn}
+                onPress={() => setPickerType('category')}
+              >
+                <Text style={s.selectValue} numberOfLines={1}>
+                  {categoryFilter}
+                </Text>
+                <Text style={s.chevron}>⌄</Text>
+              </TouchableOpacity>
+            </View>
 
-        <View style={s.fieldBlock}>
-          <Text style={s.fieldLabel}>Listing status</Text>
-          <TouchableOpacity
-            style={s.selectBtn}
-            onPress={() => setPickerType('status')}
-          >
-            <Text style={s.selectValue} numberOfLines={1}>
-              {statusFilter}
-            </Text>
-            <Text style={s.chevron}>⌄</Text>
-          </TouchableOpacity>
-        </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.fieldLabel}>Listing status</Text>
+              <TouchableOpacity
+                style={s.selectBtn}
+                onPress={() => setPickerType('status')}
+              >
+                <Text style={s.selectValue} numberOfLines={1}>
+                  {statusFilter}
+                </Text>
+                <Text style={s.chevron}>⌄</Text>
+              </TouchableOpacity>
+            </View>
 
-        <View style={s.fieldBlock}>
-          <Text style={s.fieldLabel}>Availability</Text>
-          <TouchableOpacity
-            style={s.selectBtn}
-            onPress={() => setPickerType('availability')}
-          >
-            <Text style={s.selectValue} numberOfLines={1}>
-              {availabilityFilter}
-            </Text>
-            <Text style={s.chevron}>⌄</Text>
-          </TouchableOpacity>
-        </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.fieldLabel}>Availability</Text>
+              <TouchableOpacity
+                style={s.selectBtn}
+                onPress={() => setPickerType('availability')}
+              >
+                <Text style={s.selectValue} numberOfLines={1}>
+                  {availabilityFilter}
+                </Text>
+                <Text style={s.chevron}>⌄</Text>
+              </TouchableOpacity>
+            </View>
+
+            {hasActiveFilters && (
+              <TouchableOpacity
+                style={s.clearFiltersLink}
+                onPress={() => {
+                  setCategoryFilter('All categories');
+                  setStatusFilter('All statuses');
+                  setAvailabilityFilter('All');
+                }}
+              >
+                <Text style={s.clearFiltersText}>Clear filters</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       </View>
 
       {/* Products List / Empty State */}
@@ -375,9 +513,13 @@ export default function SellerProductsView({
         error={pickerType === 'category' ? categoriesError : ''}
         onRetry={pickerType === 'category' ? onRetryCategories : undefined}
         onSelect={(item) => {
-          if (pickerType === 'category') setCategoryFilter(item.value);
-          else if (pickerType === 'status') setStatusFilter(item.value);
-          else setAvailabilityFilter(item.value);
+          if (pickerType === 'category') {
+            setCategoryFilter(item.value);
+          } else if (pickerType === 'status') {
+            setStatusFilter(item.value);
+          } else {
+            setAvailabilityFilter(item.value);
+          }
           setPickerType(null);
         }}
         onClose={() => setPickerType(null)}
@@ -509,6 +651,11 @@ const s = StyleSheet.create({
   },
   fieldBlock: { gap: 6 },
   fieldLabel: { fontSize: 12.5, fontWeight: '700', color: '#38453D' },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -521,6 +668,45 @@ const s = StyleSheet.create({
     gap: 8,
   },
   searchInput: { flex: 1, fontSize: 13, color: '#1F2922' },
+  filterIconBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#DCD6C9',
+    backgroundColor: '#FAF8F5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  filterIconBtnActive: {
+    backgroundColor: SELLER_DARK_GREEN,
+    borderColor: SELLER_DARK_GREEN,
+  },
+  filterDot: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#C5F340',
+  },
+  expandedFilters: {
+    gap: 12,
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: '#F0EDE6',
+  },
+  clearFiltersLink: {
+    alignSelf: 'flex-end',
+    paddingVertical: 2,
+  },
+  clearFiltersText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: SELLER_GREEN,
+  },
   selectBtn: {
     flexDirection: 'row',
     alignItems: 'center',

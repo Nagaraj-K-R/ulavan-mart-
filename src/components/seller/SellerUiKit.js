@@ -97,6 +97,17 @@ export function SellerIcon({ name, color = SELLER_DARK_GREEN, size = 16 }) {
     );
   }
 
+  if (name === 'phone') {
+    return (
+      <View style={[ic.phoneWrap, { transform: [{ scale }] }]}>
+        <View style={[ic.phoneArc, { borderColor: color }]}>
+          <View style={[ic.phoneCapTop, { borderColor: color }]} />
+          <View style={[ic.phoneCapBottom, { borderColor: color }]} />
+        </View>
+      </View>
+    );
+  }
+
   if (name === 'eye') {
     return (
       <View style={[ic.eyeOuter, { borderColor: color, transform: [{ scale }] }]}>
@@ -136,6 +147,74 @@ export function SellerIcon({ name, color = SELLER_DARK_GREEN, size = 16 }) {
       <View style={[ic.logoutWrap, { transform: [{ scale }] }]}>
         <View style={[ic.logoutDoor, { borderColor: color }]} />
         <View style={[ic.logoutArrow, { backgroundColor: color }]} />
+      </View>
+    );
+  }
+
+  if (name === 'store') {
+    return (
+      <View style={[ic.storeWrap, { transform: [{ scale }] }]}>
+        <View style={[ic.storeRoof, { borderColor: color }]} />
+        <View style={[ic.storeBody, { borderColor: color }]}>
+          <View style={[ic.storeDoor, { borderColor: color }]} />
+        </View>
+      </View>
+    );
+  }
+
+  if (name === 'pin') {
+    return (
+      <View style={[ic.pinWrap, { transform: [{ scale }] }]}>
+        <View style={[ic.pinHead, { borderColor: color }]}>
+          <View style={[ic.pinDot, { backgroundColor: color }]} />
+        </View>
+        <View style={[ic.pinTip, { backgroundColor: color }]} />
+      </View>
+    );
+  }
+
+  if (name === 'doc') {
+    return (
+      <View style={[ic.docPage, { borderColor: color, transform: [{ scale }] }]}>
+        <View style={[ic.docLine, { backgroundColor: color }]} />
+        <View style={[ic.docLineShort, { backgroundColor: color }]} />
+      </View>
+    );
+  }
+
+  if (name === 'upload') {
+    return (
+      <View style={[ic.uploadWrap, { transform: [{ scale }] }]}>
+        <View style={[ic.uploadArrowHead, { borderColor: color }]} />
+        <View style={[ic.uploadArrowStem, { backgroundColor: color }]} />
+        <View style={[ic.uploadTray, { borderColor: color }]} />
+      </View>
+    );
+  }
+
+  if (name === 'save') {
+    return (
+      <View style={[ic.saveBox, { borderColor: color, transform: [{ scale }] }]}>
+        <View style={[ic.saveTop, { borderColor: color }]} />
+        <View style={[ic.saveBottom, { borderColor: color }]} />
+      </View>
+    );
+  }
+
+  if (name === 'lock') {
+    return (
+      <View style={[ic.lockWrap, { transform: [{ scale }] }]}>
+        <View style={[ic.lockArc, { borderColor: color }]} />
+        <View style={[ic.lockBody, { borderColor: color }]} />
+      </View>
+    );
+  }
+
+  if (name === 'filter') {
+    return (
+      <View style={[ic.filterWrap, { transform: [{ scale }] }]}>
+        <View style={[ic.filterCone, { borderTopColor: color }]} />
+        <View style={[ic.filterStem, { backgroundColor: color }]} />
       </View>
     );
   }
@@ -798,6 +877,42 @@ const ic = StyleSheet.create({
     borderTopLeftRadius: 6,
     borderTopRightRadius: 6,
   },
+  phoneWrap: {
+    width: 16,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneArc: {
+    width: 7.5,
+    height: 12,
+    borderLeftWidth: 1.7,
+    borderTopWidth: 1.7,
+    borderBottomWidth: 1.7,
+    borderTopLeftRadius: 4.5,
+    borderBottomLeftRadius: 4.5,
+    transform: [{ rotate: '-35deg' }],
+  },
+  phoneCapTop: {
+    position: 'absolute',
+    top: -1.7,
+    right: -1,
+    width: 2.5,
+    height: 3.5,
+    borderRightWidth: 1.5,
+    borderBottomWidth: 1.5,
+    borderBottomRightRadius: 1.5,
+  },
+  phoneCapBottom: {
+    position: 'absolute',
+    bottom: -1.7,
+    right: -1,
+    width: 2.5,
+    height: 3.5,
+    borderRightWidth: 1.5,
+    borderTopWidth: 1.5,
+    borderTopRightRadius: 1.5,
+  },
   eyeOuter: {
     width: 15,
     height: 10,
@@ -833,6 +948,122 @@ const ic = StyleSheet.create({
   logoutWrap: { width: 14, height: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   logoutDoor: { width: 7, height: 12, borderLeftWidth: 1.6, borderTopWidth: 1.6, borderBottomWidth: 1.6, borderRadius: 1.5 },
   logoutArrow: { width: 7, height: 1.8, marginLeft: -2, borderRadius: 1 },
+  storeWrap: { width: 16, height: 15, alignItems: 'center', justifyContent: 'center' },
+  storeRoof: {
+    width: 14,
+    height: 4.5,
+    borderWidth: 1.5,
+    borderTopLeftRadius: 2,
+    borderTopRightRadius: 2,
+  },
+  storeBody: {
+    width: 12,
+    height: 8.5,
+    borderLeftWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderBottomWidth: 1.5,
+    borderBottomLeftRadius: 1.5,
+    borderBottomRightRadius: 1.5,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  storeDoor: {
+    width: 4.5,
+    height: 4.5,
+    borderTopWidth: 1.3,
+    borderLeftWidth: 1.3,
+    borderRightWidth: 1.3,
+  },
+  pinWrap: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
+  pinHead: {
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    borderWidth: 1.6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinDot: { width: 3.5, height: 3.5, borderRadius: 2 },
+  pinTip: { width: 2, height: 3.5, marginTop: -1, borderBottomLeftRadius: 1, borderBottomRightRadius: 1 },
+  docPage: {
+    width: 12,
+    height: 15,
+    borderWidth: 1.6,
+    borderRadius: 2.5,
+    paddingHorizontal: 2,
+    justifyContent: 'center',
+    gap: 2.5,
+  },
+  docLine: { width: '100%', height: 1.5, borderRadius: 1 },
+  docLineShort: { width: '68%', height: 1.5, borderRadius: 1 },
+  uploadWrap: { width: 15, height: 14, alignItems: 'center', justifyContent: 'center' },
+  uploadArrowHead: {
+    width: 6,
+    height: 6,
+    borderTopWidth: 1.6,
+    borderLeftWidth: 1.6,
+    transform: [{ rotate: '45deg' }],
+    marginBottom: -4,
+  },
+  uploadArrowStem: { width: 1.7, height: 6.5, marginBottom: 1 },
+  uploadTray: {
+    width: 12,
+    height: 4,
+    borderLeftWidth: 1.6,
+    borderRightWidth: 1.6,
+    borderBottomWidth: 1.6,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
+  },
+  saveBox: {
+    width: 14,
+    height: 14,
+    borderWidth: 1.6,
+    borderRadius: 2.5,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 1.5,
+  },
+  saveTop: { width: 6, height: 3.5, borderWidth: 1.2 },
+  saveBottom: { width: 8, height: 4, borderWidth: 1.2 },
+  lockWrap: { width: 14, height: 15, alignItems: 'center', justifyContent: 'center' },
+  lockArc: {
+    width: 7.5,
+    height: 5,
+    borderTopWidth: 1.5,
+    borderLeftWidth: 1.5,
+    borderRightWidth: 1.5,
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
+  },
+  lockBody: {
+    width: 10.5,
+    height: 7.5,
+    borderWidth: 1.5,
+    borderRadius: 2,
+    marginTop: -0.5,
+  },
+  filterWrap: {
+    width: 16,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterCone: {
+    width: 14,
+    height: 0,
+    borderTopWidth: 7,
+    borderLeftWidth: 5,
+    borderLeftColor: 'transparent',
+    borderRightWidth: 5,
+    borderRightColor: 'transparent',
+  },
+  filterStem: {
+    width: 4,
+    height: 5,
+    borderBottomLeftRadius: 1,
+    borderBottomRightRadius: 1,
+  },
 });
 
 const st = StyleSheet.create({

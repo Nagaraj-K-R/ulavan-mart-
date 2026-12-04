@@ -13,40 +13,146 @@ import {
   SellerIcon,
   StatusPill,
 } from './SellerUiKit';
-import { buildPipelineStages } from '../../services/sellerPortalApi';
+import { buildPipelineStages, parseValidDate } from '../../services/sellerPortalApi';
 
-const CHART_BUCKETS = {
-  '7D': {
-    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-    views: [12, 19, 15, 28, 34, 29, 42],
-    enquiries: [1, 2, 1, 3, 4, 3, 5],
-  },
-  '30D': {
-    labels: ['W1', 'W2', 'W3', 'W4'],
-    views: [45, 72, 68, 110],
-    enquiries: [4, 7, 6, 12],
-  },
-  '12M': {
-    labels: ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'],
-    views: [80, 140, 190, 165, 240, 310],
-    enquiries: [8, 14, 21, 18, 28, 36],
-  },
-};
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function PerformanceChartCard({ totalProducts = 0, totalEnquiries = 0 }) {
+function buildRealAnalyticsSeries({
+  range = '7D',
+  products = [],
+  enquiries = [],
+  dashboardData = null,
+}) {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+  let buckets = [];
+  if (range === '7D') {
+    for (let offset = 6; offset >= 0; offset--) {
+      const start = todayStart - offset * MS_PER_DAY;
+      const end = start + MS_PER_DAY - 1;
+      const d = new Date(start);
+      buckets.push({
+        label: WEEKDAYS[d.getDay()],
+        start,
+        end,
+        views: 0,
+        enquiries: 0,
+        listings: 0,
+      });
+    }
+  } else if (range === '30D') {
+    for (let w = 0; w < 4; w++) {
+      const startOffset = w === 0 ? 29 : (3 - w) * 7 + 6;
+      const endOffset = (3 - w) * 7;
+      const start = todayStart - startOffset * MS_PER_DAY;
+      const end = todayStart - endOffset * MS_PER_DAY + MS_PER_DAY - 1;
+      buckets.push({
+        label: `W${w + 1}`,
+        start,
+        end,
+        views: 0,
+        enquiries: 0,
+        listings: 0,
+      });
+    }
+  } else {
+    // 12M grouped into 6 consecutive 2-month periods ending this month
+    for (let p = 5; p >= 0; p--) {
+      const endMonthIdx = now.getMonth() - p * 2;
+      const startDate = new Date(now.getFullYear(), endMonthIdx - 1, 1);
+      const endDate = new Date(now.getFullYear(), endMonthIdx + 1, 0, 23, 59, 59, 999);
+      buckets.push({
+        label: MONTHS[((endMonthIdx % 12) + 12) % 12],
+        start: startDate.getTime(),
+        end: endDate.getTime(),
+        views: 0,
+        enquiries: 0,
+        listings: 0,
+      });
+    }
+  }
+
+  const placeInBucket = (dateVal, updater) => {
+    const parsed = parseValidDate(dateVal);
+    if (!parsed) return;
+    const ts = parsed.getTime();
+    for (const b of buckets) {
+      if (ts >= b.start && ts <= b.end) {
+        updater(b);
+        return;
+      }
+    }
+  };
+
+  for (const prod of products) {
+    const pViews = Number(prod?.views ?? prod?.raw?.views ?? prod?.raw?.viewCount ?? 0) || 0;
+    const createdAt = prod?.createdAt || prod?.raw?.createdAt;
+    placeInBucket(createdAt, (b) => {
+      b.listings += 1;
+      b.views += pViews;
+    });
+  }
+
+  for (const enq of enquiries) {
+    const createdAt = enq?.createdAt || enq?.raw?.createdAt;
+    placeInBucket(createdAt, (b) => {
+      b.enquiries += 1;
+    });
+  }
+
+  const backendSeries = dashboardData?.analytics?.[range];
+  if (Array.isArray(backendSeries) && backendSeries.length > 0) {
+    buckets = backendSeries.map((pt, idx) => ({
+      label: pt.label || buckets[idx]?.label || `${idx + 1}`,
+      views: Number(pt.views ?? pt.count ?? 0) || 0,
+      enquiries: Number(pt.enquiries ?? 0) || 0,
+      listings: Number(pt.listings ?? buckets[idx]?.listings ?? 0) || 0,
+    }));
+  } else {
+    const backendTotalViews = Number(
+      dashboardData?.stats?.totalViews ??
+        dashboardData?.totalViews ??
+        dashboardData?.views ??
+        0
+    );
+    const bucketViewsSum = buckets.reduce((acc, b) => acc + b.views, 0);
+    if (backendTotalViews > bucketViewsSum && buckets.length > 0) {
+      buckets[buckets.length - 1].views += backendTotalViews - bucketViewsSum;
+    }
+  }
+
+  return buckets;
+}
+
+function PerformanceChartCard({
+  products = [],
+  enquiries = [],
+  dashboardData = null,
+}) {
   const [range, setRange] = useState('7D');
   const [selectedIdx, setSelectedIdx] = useState(null);
   const [plotWidth, setPlotWidth] = useState(260);
 
-  const active = CHART_BUCKETS[range];
-  const multiplier = totalProducts > 0 ? Math.max(1, totalProducts) : 1;
-  const values = active.views.map((v) => (totalProducts === 0 ? 0 : v * multiplier));
-  const enqValues = active.enquiries.map((v) =>
-    totalEnquiries === 0 && totalProducts === 0 ? 0 : v
+  const totalProducts = products.length;
+  const totalEnquiries = enquiries.length;
+
+  const buckets = buildRealAnalyticsSeries({
+    range,
+    products,
+    enquiries,
+    dashboardData,
+  });
+
+  const totalViews = buckets.reduce((sum, b) => sum + b.views, 0);
+  const rangeEnquiries = buckets.reduce((sum, b) => sum + b.enquiries, 0);
+  const values = buckets.map((b) =>
+    totalViews > 0 ? b.views : rangeEnquiries > 0 ? b.enquiries : b.listings
   );
 
-  const maxVal = Math.max(10, ...values);
-  const totalViews = values.reduce((a, b) => a + b, 0);
+  const maxVal = Math.max(4, ...values);
 
   const chartHeight = 112;
   const padX = 14;
@@ -54,10 +160,19 @@ function PerformanceChartCard({ totalProducts = 0, totalEnquiries = 0 }) {
   const innerW = Math.max(40, plotWidth - padX * 2);
   const innerH = chartHeight - padY * 2;
 
-  const points = values.map((val, idx) => {
-    const x = padX + (idx / Math.max(1, values.length - 1)) * innerW;
+  const points = buckets.map((b, idx) => {
+    const val = values[idx];
+    const x = padX + (idx / Math.max(1, buckets.length - 1)) * innerW;
     const y = padY + innerH - (val / maxVal) * innerH;
-    return { x, y, val, enq: enqValues[idx], label: active.labels[idx] };
+    return {
+      x,
+      y,
+      val,
+      views: b.views,
+      enq: b.enquiries,
+      listings: b.listings,
+      label: b.label,
+    };
   });
 
   return (
@@ -69,7 +184,7 @@ function PerformanceChartCard({ totalProducts = 0, totalEnquiries = 0 }) {
             <Text style={s.sectionTitle}>Storefront Performance</Text>
             <View style={s.readyBadge}>
               <Text style={s.readyBadgeText}>
-                ↗ {totalProducts > 0 ? 'Live' : 'Ready'}
+                ↗ {totalProducts > 0 || totalEnquiries > 0 || totalViews > 0 ? 'Live' : 'Ready'}
               </Text>
             </View>
           </View>
@@ -174,7 +289,7 @@ function PerformanceChartCard({ totalProducts = 0, totalEnquiries = 0 }) {
           const isSel = selectedIdx === idx;
           return (
             <TouchableOpacity
-              key={pt.label}
+              key={`${pt.label}-${idx}`}
               onPress={() => setSelectedIdx(isSel ? null : idx)}
               style={{
                 position: 'absolute',
@@ -205,9 +320,9 @@ function PerformanceChartCard({ totalProducts = 0, totalEnquiries = 0 }) {
 
       {/* X-Axis Labels */}
       <View style={s.xAxisRow}>
-        {active.labels.map((label, idx) => (
+        {buckets.map((bucket, idx) => (
           <TouchableOpacity
-            key={label}
+            key={`${bucket.label}-${idx}`}
             onPress={() => setSelectedIdx(selectedIdx === idx ? null : idx)}
           >
             <Text
@@ -216,7 +331,7 @@ function PerformanceChartCard({ totalProducts = 0, totalEnquiries = 0 }) {
                 selectedIdx === idx && { color: SELLER_DARK_GREEN, fontWeight: '800' },
               ]}
             >
-              {label}
+              {bucket.label}
             </Text>
           </TouchableOpacity>
         ))}
@@ -225,18 +340,24 @@ function PerformanceChartCard({ totalProducts = 0, totalEnquiries = 0 }) {
       {selectedIdx !== null && points[selectedIdx] && (
         <View style={s.tooltipBar}>
           <Text style={s.tooltipText}>
-            {points[selectedIdx].label}: {points[selectedIdx].val} views ·{' '}
-            {points[selectedIdx].enq} enquiries
+            {points[selectedIdx].label}: {points[selectedIdx].views} views ·{' '}
+            {points[selectedIdx].enq} enquiries · {points[selectedIdx].listings} listings
           </Text>
         </View>
       )}
 
-      {totalProducts === 0 && (
+      {(totalProducts === 0 || (totalViews === 0 && totalEnquiries === 0)) && (
         <View style={s.chartNoteBox}>
           <Text style={s.chartNoteLeft}>
-            Analytics update live once your first product is published.
+            {totalProducts === 0
+              ? 'Analytics update live once your first product is published.'
+              : 'Live data synced — buyer views and enquiries will appear here.'}
           </Text>
-          <Text style={s.chartNoteRight}>0 live listings</Text>
+          <Text style={s.chartNoteRight}>
+            {totalProducts === 0
+              ? '0 live listings'
+              : `${totalProducts} listing${totalProducts === 1 ? '' : 's'}`}
+          </Text>
         </View>
       )}
     </View>
@@ -248,30 +369,47 @@ export default function SellerDashboardView({
   products = [],
   enquiries = [],
   notifications = [],
+  dashboardData = null,
   onNavigate,
   onNavigateProductsWithStatus,
   onSwitchRole,
 }) {
   const [activityTab, setActivityTab] = useState('enquiries');
 
-  const { publishedCount, stages } = buildPipelineStages(products);
+  const { publishedCount, liveCount, stages } = buildPipelineStages(products);
   const newEnqCount = enquiries.filter((e) => e.status === 'New').length;
-  const daysRemaining = profile?.subscription?.daysRemaining || 365;
-  const totalAmount = profile?.subscription?.totalAmount || 365;
+  const repliedEnqCount = enquiries.filter((e) => e.status === 'Replied').length;
+  const daysRemaining = profile?.subscription?.daysRemaining ?? 365;
+  const subStatus = profile?.subscription?.status || 'Active';
+  const totalAmount = profile?.subscription?.totalAmount ?? 365;
+  const unlockedCount = Array.isArray(profile?.unlockedCategories)
+    ? profile.unlockedCategories.filter(Boolean).length
+    : 0;
 
   const checklist = [
-    { key: 'profile', label: 'Account verified', done: true, target: 'profile' },
+    {
+      key: 'profile',
+      label: 'Account verified',
+      done: Boolean(profile?.accountVerified),
+      target: 'profile',
+    },
     {
       key: 'pass',
       label: 'Annual seller pass active',
-      done: true,
+      done: subStatus === 'Active' && daysRemaining > 0,
       target: 'subscription',
     },
     {
-      key: 'product',
-      label: 'Publish first crop listing',
+      key: 'addProduct',
+      label: 'Add first crop listing',
       done: products.length > 0,
       target: 'addProduct',
+    },
+    {
+      key: 'publishProduct',
+      label: 'Publish live to marketplace',
+      done: liveCount > 0,
+      target: products.length > 0 ? 'products' : 'addProduct',
     },
   ];
   const doneCount = checklist.filter((c) => c.done).length;
@@ -322,7 +460,12 @@ export default function SellerDashboardView({
             <Text style={s.heroCheckMark}>✓  </Text>0% Middleman Margin
           </Text>
           <Text style={s.heroCheckRow}>
-            <Text style={s.heroCheckMark}>✓  </Text>Annual Pass Active ({daysRemaining} days left)
+            <Text style={s.heroCheckMark}>✓  </Text>
+            {subStatus === 'Pending Payment'
+              ? 'Annual Pass Pending Payment'
+              : daysRemaining <= 0 || subStatus === 'Expired'
+                ? 'Annual Pass Expired (0 days left)'
+                : `Annual Pass Active (${daysRemaining} ${daysRemaining === 1 ? 'day' : 'days'} left)`}
           </Text>
         </View>
 
@@ -371,7 +514,9 @@ export default function SellerDashboardView({
             <Text style={s.kpiStatusText}>✓ {profile?.accountStatus || 'Active'}</Text>
           </View>
           <Text style={s.kpiSub} numberOfLines={1}>
-            Verified seller account
+            {unlockedCount > 0
+              ? `${unlockedCount} unlocked ${unlockedCount === 1 ? 'category' : 'categories'}`
+              : 'Verified seller account'}
           </Text>
         </TouchableOpacity>
 
@@ -392,11 +537,11 @@ export default function SellerDashboardView({
           <Text style={s.kpiLabel}>Subscription</Text>
           <View style={s.kpiStatusPill}>
             <Text style={s.kpiStatusText}>
-              ✓ {profile?.subscription?.status || 'Active'}
+              ✓ {subStatus}
             </Text>
           </View>
           <Text style={s.kpiSub} numberOfLines={1}>
-            ₹{totalAmount} / year · Active
+            ₹{totalAmount} / year · {daysRemaining}d left
           </Text>
         </TouchableOpacity>
 
@@ -417,7 +562,7 @@ export default function SellerDashboardView({
           <Text style={s.kpiLabel}>Total Products</Text>
           <Text style={s.kpiBigNum}>{products.length}</Text>
           <Text style={s.kpiSub} numberOfLines={1}>
-            {publishedCount} published live
+            {liveCount > 0 ? `${liveCount} live` : `${publishedCount} published live`}
           </Text>
         </TouchableOpacity>
 
@@ -438,15 +583,18 @@ export default function SellerDashboardView({
           <Text style={s.kpiLabel}>Buyer Enquiries</Text>
           <Text style={s.kpiBigNum}>{enquiries.length}</Text>
           <Text style={s.kpiSub} numberOfLines={1}>
-            {newEnqCount} awaiting response
+            {newEnqCount === 0 && repliedEnqCount > 0
+              ? `${repliedEnqCount} replied`
+              : `${newEnqCount} awaiting response`}
           </Text>
         </TouchableOpacity>
       </View>
 
       {/* Storefront Performance Analytics Chart */}
       <PerformanceChartCard
-        totalProducts={products.length}
-        totalEnquiries={enquiries.length}
+        products={products}
+        enquiries={enquiries}
+        dashboardData={dashboardData}
       />
 
       {/* Catalog Pipeline */}
@@ -481,30 +629,16 @@ export default function SellerDashboardView({
                 onPress={() => onNavigateProductsWithStatus(stage.filterStatus)}
                 activeOpacity={0.8}
               >
-                <Text style={s.stageTitle} numberOfLines={1}>
-                  {stage.num} / {stage.label}
-                </Text>
-                <View style={s.stageNumRow}>
-                  <Text style={s.stageCount}>{stage.count}</Text>
+                <View style={s.stageHeadRow}>
                   <View
                     style={[
-                      s.stagePctBadge,
-                      stage.tone === 'warning' && { backgroundColor: '#FEF3C7' },
-                      isLime && { backgroundColor: SELLER_DARK_GREEN },
+                      s.stageDot,
+                      { backgroundColor: stage.dotColor || '#6B7280' },
                     ]}
-                  >
-                    <Text
-                      style={[
-                        s.stagePctText,
-                        stage.tone === 'warning' && { color: '#92400E' },
-                        stage.tone === 'danger' && { color: '#991B1B' },
-                        isLime && { color: '#FFFFFF' },
-                      ]}
-                    >
-                      {stage.pctLabel}
-                    </Text>
-                  </View>
+                  />
+                  <Text style={s.stageTitle}>{stage.label}</Text>
                 </View>
+                <Text style={s.stageCount}>{stage.count}</Text>
               </TouchableOpacity>
             );
           })}
@@ -978,32 +1112,37 @@ const s = StyleSheet.create({
   },
   stageCard: {
     width: '48%',
-    backgroundColor: SELLER_CREAM,
-    borderRadius: 18,
+    minHeight: 88,
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAF3',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(11, 60, 38, 0.1)',
+    borderColor: '#E5E8DC',
     padding: 14,
-    gap: 12,
+    gap: 10,
   },
   stageCardLime: {
-    backgroundColor: 'rgba(197, 243, 64, 0.45)',
-    borderColor: 'rgba(11, 60, 38, 0.15)',
+    backgroundColor: '#ECF8C6',
+    borderColor: '#C5E37A',
+  },
+  stageHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  stageDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   stageTitle: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 1,
-    color: '#4E6D45',
+    flexShrink: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 18,
+    color: '#2F4D37',
   },
-  stageNumRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stageCount: { fontSize: 26, fontWeight: '900', color: SELLER_DARK_GREEN },
-  stagePctBadge: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  stagePctText: { fontSize: 10.5, fontWeight: '800', color: SELLER_DARK_GREEN },
+  stageCount: { fontSize: 25, fontWeight: '800', color: SELLER_DARK_GREEN },
 
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   pctPill: {
