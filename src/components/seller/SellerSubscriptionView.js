@@ -16,15 +16,6 @@ import {
   verifySellerPlanPayment,
 } from '../../services/sellerPortalApi';
 
-const POSSIBLE_STATUSES = [
-  'Active',
-  'Pending Payment',
-  'Expired',
-  'Cancelled',
-  'Suspended',
-  'Failed Payment',
-];
-
 function KpiCardIcon({ type }) {
   if (type === 'checkCircle') {
     return (
@@ -116,7 +107,25 @@ export default function SellerSubscriptionView({
   );
   const [unlockDocs, setUnlockDocs] = useState({});
   const [uploadingDocMap, setUploadingDocMap] = useState({});
+  const [activeBillingPanel, setActiveBillingPanel] = useState(null); // null | 'renew' | 'history'
   const historyY = useRef(0);
+  const pendingScrollTarget = useRef(null);
+
+  const openOrToggleBillingPanel = (panel, { toggle = true } = {}) => {
+    const next = toggle && activeBillingPanel === panel ? null : panel;
+    if (next !== activeBillingPanel) {
+      setActiveBillingPanel(next);
+    }
+    if (next === panel) {
+      if (panel === 'history' && activeBillingPanel === 'history' && historyY.current > 0) {
+        onScrollToHistory?.(historyY.current);
+      } else {
+        pendingScrollTarget.current = panel;
+      }
+    } else if (pendingScrollTarget.current === panel) {
+      pendingScrollTarget.current = null;
+    }
+  };
 
   useEffect(() => {
     if (initialUnlockCategory) {
@@ -755,7 +764,7 @@ export default function SellerSubscriptionView({
               )}
               <TouchableOpacity
                 style={s.switchTabBtn}
-                onPress={() => onScrollToHistory?.(historyY.current)}
+                onPress={() => openOrToggleBillingPanel('history', { toggle: false })}
               >
                 <Text style={s.switchTabBtnText}>Payment History</Text>
               </TouchableOpacity>
@@ -807,137 +816,145 @@ export default function SellerSubscriptionView({
 
         <TouchableOpacity
           style={s.primaryBtn}
-          onPress={handlePay}
-          disabled={processing}
+          onPress={() => openOrToggleBillingPanel('renew')}
         >
           <Text style={s.primaryBtnText}>
-            {processing ? 'Processing...' : 'Renew subscription'}
+            {activeBillingPanel === 'renew' ? 'Hide renew subscription' : 'Renew subscription'}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={s.secondaryBtn}
-          onPress={() => onScrollToHistory?.(historyY.current)}
+          onPress={() => openOrToggleBillingPanel('history')}
         >
-          <Text style={s.secondaryBtnText}>View payment history</Text>
-        </TouchableOpacity>
-
-        <View style={s.statusesBlock}>
-          <Text style={s.statusesLabel}>Possible subscription statuses</Text>
-          <View style={s.statusesWrap}>
-            {POSSIBLE_STATUSES.map((item) => (
-              <StatusPill key={item} status={item} compact />
-            ))}
-          </View>
-        </View>
-      </View>
-
-      {/* Renew or Buy Plan Card */}
-      <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Renew or buy plan</Text>
-        </View>
-
-        <View style={s.planOption}>
-          <View style={s.planLeft}>
-            <View style={s.radioOuter}>
-              <View style={s.radioInner} />
-            </View>
-            <Text style={s.planName}>Seller plan · {sub.duration}</Text>
-          </View>
-          <Text style={s.planPrice}>{priceDisplay}</Text>
-        </View>
-
-        <View style={s.breakdown}>
-          <View style={s.rowBetween}>
-            <Text style={s.muted}>Subtotal</Text>
-            <Text style={s.muted}>{priceDisplay}</Text>
-          </View>
-          <View style={[s.rowBetween, s.totalRow]}>
-            <Text style={s.totalLabel}>Total payable</Text>
-            <Text style={s.totalLabel}>{priceDisplay}</Text>
-          </View>
-        </View>
-
-        <TouchableOpacity
-          style={[s.primaryBtn, processing && { opacity: 0.65 }]}
-          disabled={processing}
-          onPress={handlePay}
-        >
-          <Text style={s.primaryBtnText}>
-            {processing ? 'Processing...' : `Pay ${priceDisplay}`}
+          <Text style={s.secondaryBtnText}>
+            {activeBillingPanel === 'history' ? 'Hide payment history' : 'View payment history'}
           </Text>
         </TouchableOpacity>
-
-        {!!notice && (
-          <View style={s.noticeBox}>
-            <Text style={s.noticeText}>{notice}</Text>
-          </View>
-        )}
-
-        <Text style={s.helperNote}>
-          You will be taken to the secure payment gateway. Your subscription activates after payment is confirmed.
-        </Text>
       </View>
 
-      {/* Payment History Table */}
-      <View
-        style={s.card}
-        onLayout={(e) => {
-          historyY.current = e.nativeEvent.layout.y;
-        }}
-      >
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Payment history</Text>
-          <Text style={s.headTag}>Invoices &amp; Records</Text>
-        </View>
-
-        {paymentHistory.length === 0 ? (
-          <View style={s.emptyHistory}>
-            <Text style={s.emptyHistoryText}>No payment records found yet.</Text>
+      {/* Renew or Buy Plan Card (shown only after clicking Renew subscription) */}
+      {activeBillingPanel === 'renew' && (
+        <View
+          style={s.card}
+          onLayout={(e) => {
+            if (pendingScrollTarget.current === 'renew') {
+              pendingScrollTarget.current = null;
+              onScrollToHistory?.(e.nativeEvent.layout.y);
+            }
+          }}
+        >
+          <View style={s.cardHead}>
+            <Text style={s.cardTitle}>Renew or buy plan</Text>
           </View>
-        ) : (
-          <View style={{ gap: 10 }}>
-            {paymentHistory.map((item) => (
-              <View key={item.id} style={s.historyCard}>
-                <View style={s.rowBetween}>
-                  <View>
-                    <Text style={s.historyAmount}>{item.amount}</Text>
-                    <Text style={s.historyMeta}>
-                      {item.date} · {item.paymentType}
-                    </Text>
-                  </View>
-                  <StatusPill status={item.status} compact />
-                </View>
-                <View style={s.historySubBox}>
-                  <Text style={s.historyDetails}>{item.subscriptionDetails}</Text>
-                  <View style={s.rowBetween}>
-                    <Text style={[s.historyTxn, { flex: 1 }]}>TXN: {item.transactionId}</Text>
-                    <TouchableOpacity
-                      onPress={() => {
-                        Share.share({
-                          title: 'Ulavan Mart Payment Receipt',
-                          message:
-                            `Ulavan Mart — Payment Receipt\n` +
-                            `Seller: ${profile?.businessName || 'Seller'}\n` +
-                            `Date: ${item.date}\n` +
-                            `Amount: ${item.amount}\n` +
-                            `Payment Type: ${item.paymentType}\n` +
-                            `Status: ${item.status}\n` +
-                            `Transaction ID: ${item.transactionId}\n` +
-                            `Details: ${item.subscriptionDetails}`,
-                        }).catch(() => {});
-                      }}
-                    >
-                      <Text style={s.downloadReceiptLink}>Download receipt</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+
+          <View style={s.planOption}>
+            <View style={s.planLeft}>
+              <View style={s.radioOuter}>
+                <View style={s.radioInner} />
               </View>
-            ))}
+              <Text style={s.planName}>Seller plan · {sub.duration}</Text>
+            </View>
+            <Text style={s.planPrice}>{priceDisplay}</Text>
           </View>
-        )}
-      </View>
+
+          <View style={s.breakdown}>
+            <View style={s.rowBetween}>
+              <Text style={s.muted}>Subtotal</Text>
+              <Text style={s.muted}>{priceDisplay}</Text>
+            </View>
+            <View style={[s.rowBetween, s.totalRow]}>
+              <Text style={s.totalLabel}>Total payable</Text>
+              <Text style={s.totalLabel}>{priceDisplay}</Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={[s.primaryBtn, processing && { opacity: 0.65 }]}
+            disabled={processing}
+            onPress={handlePay}
+          >
+            <Text style={s.primaryBtnText}>
+              {processing ? 'Processing...' : `Pay ${priceDisplay}`}
+            </Text>
+          </TouchableOpacity>
+
+          {!!notice && (
+            <View style={s.noticeBox}>
+              <Text style={s.noticeText}>{notice}</Text>
+            </View>
+          )}
+
+          <Text style={s.helperNote}>
+            You will be taken to the secure payment gateway. Your subscription activates after payment is confirmed.
+          </Text>
+        </View>
+      )}
+
+      {/* Payment History Table (shown only after clicking View payment history) */}
+      {activeBillingPanel === 'history' && (
+        <View
+          style={s.card}
+          onLayout={(e) => {
+            historyY.current = e.nativeEvent.layout.y;
+            if (pendingScrollTarget.current === 'history') {
+              pendingScrollTarget.current = null;
+              onScrollToHistory?.(e.nativeEvent.layout.y);
+            }
+          }}
+        >
+          <View style={s.cardHead}>
+            <Text style={s.cardTitle}>Payment history</Text>
+            <Text style={s.headTag}>Invoices &amp; Records</Text>
+          </View>
+
+          {paymentHistory.length === 0 ? (
+            <View style={s.emptyHistory}>
+              <Text style={s.emptyHistoryText}>No payment records found yet.</Text>
+            </View>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {paymentHistory.map((item) => (
+                <View key={item.id} style={s.historyCard}>
+                  <View style={s.rowBetween}>
+                    <View>
+                      <Text style={s.historyAmount}>{item.amount}</Text>
+                      <Text style={s.historyMeta}>
+                        {item.date} · {item.paymentType}
+                      </Text>
+                    </View>
+                    <StatusPill status={item.status} compact />
+                  </View>
+                  <View style={s.historySubBox}>
+                    <Text style={s.historyDetails}>{item.subscriptionDetails}</Text>
+                    <View style={s.rowBetween}>
+                      <Text style={[s.historyTxn, { flex: 1 }]}>TXN: {item.transactionId}</Text>
+                      <TouchableOpacity
+                        onPress={() => {
+                          Share.share({
+                            title: 'Ulavan Mart Payment Receipt',
+                            message:
+                              `Ulavan Mart — Payment Receipt\n` +
+                              `Seller: ${profile?.businessName || 'Seller'}\n` +
+                              `Date: ${item.date}\n` +
+                              `Amount: ${item.amount}\n` +
+                              `Payment Type: ${item.paymentType}\n` +
+                              `Status: ${item.status}\n` +
+                              `Transaction ID: ${item.transactionId}\n` +
+                              `Details: ${item.subscriptionDetails}`,
+                          }).catch(() => {});
+                        }}
+                      >
+                        <Text style={s.downloadReceiptLink}>Download receipt</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
 
       {checkoutOrder && (
         <BuyerCheckout
@@ -1052,15 +1069,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   secondaryBtnText: { color: '#38463D', fontSize: 13.5, fontWeight: '700' },
-
-  statusesBlock: {
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F0ECE4',
-    gap: 8,
-  },
-  statusesLabel: { fontSize: 12, fontWeight: '600', color: '#66756B' },
-  statusesWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 
   planOption: {
     borderWidth: 1.5,
