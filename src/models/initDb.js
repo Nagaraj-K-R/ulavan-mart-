@@ -726,6 +726,186 @@ export const initAllTables = async () => {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_enquiry_messages_enquiry ON public.enquiry_messages(enquiry_id);
+
+      -- 8. Dynamic Buyer Classifications Table (BRD 5.6)
+      CREATE TABLE IF NOT EXISTS public.buyer_categories (
+        id VARCHAR(64) PRIMARY KEY,
+        code VARCHAR(64) UNIQUE,
+        name VARCHAR(100) NOT NULL UNIQUE,
+        description TEXT,
+        plan_id VARCHAR(50) NOT NULL DEFAULT 'BUYER_ANNUAL',
+        subcategories JSONB NOT NULL DEFAULT '[]'::jsonb,
+        required_documents JSONB NOT NULL DEFAULT '[]'::jsonb,
+        onboarding_schema JSONB NOT NULL DEFAULT '[]'::jsonb,
+        requires_business_name BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+      );
+
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'buyer_categories'
+            AND column_name = 'requires_business_name'
+        ) THEN
+          ALTER TABLE public.buyer_categories
+            ADD COLUMN requires_business_name BOOLEAN NOT NULL DEFAULT TRUE;
+
+          UPDATE public.buyer_categories
+          SET requires_business_name = FALSE
+          WHERE id = 'cat_buyer_individual';
+        END IF;
+      END $$;
+
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'fk_buyer_categories_plan'
+        ) THEN
+          ALTER TABLE public.buyer_categories
+            ADD CONSTRAINT fk_buyer_categories_plan FOREIGN KEY (plan_id)
+            REFERENCES public.membership_plans(id)
+            ON UPDATE CASCADE
+            ON DELETE RESTRICT;
+        END IF;
+      END $$;
+
+      INSERT INTO public.buyer_categories (
+        id, code, name, description, plan_id, subcategories, required_documents, onboarding_schema, requires_business_name, sort_order, is_active
+      ) VALUES
+        (
+          'cat_buyer_individual',
+          'Individual',
+          'Individual Buyer / Consumer',
+          'Direct household and personal consumers buying fresh farm produce.',
+          'BUYER_ANNUAL',
+          '["Fresh Vegetables", "Fruits", "Rice & Cereals", "Millets & Pulses", "Spices & Condiments", "Coconut & Oilseeds", "Dairy Products", "Organic Produce"]'::jsonb,
+          '[]'::jsonb,
+          '[]'::jsonb,
+          FALSE,
+          1,
+          TRUE
+        ),
+        (
+          'cat_buyer_business',
+          'Business',
+          'Business / Mandi Trader',
+          'Commercial wholesalers, traders, and distribution networks.',
+          'BUYER_ANNUAL',
+          '["Mandi Wholesale Commission Agent", "Commercial Grain Merchant", "Vegetable & Fruit Wholesaler", "Commodity Exporter", "Food Distribution Network"]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb,
+          TRUE,
+          2,
+          TRUE
+        ),
+        (
+          'cat_buyer_manufacturer',
+          'Manufacturer',
+          'Industrial Manufacturer',
+          'Food, textile, starch, cattle feed, and bio-product manufacturers sourcing agri raw materials.',
+          'BUYER_ANNUAL',
+          '["Food & Beverage", "Textiles & Cotton", "Animal & Cattle Feed", "Herbal & Ayurvedic Extracts", "Starch & Derivatives", "Bio-Energy"]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"manufacturing_category","label":"Manufacturing Category","type":"select","required":false,"options":["Food & Beverage","Textiles & Cotton","Animal & Cattle Feed","Herbal & Ayurvedic Extracts","Starch & Derivatives","Bio-Energy"]},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"company_gstin","followUpLabel":"Company GSTIN (15 Digits)"}]'::jsonb,
+          TRUE,
+          3,
+          TRUE
+        ),
+        (
+          'cat_buyer_food_processor',
+          'Food Processor',
+          'Food Processor & Commercial Kitchen',
+          'Food processing units, rice/oil mills, hotels, and catering operations.',
+          'BUYER_ANNUAL',
+          '["Hotels, Restaurants & Catering (HoReCa)", "Cloud Kitchen", "Rice & Oil Milling Units", "Pickle & Food Processing Unit"]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb,
+          TRUE,
+          4,
+          TRUE
+        ),
+        (
+          'cat_buyer_bakery',
+          'Bakery or Food Business',
+          'Bakery or Food Business',
+          'Commercial bakeries, confectionery, and specialty food makers.',
+          'BUYER_ANNUAL',
+          '["Commercial Bakery", "Millet & Organic Snacks", "Confectionery & Sweets", "Ready-to-Eat Food Makers"]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb,
+          TRUE,
+          5,
+          TRUE
+        ),
+        (
+          'cat_buyer_reseller',
+          'Reseller',
+          'Reseller / Grocery Shop',
+          'Supermarkets, retail fruit & vegetable outlets, and local grocery merchants.',
+          'BUYER_ANNUAL',
+          '["Retail Grocery / Supermarket", "Vegetable & Fruit Retail Outlet", "Organic Specialty Store", "Online Direct Reseller", "Neighborhood Kirana Store"]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"reseller_type","label":"Reseller Type","type":"select","required":false,"options":["Mandi Wholesale Commission Agent","Retail Grocery / Supermarket","Vegetable Vendor Group","Mobile Delivery Van"]}]'::jsonb,
+          TRUE,
+          6,
+          TRUE
+        ),
+        (
+          'cat_buyer_other',
+          'Other',
+          'Other Institutional Buyers',
+          'Hostels, educational trusts, corporate canteens, NGOs, and government buyers.',
+          'BUYER_ANNUAL',
+          '["School & College Hostels", "Corporate Mess & Canteens", "Hospital & Healthcare Mess", "Government Procurement Agencies"]'::jsonb,
+          '[]'::jsonb,
+          '[{"key":"applicant_category_sector","label":"Applicant Category / Sector","type":"text","required":false},{"key":"purpose_of_agricultural_purchase","label":"Purpose of Agricultural Purchase","type":"text","required":false}]'::jsonb,
+          TRUE,
+          7,
+          TRUE
+        )
+      ON CONFLICT (id) DO NOTHING;
+
+      -- One-time seed of baseline buyer onboarding_schema if all built-in rows are still empty
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1
+          FROM public.buyer_categories
+          WHERE id IN (
+            'cat_buyer_business',
+            'cat_buyer_manufacturer',
+            'cat_buyer_food_processor',
+            'cat_buyer_bakery',
+            'cat_buyer_reseller',
+            'cat_buyer_other'
+          )
+          AND jsonb_array_length(onboarding_schema) > 0
+        ) THEN
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"business_enterprise_name","label":"Business / Enterprise Name","type":"text","required":true},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_business';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"legal_company_name","label":"Legal Company Name","type":"text","required":true},{"key":"manufacturing_category","label":"Manufacturing Category","type":"select","required":false,"options":["Food & Beverage","Textiles & Cotton","Animal & Cattle Feed","Herbal & Ayurvedic Extracts","Starch & Derivatives","Bio-Energy"]},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"company_gstin","followUpLabel":"Company GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_manufacturer';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"processing_unit_business_name","label":"Processing Unit / Business Name","type":"text","required":true},{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_food_processor';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"bakery_food_business_name","label":"Bakery / Food Business Name","type":"text","required":true},{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_bakery';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"shop_mandi_stall_name","label":"Shop / Mandi Stall Name","type":"text","required":true},{"key":"reseller_type","label":"Reseller Type","type":"select","required":false,"options":["Mandi Wholesale Commission Agent","Retail Grocery / Supermarket","Vegetable Vendor Group","Mobile Delivery Van"]}]'::jsonb WHERE id = 'cat_buyer_reseller';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"organization_applicant_name","label":"Organization / Applicant Name","type":"text","required":true},{"key":"applicant_category_sector","label":"Applicant Category / Sector","type":"text","required":false},{"key":"purpose_of_agricultural_purchase","label":"Purpose of Agricultural Purchase","type":"text","required":false}]'::jsonb WHERE id = 'cat_buyer_other';
+        END IF;
+      END $$;
+
+      ALTER TABLE public.buyer_profiles
+        ADD COLUMN IF NOT EXISTS buyer_category_id VARCHAR(64) REFERENCES public.buyer_categories(id) ON DELETE RESTRICT;
+
+      UPDATE public.buyer_profiles bp
+      SET buyer_category_id = bc.id
+      FROM public.buyer_categories bc
+      WHERE bp.buyer_category_id IS NULL
+        AND (LOWER(TRIM(bp.buyer_type)) = LOWER(TRIM(bc.code)) OR LOWER(TRIM(bp.buyer_type)) = LOWER(TRIM(bc.name)));
+
+      CREATE INDEX IF NOT EXISTS idx_buyer_profiles_category_id ON public.buyer_profiles(buyer_category_id);
     `);
 
     console.log('[DATABASE] Migration completed successfully in Supabase.');

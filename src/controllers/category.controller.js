@@ -4,9 +4,9 @@ import * as categoryService from '../services/category.service.js';
  * GET /api/v1/categories (Public/Authenticated)
  * Returns active categories for Onboarding, Add Product, and Buyer Discovery
  */
-export const getActiveCategories = async (_req, res) => {
+export const getActiveCategories = async (req, res) => {
     try {
-        const data = await categoryService.getActiveCategoriesService();
+        const data = await categoryService.getActiveCategoriesService(req.query?.role);
         return res.status(200).json({ success: true, data });
     } catch (err) {
         return res.status(err.statusCode || 500).json({
@@ -19,9 +19,9 @@ export const getActiveCategories = async (_req, res) => {
 /**
  * GET /api/v1/admin/categories (Admin Portal)
  */
-export const getAllCategoriesAdmin = async (_req, res) => {
+export const getAllCategoriesAdmin = async (req, res) => {
     try {
-        const data = await categoryService.getAllCategoriesAdminService();
+        const data = await categoryService.getAllCategoriesAdminService(req.query?.role);
         return res.status(200).json({ success: true, data });
     } catch (err) {
         return res.status(err.statusCode || 500).json({
@@ -36,7 +36,7 @@ export const getAllCategoriesAdmin = async (_req, res) => {
  */
 export const createCategory = async (req, res) => {
     try {
-        const data = await categoryService.createCategoryService(req.body);
+        const data = await categoryService.createCategoryService(req.body, req.query?.role || req.body?.role);
         return res.status(201).json({
             success: true,
             message: 'Category created successfully.',
@@ -55,7 +55,11 @@ export const createCategory = async (req, res) => {
  */
 export const updateCategory = async (req, res) => {
     try {
-        const data = await categoryService.updateCategoryService(req.params.id, req.body);
+        const data = await categoryService.updateCategoryService(
+            req.params.id,
+            req.body,
+            req.query?.role || req.body?.role
+        );
         return res.status(200).json({
             success: true,
             message: 'Category updated successfully.',
@@ -76,7 +80,8 @@ export const toggleCategoryStatus = async (req, res) => {
     try {
         const data = await categoryService.toggleCategoryStatusService(
             req.params.id,
-            req.body?.isActive
+            req.body?.isActive,
+            req.query?.role || req.body?.role
         );
         return res.status(200).json({
             success: true,

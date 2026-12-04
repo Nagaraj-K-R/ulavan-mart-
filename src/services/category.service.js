@@ -1,6 +1,36 @@
 import crypto from 'node:crypto';
 import * as categoryRepository from '../repositories/category.repository.js';
 
+const normalizeRequiredDocuments = (docs = []) => {
+  if (!Array.isArray(docs)) return [];
+  const seen = new Set();
+  const normalized = [];
+
+  for (const item of docs) {
+    if (item && typeof item === 'object') {
+      const type = String(item.type || item.documentType || item.code || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      if (!type || seen.has(type)) continue;
+      seen.add(type);
+      normalized.push({ type, required: Boolean(item.required) });
+    } else {
+      const type = String(item || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      if (!type || seen.has(type)) continue;
+      seen.add(type);
+      normalized.push(type);
+    }
+  }
+
+  return normalized;
+};
+
 /**
  * Normalizes dynamic form_schema array submitted by Admin
  * Ensures every field has a safe snake/camel key, label, valid input type, and boolean required flag
@@ -36,32 +66,55 @@ const normalizeFormSchema = (schema = []) => {
     });
 };
 
+const normalizeRole = (role = 'seller') =>
+  String(role || 'seller').trim().toLowerCase() === 'buyer' ? 'buyer' : 'seller';
+
+const resolveCategoryTarget = async (id, roleInput) => {
+  if (roleInput) {
+    const role = normalizeRole(roleInput);
+    const existing = await categoryRepository.findById(id, role);
+    return { existing, role };
+  }
+
+  const primaryRole = String(id || '').startsWith('cat_buyer_') ? 'buyer' : 'seller';
+  const fallbackRole = primaryRole === 'buyer' ? 'seller' : 'buyer';
+
+  const primary = await categoryRepository.findById(id, primaryRole);
+  if (primary) return { existing: primary, role: primaryRole };
+
+  const secondary = await categoryRepository.findById(id, fallbackRole);
+  return { existing: secondary, role: fallbackRole };
+};
+
+const enrichCategoryWithPrice = (cat) => ({
+  ...cat,
+  formSchema: Array.isArray(cat.formSchema) ? cat.formSchema : [],
+  priceRupees: cat.priceInPaise ? Math.round(cat.priceInPaise / 100) : 365,
+});
+
 /**
  * Public: Get all active categories with pricing, subcategories, required docs, and dynamic form fields
  */
-export const getActiveCategoriesService = async () => {
-  const rows = await categoryRepository.findAllActiveWithPlans();
-  return rows.map((cat) => ({
-    ...cat,
-    priceRupees: cat.priceInPaise ? Math.round(cat.priceInPaise / 100) : 365,
-  }));
+export const getActiveCategoriesService = async (roleInput = 'seller') => {
+  const role = normalizeRole(roleInput);
+  const rows = await categoryRepository.findAllActiveWithPlans(role);
+  return rows.map(enrichCategoryWithPrice);
 };
 
 /**
  * Admin: Get all categories (active + inactive)
  */
-export const getAllCategoriesAdminService = async () => {
-  const rows = await categoryRepository.findAllWithPlans();
-  return rows.map((cat) => ({
-    ...cat,
-    priceRupees: cat.priceInPaise ? Math.round(cat.priceInPaise / 100) : 365,
-  }));
+export const getAllCategoriesAdminService = async (roleInput = 'seller') => {
+  const role = normalizeRole(roleInput);
+  const rows = await categoryRepository.findAllWithPlans(role);
+  return rows.map(enrichCategoryWithPrice);
 };
 
 /**
- * Admin: Create a new category with dynamic form_schema & required_documents
+ * Admin: Create a new category with dynamic schemas & required_documents
  */
-export const createCategoryService = async (payload = {}) => {
+export const createCategoryService = async (payload = {}, roleInput) => {
+  const role = normalizeRole(roleInput || payload.role);
   const name = String(payload.name || '').trim();
   if (!name) {
     const error = new Error('Category name is required.');
@@ -74,40 +127,44 @@ export const createCategoryService = async (payload = {}) => {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
 
-  const id = `cat_${slug}_${crypto.randomInt(100, 999)}`;
+  const prefix = role === 'buyer' ? 'cat_buyer_' : 'cat_';
+  const id = `${prefix}${slug}_${crypto.randomInt(100, 999)}`;
   const code = String(payload.code || slug.toUpperCase()).trim().toUpperCase();
 
   const subcategories = Array.isArray(payload.subcategories)
     ? payload.subcategories.map((s) => String(s).trim()).filter(Boolean)
     : [];
 
-  const requiredDocuments = Array.isArray(payload.requiredDocuments)
-    ? payload.requiredDocuments.map((d) => String(d).trim().toUpperCase()).filter(Boolean)
-    : [];
+  const requiredDocuments = normalizeRequiredDocuments(payload.requiredDocuments);
 
-  const formSchema = normalizeFormSchema(payload.formSchema);
   const onboardingSchema = normalizeFormSchema(payload.onboardingSchema);
-
-  return await categoryRepository.createCategory({
+  const insertData = {
     id,
     code,
     name,
     description: payload.description ? String(payload.description).trim() : null,
-    planId: payload.planId || 'SELLER_ANNUAL',
+    planId: payload.planId || (role === 'buyer' ? 'BUYER_ANNUAL' : 'SELLER_ANNUAL'),
     subcategories,
     requiredDocuments,
-    formSchema,
+    ...(role === 'seller'
+      ? { formSchema: normalizeFormSchema(payload.formSchema) }
+      : {
+          requiresBusinessName:
+            payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
+        }),
     onboardingSchema,
     sortOrder: Number.isFinite(Number(payload.sortOrder)) ? Number(payload.sortOrder) : 0,
     isActive: payload.isActive !== false,
-  });
+  };
+
+  return await categoryRepository.createCategory(insertData, role);
 };
 
 /**
  * Admin: Update an existing category
  */
-export const updateCategoryService = async (id, payload = {}) => {
-  const existing = await categoryRepository.findById(id);
+export const updateCategoryService = async (id, payload = {}, roleInput) => {
+  const { existing, role } = await resolveCategoryTarget(id, roleInput || payload.role);
   if (!existing) {
     const error = new Error('Category not found.');
     error.statusCode = 404;
@@ -125,23 +182,26 @@ export const updateCategoryService = async (id, payload = {}) => {
     updates.subcategories = payload.subcategories.map((s) => String(s).trim()).filter(Boolean);
   }
   if (Array.isArray(payload.requiredDocuments)) {
-    updates.requiredDocuments = payload.requiredDocuments.map((d) => String(d).trim().toUpperCase()).filter(Boolean);
+    updates.requiredDocuments = normalizeRequiredDocuments(payload.requiredDocuments);
   }
-  if (Array.isArray(payload.formSchema)) {
+  if (role === 'seller' && Array.isArray(payload.formSchema)) {
     updates.formSchema = normalizeFormSchema(payload.formSchema);
+  }
+  if (role === 'buyer' && payload.requiresBusinessName !== undefined) {
+    updates.requiresBusinessName = Boolean(payload.requiresBusinessName);
   }
   if (Array.isArray(payload.onboardingSchema)) {
     updates.onboardingSchema = normalizeFormSchema(payload.onboardingSchema);
   }
 
-  return await categoryRepository.updateCategory(id, updates);
+  return await categoryRepository.updateCategory(id, updates, role);
 };
 
 /**
- * Admin: Soft toggle category active/inactive (never breaks existing products)
+ * Admin: Soft toggle category active/inactive (never breaks existing records)
  */
-export const toggleCategoryStatusService = async (id, isActive) => {
-  const existing = await categoryRepository.findById(id);
+export const toggleCategoryStatusService = async (id, isActive, roleInput) => {
+  const { existing, role } = await resolveCategoryTarget(id, roleInput);
   if (!existing) {
     const error = new Error('Category not found.');
     error.statusCode = 404;
@@ -149,5 +209,5 @@ export const toggleCategoryStatusService = async (id, isActive) => {
   }
 
   const nextState = typeof isActive === 'boolean' ? isActive : !existing.isActive;
-  return await categoryRepository.updateCategory(id, { isActive: nextState });
+  return await categoryRepository.updateCategory(id, { isActive: nextState }, role);
 };

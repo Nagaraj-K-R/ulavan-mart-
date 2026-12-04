@@ -307,18 +307,48 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
 
 /**
  * Helper: Extract unified search attributes and category-specific details
- * across all 7 dynamic buyer classifications with zero data loss.
+ * across dynamic PostgreSQL buyer_categories with zero data loss.
  * @param {string} subType
  * @param {object} profile
- * @returns {object}
+ * @param {Array<object>} [cachedCategories]
+ * @returns {Promise<object>}
  */
-export const extractBuyerProfile = (subType, profile = {}) => {
-  const buyerType = String(subType || profile.buyerType || BUYER_TYPES.INDIVIDUAL).trim();
+export const extractBuyerProfile = async (subType, profile = {}, cachedCategories = null) => {
+  const rawType = String(subType || profile.buyerType || BUYER_TYPES.INDIVIDUAL).trim();
+
+  const activeBuyerCategories =
+    Array.isArray(cachedCategories) && cachedCategories.length > 0
+      ? cachedCategories
+      : await categoryRepository.findAllActiveWithPlans('buyer');
+
+  const lookupKey = String(profile.buyerCategoryId || rawType).trim().toLowerCase();
+  let matchedCategory = activeBuyerCategories.find(
+    (c) =>
+      String(c.id || '').toLowerCase() === lookupKey ||
+      String(c.code || '').toLowerCase() === lookupKey ||
+      String(c.name || '').trim().toLowerCase() === rawType.toLowerCase()
+  );
+
+  if (!matchedCategory) {
+    matchedCategory = await categoryRepository.findBuyerByIdentifier(profile.buyerCategoryId || rawType);
+  }
+
+  const buyerType = matchedCategory?.code || matchedCategory?.name || rawType;
+  const buyerCategoryName = matchedCategory?.name || buyerType;
+  const buyerCategoryId = matchedCategory?.id || null;
+  const requiresBusinessName = matchedCategory
+    ? matchedCategory.requiresBusinessName !== false
+    : buyerType !== BUYER_TYPES.INDIVIDUAL;
 
   const district = profile.district || null;
   const city = profile.city || null;
   const pinCode = profile.pinCode || profile.pincode || null;
   const address = profile.address || null;
+
+  const onboardingDetails =
+    profile.onboardingDetails && typeof profile.onboardingDetails === 'object'
+      ? profile.onboardingDetails
+      : {};
 
   let businessName = '';
   let targetCommodities = '';
@@ -326,11 +356,14 @@ export const extractBuyerProfile = (subType, profile = {}) => {
   let isGst = false;
   let gstin = null;
   let fssaiNumber = null;
-  const categoryDetails = {};
+  const categoryDetails = {
+    ...onboardingDetails,
+    ...(buyerCategoryId ? { buyerCategoryId, buyerCategoryName } : {}),
+  };
 
   switch (buyerType) {
     case BUYER_TYPES.INDIVIDUAL: {
-      businessName = profile.userName || profile.name || profile.businessName || 'Individual Household Buyer';
+      businessName = null;
       const comms = Array.isArray(profile.individualCommodities)
         ? profile.individualCommodities
         : (profile.commodities || []);
@@ -450,11 +483,28 @@ export const extractBuyerProfile = (subType, profile = {}) => {
 
     case BUYER_TYPES.OTHER:
     default: {
-      businessName = profile.otherOrgName || profile.businessName || 'Institutional Food Buyer';
-      targetCommodities = profile.otherItemsNeeded || '';
-      procurementVolume = null;
-      isGst = profile.otherIsGst === 'Yes' || Boolean(profile.isGst);
-      gstin = profile.otherGstin || profile.gstin || null;
+      const fallbackComms = Array.isArray(profile.businessCommodities)
+        ? profile.businessCommodities
+        : Array.isArray(profile.commodities)
+          ? profile.commodities
+          : [];
+      const fallbackCommsText = fallbackComms.join(', ');
+
+      businessName =
+        profile.otherOrgName ||
+        profile.businessName ||
+        profile.companyName ||
+        profile.shopName ||
+        profile.userName ||
+        (buyerType === BUYER_TYPES.OTHER ? 'Institutional Food Buyer' : `${buyerType} Buyer`);
+      targetCommodities =
+        profile.otherItemsNeeded || profile.targetCommodities || fallbackCommsText || '';
+      procurementVolume = profile.procurementVolume || profile.businessVolume || profile.volume || null;
+      isGst =
+        profile.otherIsGst === 'Yes' ||
+        profile.businessIsGst === 'Yes' ||
+        Boolean(profile.isGst);
+      gstin = profile.otherGstin || profile.businessGstin || profile.gstin || null;
       fssaiNumber = profile.fssaiNumber || null;
 
       categoryDetails.otherOrgName = profile.otherOrgName || null;
@@ -463,13 +513,81 @@ export const extractBuyerProfile = (subType, profile = {}) => {
       categoryDetails.otherItemsNeeded = profile.otherItemsNeeded || null;
       categoryDetails.otherIsGst = profile.otherIsGst || (isGst ? 'Yes' : 'No');
       categoryDetails.otherGstin = gstin;
+
+      if (profile.businessName !== undefined) categoryDetails.businessName = profile.businessName || null;
+      if (profile.businessConstitution !== undefined) {
+        categoryDetails.businessConstitution = profile.businessConstitution || null;
+      }
+      if (profile.businessDesignation !== undefined) {
+        categoryDetails.businessDesignation = profile.businessDesignation || null;
+      }
+      if (fallbackComms.length > 0) categoryDetails.businessCommodities = fallbackComms;
+      if (profile.businessVolume !== undefined) categoryDetails.businessVolume = profile.businessVolume || null;
+      if (profile.businessPaymentTerms !== undefined) {
+        categoryDetails.businessPaymentTerms = profile.businessPaymentTerms || null;
+      }
+      if (profile.businessIsGst !== undefined) {
+        categoryDetails.businessIsGst = profile.businessIsGst || (isGst ? 'Yes' : 'No');
+      }
+      if (profile.businessGstin !== undefined) categoryDetails.businessGstin = profile.businessGstin || gstin;
       break;
     }
   }
 
+  if (!isGst) {
+    isGst =
+      onboardingDetails.isGstRegistered === 'Yes' ||
+      onboardingDetails.are_you_gst_registered === 'Yes' ||
+      Object.entries(onboardingDetails).some(([k, v]) => /gst/i.test(k) && v === 'Yes') ||
+      profile.businessIsGst === 'Yes' ||
+      Boolean(profile.isGst);
+  }
+  if (!gstin) {
+    const dynamicGstinEntry = Object.entries(onboardingDetails).find(
+      ([k, v]) => /gstin|gst_number|gst_no/i.test(k) && typeof v === 'string' && v.trim()
+    );
+    gstin =
+      onboardingDetails.gstin ||
+      onboardingDetails.gstin_number ||
+      onboardingDetails.company_gstin ||
+      dynamicGstinEntry?.[1]?.trim() ||
+      profile.businessGstin ||
+      profile.gstin ||
+      null;
+  }
+  if (!fssaiNumber) {
+    const dynamicFssaiEntry = Object.entries(onboardingDetails).find(
+      ([k, v]) => /fssai/i.test(k) && typeof v === 'string' && v.trim() && v !== 'Yes' && v !== 'No'
+    );
+    fssaiNumber =
+      onboardingDetails.fssaiNumber ||
+      onboardingDetails.fssai_license_number ||
+      dynamicFssaiEntry?.[1]?.trim() ||
+      profile.fssaiNumber ||
+      null;
+  }
+
+  const explicitBusinessName =
+    profile.businessName?.trim() ||
+    profile.otherOrgName?.trim() ||
+    profile.companyName?.trim() ||
+    profile.shopName?.trim() ||
+    null;
+  const dynamicBusinessEntry = Object.entries(onboardingDetails).find(
+    ([k, v]) =>
+      /name|company|enterprise|shop|stall|org|unit|bakery|entity/i.test(k) &&
+      !/user|buyer|category|gst|fssai/i.test(k) &&
+      typeof v === 'string' &&
+      v.trim()
+  );
+  const resolvedBusinessName = requiresBusinessName
+    ? explicitBusinessName || dynamicBusinessEntry?.[1]?.trim() || businessName || null
+    : null;
+
   return {
+    buyerCategoryId,
     buyerType,
-    businessName: businessName || 'Agri Buyer',
+    businessName: resolvedBusinessName,
     district: district || 'Not specified',
     city,
     pinCode,
@@ -527,7 +645,7 @@ export const submitApplicationService = async ({
 
   // 1. Persist Profile snapshot (only mark *Onboarded when payment is completed, not on pre-payment draft save)
   if (normalizedRole === 'BUYER') {
-    const buyerData = extractBuyerProfile(cleanSubType, profile);
+    const buyerData = await extractBuyerProfile(cleanSubType, profile);
     await profileRepository.upsertBuyer(userId, buyerData);
     if (!isPaymentPending) {
       await userRepository.updateBuyerOnboarding(userId);

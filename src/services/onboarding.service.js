@@ -173,10 +173,9 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     (await planRepository.getDefaultPlan('BUYER'));
   const buyerPayableAmount = Math.round(Number(buyerPlan?.priceInPaise || 36500) / 100);
 
-  const buyerUnpacked =
-    buyerProfile?.categoryDetails && typeof buyerProfile.categoryDetails === 'object'
-      ? buyerProfile.categoryDetails
-      : {};
+  const buyerUnpacked = buyerProfile?.categoryDetails
+    ? flattenSellerCategoryDetails(buyerProfile.categoryDetails)
+    : {};
   const mergedBuyerData = {
     ...(buyerProfile || {}),
     ...buyerUnpacked,
@@ -189,7 +188,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
       role: 'buyer',
       applicationId: latestApp?.id || null,
       overallStatus: latestApp?.overallStatus || null,
-      buyerType: buyerProfile?.buyerType || latestApp?.subType || mergedBuyerData.buyerType || 'Individual',
+      buyerType: buyerProfile?.buyerType || latestApp?.subType || mergedBuyerData.buyerType || null,
       buyerData: mergedBuyerData,
       documents: docsMap,
       payableAmount: buyerPayableAmount,
@@ -279,7 +278,7 @@ export const onboardBuyerService = async (userId, buyerData = {}) => {
     buyerData.buyerClassification ||
     buyerData.subType ||
     BUYER_TYPES.INDIVIDUAL;
-  const buyerPayload = extractBuyerProfile(subType, buyerData);
+  const buyerPayload = await extractBuyerProfile(subType, buyerData);
 
   // 1. Upsert buyer profile via profileRepository
   await profileRepository.upsertBuyer(userId, buyerPayload);

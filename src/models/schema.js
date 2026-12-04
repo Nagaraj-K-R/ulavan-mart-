@@ -70,6 +70,7 @@ export const documents = pgTable('documents', {
 export const buyerProfiles = pgTable('buyer_profiles', {
   id: varchar('id', { length: 64 }).primaryKey(),
   userId: varchar('user_id', { length: 64 }).references(() => users.id).unique().notNull(),
+  buyerCategoryId: varchar('buyer_category_id', { length: 64 }).references(() => buyerCategories.id, { onDelete: 'restrict' }),
   buyerType: varchar('buyer_type', { length: 255 }).notNull(),
 
   // Unified Identity & Brand
@@ -238,6 +239,30 @@ export const productCategories = pgTable('product_categories', {
   // Dynamic compliance/onboarding field definitions rendered in Seller Onboarding
   onboardingSchema: jsonb('onboarding_schema').default([]).notNull(),
   // Controls display order in Onboarding, Add Product, and Buyer filters
+  sortOrder: integer('sort_order').default(0).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/**
+ * 10. Buyer Categories Table (BRD 5.6 Dynamic Buyer Classifications)
+ * Stores Admin-managed Buyer classifications, sourcing subcategories, optional docs,
+ * and dynamic Buyer onboarding questions.
+ */
+export const buyerCategories = pgTable('buyer_categories', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  code: varchar('code', { length: 64 }).unique(),
+  name: varchar('name', { length: 100 }).notNull().unique(),
+  description: text('description'),
+  planId: varchar('plan_id', { length: 50 }).references(() => membershipPlans.id, {
+    onDelete: 'restrict',
+    onUpdate: 'cascade',
+  }).default('BUYER_ANNUAL').notNull(),
+  subcategories: jsonb('subcategories').default([]).notNull(),
+  requiredDocuments: jsonb('required_documents').default([]).notNull(),
+  onboardingSchema: jsonb('onboarding_schema').default([]).notNull(),
+  requiresBusinessName: boolean('requires_business_name').default(true).notNull(),
   sortOrder: integer('sort_order').default(0).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
