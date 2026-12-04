@@ -1,0 +1,2314 @@
+import { buyerClassifications } from './classificationFields';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, BackHandler, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BrandLogo } from '../components/landing/LandingNavbar';
+import BuyerCheckout from '../components/BuyerCheckout';
+import DocumentUploader from '../components/DocumentUploader';
+import SellerOnboardingStep1 from '../components/onboarding/SellerOnboardingStep1';
+import { getBaseUrl } from '../config/api';
+import { fetchLiveUser, getSessionCache } from '../services/authService';
+import { resolveRoleApproval } from '../services/approvalStatus';
+import {
+  DEFAULT_BUYER_CLASSIFICATIONS,
+  DEFAULT_SELLER_CLASSIFICATIONS,
+  fetchLiveClassifications,
+  getSelectedComplianceQuestions,
+  resolveSellerVerificationDocuments,
+} from '../services/categorySyncService';
+import { sellerPlan } from '../services/sellerOnboarding';
+
+const STEP_ICONS = [
+  require('../../assets/images/onboarding-step-1.png'),
+  require('../../assets/images/onboarding-step-2.png'),
+  require('../../assets/images/onboarding-step-3.png'),
+  require('../../assets/images/onboarding-step-4.png'),
+];
+
+const steps = ['Profile', 'Documents', 'Review', 'Payment'];
+const districts = [
+  'Ariyalur', 'Chengalpattu', 'Chennai', 'Coimbatore', 'Cuddalore',
+  'Dharmapuri', 'Dindigul', 'Erode', 'Kallakurichi', 'Kanchipuram',
+  'Kanyakumari', 'Karur', 'Krishnagiri', 'Madurai', 'Mayiladuthurai',
+  'Nagapattinam', 'Namakkal', 'Nilgiris', 'Perambalur', 'Pudukkottai',
+  'Ramanathapuram', 'Ranipet', 'Salem', 'Sivaganga', 'Tenkasi',
+  'Thanjavur', 'Theni', 'Thoothukudi', 'Tiruchirappalli', 'Tirunelveli',
+  'Tirupathur', 'Tiruppur', 'Tiruvallur', 'Tiruvannamalai', 'Tiruvarur',
+  'Vellore', 'Viluppuram', 'Virudhunagar'
+];
+const types = ['Individual', 'Business', 'Manufacturer', 'Reseller', 'Other'];
+const proofs = [
+  ['Identity Proof (Aadhaar Card / Voter ID / PAN)', 'Government identity proof of the account owner or registered business.', 'ID_PROOF'],
+];
+const individualBuyerProofs = [
+  ['Aadhaar Card', 'Upload your Aadhaar Card (Front & Back) or valid Government ID proof.', 'AADHAAR_CARD'],
+  ['PAN Card', 'Upload your PAN Card proof document.', 'PAN_CARD'],
+];
+const benefits = [
+  '100% Verified Buyer & Procurement Badge',
+  'Direct phone & WhatsApp contact with farmers',
+  'Direct access to farmer harvest produce listings',
+  'Create procurement requests & bulk RFQs',
+  'Zero middleman brokerage & trade commission'
+];
+const titles = ['Buyer profile', 'Verification Documents (Optional)', 'Review & Finalize Registration', 'Buyer Verified Plan'];
+const subtitles = [
+  'Choose your type, then enter your details.',
+  'Select optional identity or business verification documents. Allowed formats: PDF, JPG, PNG up to 5 MB.',
+  'Verify your tailored profile details before activating direct trade on Ulavan Santhai.',
+  'Full 1-year verified access to connect directly with certified agricultural producers.'
+];
+const green = '#174B35';
+
+function Action({ children, onPress, secondary, disabled }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={[secondary ? s.link : s.button, disabled && { opacity: 0.5 }]}
+    >
+      <Text style={secondary ? s.linkText : s.buttonText}>{children}</Text>
+    </Pressable>
+  );
+}
+
+function Field({ label, value, onChangeText, placeholder, numeric, required, select }) {
+  return (
+    <View style={s.field}>
+      <Text style={s.label}>
+        {label}
+        {required && <Text style={{ color: '#dc2838' }}> *</Text>}
+      </Text>
+      {select ? (
+        <Pressable style={[s.input, s.row]} accessibilityRole="button" accessibilityLabel={label} onPress={select}>
+          <Text style={s.value}>{value || 'Select an option'}</Text>
+          <Text style={s.chevron}>⌄</Text>
+        </Pressable>
+      ) : (
+        <TextInput
+          style={s.input}
+          accessibilityLabel={label}
+          value={value}
+          onChangeText={onChangeText}
+          placeholderTextColor="#85909c"
+          placeholder={placeholder}
+          keyboardType={numeric ? 'number-pad' : 'default'}
+          maxLength={numeric ? 6 : undefined}
+        />
+      )}
+    </View>
+  );
+}
+
+function ReviewIcon({ name, color = green }) {
+  if (name === 'card') {
+    return (
+      <View style={[ri.cardBox, { borderColor: color }]}>
+        <View style={[ri.cardStripe, { backgroundColor: color }]} />
+        <View style={ri.cardDots}>
+          <View style={[ri.cardDot, { backgroundColor: color }]} />
+          <View style={[ri.cardDot, { backgroundColor: color }]} />
+        </View>
+      </View>
+    );
+  }
+  if (name === 'building') {
+    return (
+      <View style={[ri.building, { borderColor: color }]}>
+        <View style={ri.winRow}>
+          <View style={[ri.win, { backgroundColor: color }]} />
+          <View style={[ri.win, { backgroundColor: color }]} />
+        </View>
+        <View style={ri.winRow}>
+          <View style={[ri.win, { backgroundColor: color }]} />
+          <View style={[ri.win, { backgroundColor: color }]} />
+        </View>
+        <View style={[ri.door, { borderColor: color }]} />
+      </View>
+    );
+  }
+  if (name === 'shield') {
+    return (
+      <View style={[ri.shield, { borderColor: color }]}>
+        <Text style={[ri.shieldTick, { color }]}>✓</Text>
+      </View>
+    );
+  }
+  if (name === 'pin') {
+    return (
+      <View style={ri.pinWrap}>
+        <View style={[ri.pinCircle, { borderColor: color }]}>
+          <View style={[ri.pinDot, { borderColor: color }]} />
+        </View>
+        <View style={[ri.pinTip, { borderColor: color }]} />
+      </View>
+    );
+  }
+  if (name === 'mail') {
+    return (
+      <View style={[ri.mailBox, { borderColor: color }]}>
+        <View style={[ri.mailFlap, { borderColor: color }]} />
+      </View>
+    );
+  }
+  if (name === 'phone') {
+    return (
+      <View style={[ri.phoneBox, { borderColor: color }]}>
+        <View style={[ri.phoneBtn, { backgroundColor: color }]} />
+      </View>
+    );
+  }
+  if (name === 'user') {
+    return (
+      <View style={ri.userWrap}>
+        <View style={[ri.userHead, { borderColor: color }]} />
+        <View style={[ri.userBody, { borderColor: color }]} />
+      </View>
+    );
+  }
+  if (name === 'home') {
+    return (
+      <View style={ri.homeWrap}>
+        <View style={[ri.homeRoof, { borderColor: color }]} />
+        <View style={[ri.homeBase, { borderColor: color }]} />
+      </View>
+    );
+  }
+  return (
+    <View style={[ri.docBox, { borderColor: color }]}>
+      <View style={[ri.docLine, { backgroundColor: color }]} />
+      <View style={[ri.docLine, { width: 7, backgroundColor: color }]} />
+    </View>
+  );
+}
+
+function Detail({ label, value, icon }) {
+  return (
+    <View style={s.detail}>
+      {Boolean(icon) && (
+        <View style={s.detailIconBox}>
+          <ReviewIcon name={icon} />
+        </View>
+      )}
+      <View style={s.detailTextCol}>
+        <Text style={s.detailLabel}>{label}</Text>
+        <Text style={s.detailValue}>{value || '—'}</Text>
+      </View>
+    </View>
+  );
+}
+
+function getClassificationReviewRows({
+  isSeller,
+  profile,
+  sellerTypes = [],
+  fieldValues,
+  businessName = '',
+  complianceQuestions = [],
+  answers = {},
+}) {
+  const locationLabel = isSeller ? 'Farm / Unit Location' : 'Operating District';
+  const locationValue = `${profile.district || 'Tamil Nadu'}, Tamil Nadu`;
+  const addressParts = [profile.address, profile.city, profile.pinCode].filter(Boolean);
+  const rows = [];
+
+  if (!isSeller) {
+    const bt = profile.buyerType;
+    if (bt === 'Individual') {
+      rows.push({ label: 'Account Category', value: 'Individual Direct Consumer', icon: 'user' });
+    } else if (bt === 'Business') {
+      rows.push({ label: 'Enterprise Name', value: fieldValues.businessName || '—', icon: 'building' });
+      rows.push({
+        label: 'GST Status',
+        value:
+          fieldValues.businessIsGst === 'Yes' && fieldValues.businessGstin
+            ? fieldValues.businessGstin
+            : 'Unregistered',
+        icon: 'shield',
+      });
+    } else if (bt === 'Manufacturer') {
+      rows.push({
+        label: 'Company & Sector',
+        value: [fieldValues.mfgCompanyName, fieldValues.mfgCategory].filter(Boolean).join(' • ') || '—',
+        icon: 'building',
+      });
+    } else if (bt === 'Reseller') {
+      rows.push({
+        label: 'Mandi Shop / Stall',
+        value: [fieldValues.resellerShopName, fieldValues.resellerType].filter(Boolean).join(' • ') || '—',
+        icon: 'building',
+      });
+    } else {
+      rows.push({
+        label: 'Organization',
+        value: [fieldValues.otherOrgName, fieldValues.otherCategory].filter(Boolean).join(' • ') || '—',
+        icon: 'building',
+      });
+      rows.push({
+        label: 'Buying Purpose',
+        value: fieldValues.otherPurpose || '—',
+        icon: 'doc',
+      });
+    }
+  } else {
+    const activeRoles = sellerTypes.length > 0 ? sellerTypes : (profile.sellerType ? [profile.sellerType] : []);
+    rows.push({
+      label: 'Business / Farm / Enterprise',
+      value: businessName || fieldValues.otherSellerName || fieldValues.farmerFarmName || '—',
+      icon: 'building',
+    });
+    rows.push({
+      label: 'Selected Classifications',
+      value: activeRoles.length > 0 ? activeRoles.join(', ') : '—',
+      icon: 'shield',
+    });
+    for (const q of complianceQuestions) {
+      const val = String(answers[q.answerKey] || '').trim();
+      const followUp = String(answers[`${q.answerKey}_followUp`] || '').trim();
+      if (val) {
+        rows.push({
+          label: q.question,
+          value: followUp ? `${val} (${followUp})` : val,
+          icon: 'doc',
+        });
+      }
+    }
+  }
+
+  rows.push({ label: locationLabel, value: locationValue, icon: 'pin' });
+  if (addressParts.length > 0) {
+    rows.push({ label: 'Street Address', value: addressParts.join(', '), icon: 'home' });
+  }
+  return rows;
+}
+
+export default function BuyerOnboarding({
+  user,
+  token,
+  isSeller = false,
+  unlockCategory = null,
+  isUnlockMode = false,
+  onChangeRole,
+  onSwitchRole,
+  onLogout,
+  onComplete,
+}) {
+  const [step, setStep] = useState(0);
+  const [profile, setProfile] = useState({
+    name: user?.name || '',
+    email: user?.email || '',
+    mobile: user?.mobile || '',
+    buyerType: 'Individual',
+    sellerType: user?.sellerData?.sellerType || '',
+    address: user?.sellerData?.farmAddress || '',
+    district: isSeller ? (user?.sellerData?.district || '') : 'Coimbatore',
+    city: isSeller ? (user?.sellerData?.village || '') : '',
+    pinCode: isSeller ? (user?.sellerData?.pinCode || '') : '',
+  });
+  const [sellerBusinessName, setSellerBusinessName] = useState(
+    user?.sellerData?.farmerFarmName ||
+      user?.sellerData?.otherSellerName ||
+      user?.sellerData?.businessName ||
+      ''
+  );
+  const [sellerTypes, setSellerTypes] = useState(() => {
+    const existing = Array.isArray(user?.unlockedCategories) && user.unlockedCategories.length > 0
+      ? user.unlockedCategories
+      : Array.isArray(user?.sellerTypes) && user.sellerTypes.length > 0
+        ? user.sellerTypes
+        : Array.isArray(user?.sellerData?.sellerTypes) && user.sellerData.sellerTypes.length > 0
+          ? user.sellerData.sellerTypes
+          : [];
+    if (isUnlockMode && unlockCategory) {
+      return existing.includes(unlockCategory) ? existing : [...existing, unlockCategory];
+    }
+    return existing;
+  });
+  const [liveSellerCategories, setLiveSellerCategories] = useState(DEFAULT_SELLER_CLASSIFICATIONS);
+  const [liveBuyerCategories, setLiveBuyerCategories] = useState(DEFAULT_BUYER_CLASSIFICATIONS);
+  const [isSyncingCategories, setIsSyncingCategories] = useState(false);
+  const [categorySyncSource, setCategorySyncSource] = useState('default');
+  const [showMultiRoleModal, setShowMultiRoleModal] = useState(false);
+  const [answers, setAnswers] = useState({});
+  const [files, setFiles] = useState({});
+  const [uploadingDocs, setUploadingDocs] = useState({});
+  const [certified, setCertified] = useState(false);
+  const [selector, setSelector] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+  const [verifiedLiveUser, setVerifiedLiveUser] = useState(null);
+  const [hydratingDraft, setHydratingDraft] = useState(true);
+  const [resumeNotice, setResumeNotice] = useState('');
+  const draftHydratedRef = useRef(false);
+  const lock = useRef(false);
+  const scroller = useRef(null);
+
+  const activeToken = token || getSessionCache()?.token || null;
+  const draftStorageKey = `@ulavan_onboarding_draft_v1_${isSeller ? 'seller' : 'buyer'}_${String(
+    user?.id || user?.email || 'guest'
+  ).toLowerCase()}`;
+
+  const syncAdminCategories = useCallback(async () => {
+    setIsSyncingCategories(true);
+    try {
+      const targetRole = isSeller ? 'seller' : 'buyer';
+      const result = await fetchLiveClassifications({
+        role: targetRole,
+        token: activeToken,
+      });
+      if (result.success) {
+        if (isSeller) {
+          setLiveSellerCategories(result.allCategories);
+          if (Array.isArray(result.activeCategories) && result.activeCategories.length > 0) {
+            const activeSet = new Set();
+            for (const c of result.activeCategories) {
+              if (c.name) activeSet.add(String(c.name).trim().toLowerCase());
+              if (c.code) activeSet.add(String(c.code).trim().toLowerCase());
+              if (c.id) activeSet.add(String(c.id).trim().toLowerCase());
+            }
+            setSellerTypes((prev) =>
+              prev.filter((selected) => activeSet.has(String(selected).trim().toLowerCase()))
+            );
+          }
+        } else {
+          setLiveBuyerCategories(result.allCategories);
+        }
+        setCategorySyncSource(result.source || 'default');
+      }
+    } finally {
+      setIsSyncingCategories(false);
+    }
+  }, [isSeller, activeToken]);
+
+  useEffect(() => {
+    syncAdminCategories();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncAdminCategories();
+      }
+    });
+    return () => {
+      sub?.remove?.();
+    };
+  }, [syncAdminCategories]);
+
+  // Hydrate previously filled onboarding details from backend + local draft before enabling Payment
+  useEffect(() => {
+    let active = true;
+    async function hydrateSavedOnboarding() {
+      setHydratingDraft(true);
+      try {
+        const [rawDraft, liveRes, roleProfileRes] = await Promise.all([
+          AsyncStorage.getItem(draftStorageKey).catch(() => null),
+          activeToken ? fetchLiveUser(activeToken).catch(() => null) : Promise.resolve(null),
+          activeToken
+            ? fetch(
+                `${getBaseUrl()}/api/v1/${isSeller ? 'seller/profile' : 'buyer/profile'}`,
+                {
+                  headers: {
+                    Authorization: `Bearer ${activeToken}`,
+                    'Content-Type': 'application/json',
+                  },
+                }
+              )
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        if (!active) return;
+
+        let localDraft = null;
+        if (rawDraft) {
+          try {
+            localDraft = JSON.parse(rawDraft);
+          } catch {
+            localDraft = null;
+          }
+        }
+
+        const remoteUser = liveRes?.success ? liveRes.data : null;
+        const remoteRoleData =
+          roleProfileRes?.data?.profile ||
+          roleProfileRes?.data ||
+          (isSeller ? remoteUser?.sellerData : remoteUser?.buyerData) ||
+          null;
+
+        const hasRemoteData = Boolean(
+          remoteRoleData &&
+            (remoteRoleData.businessName ||
+              remoteRoleData.farmerFarmName ||
+              remoteRoleData.district ||
+              (Array.isArray(remoteRoleData.sellerTypes) && remoteRoleData.sellerTypes.length > 0))
+        );
+
+        if (localDraft || hasRemoteData) {
+          const mergedProfile = {
+            name: localDraft?.profile?.name || remoteUser?.name || profile.name,
+            email: localDraft?.profile?.email || remoteUser?.email || profile.email,
+            mobile: localDraft?.profile?.mobile || remoteUser?.mobile || profile.mobile,
+            buyerType:
+              localDraft?.profile?.buyerType ||
+              remoteRoleData?.buyerType ||
+              profile.buyerType,
+            sellerType:
+              localDraft?.profile?.sellerType ||
+              remoteRoleData?.sellerType ||
+              profile.sellerType,
+            address:
+              localDraft?.profile?.address ||
+              remoteRoleData?.farmAddress ||
+              remoteRoleData?.address ||
+              profile.address,
+            district:
+              localDraft?.profile?.district ||
+              remoteRoleData?.district ||
+              profile.district,
+            city:
+              localDraft?.profile?.city ||
+              remoteRoleData?.village ||
+              remoteRoleData?.city ||
+              profile.city,
+            pinCode:
+              localDraft?.profile?.pinCode ||
+              remoteRoleData?.pinCode ||
+              profile.pinCode,
+          };
+          setProfile(mergedProfile);
+
+          const restoredBiz =
+            localDraft?.sellerBusinessName ||
+            remoteRoleData?.businessName ||
+            remoteRoleData?.farmerFarmName ||
+            remoteRoleData?.otherSellerName ||
+            '';
+          if (restoredBiz) setSellerBusinessName(restoredBiz);
+
+          if (isSeller && !isUnlockMode) {
+            const restoredTypes =
+              Array.isArray(localDraft?.sellerTypes) && localDraft.sellerTypes.length > 0
+                ? localDraft.sellerTypes
+                : Array.isArray(remoteRoleData?.sellerTypes) && remoteRoleData.sellerTypes.length > 0
+                  ? remoteRoleData.sellerTypes
+                  : [];
+            if (restoredTypes.length > 0) setSellerTypes(restoredTypes);
+          }
+
+          if (localDraft?.answers && typeof localDraft.answers === 'object') {
+            setAnswers(localDraft.answers);
+          } else if (remoteRoleData?.onboardingDetails) {
+            setAnswers(remoteRoleData.onboardingDetails);
+          }
+
+          if (localDraft?.files && typeof localDraft.files === 'object') {
+            setFiles(localDraft.files);
+          }
+
+          if (localDraft?.certified) {
+            setCertified(Boolean(localDraft.certified));
+          }
+
+          const savedStep = Number(localDraft?.step || 0);
+          if (savedStep >= 2) {
+            // Land on Review (Step 3) so user verifies all filled data before Payment
+            setStep(2);
+            setResumeNotice('Saved details restored from server. Please review before paying.');
+          } else if (savedStep === 1) {
+            setStep(1);
+            setResumeNotice('Saved details restored. Continue your document upload.');
+          } else if (hasRemoteData || restoredBiz) {
+            setResumeNotice('Previous details loaded from server. Please verify.');
+          }
+        }
+      } finally {
+        if (active) {
+          draftHydratedRef.current = true;
+          setHydratingDraft(false);
+        }
+      }
+    }
+
+    hydrateSavedOnboarding();
+    return () => {
+      active = false;
+    };
+  }, [draftStorageKey, activeToken, isSeller, isUnlockMode]);
+
+  // Persist draft whenever user fills fields or advances steps before completing payment
+  useEffect(() => {
+    if (!draftHydratedRef.current || receipt) return;
+    const payload = {
+      step,
+      profile,
+      sellerBusinessName,
+      sellerTypes,
+      answers,
+      files,
+      certified,
+      updatedAt: Date.now(),
+    };
+    AsyncStorage.setItem(draftStorageKey, JSON.stringify(payload)).catch(() => {});
+  }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, receipt]);
+
+  const isUploadingAny = Object.keys(uploadingDocs).length > 0;
+  const activeBuyerCategoryNames = liveBuyerCategories
+    .filter((c) => c.status !== 'Inactive')
+    .map((c) => c.code || c.name);
+  const dynamicBuyerOptions =
+    activeBuyerCategoryNames.length > 0 ? activeBuyerCategoryNames : types;
+  const selectedRoles = isSeller ? sellerTypes : [profile.buyerType];
+  const roleOptions = isSeller
+    ? liveSellerCategories
+        .filter((c) => c.status !== 'Inactive')
+        .map((c) => c.code || c.name)
+    : dynamicBuyerOptions;
+  const complianceQuestions = isSeller
+    ? getSelectedComplianceQuestions(sellerTypes, liveSellerCategories)
+    : [];
+  const activeRoleForms = !isSeller
+    ? selectedRoles
+        .map(role => ({ role, config: buyerClassifications[role] }))
+        .filter(entry => entry.config)
+    : [];
+  const activeFormsList = activeRoleForms.map(entry => entry.config);
+  const visibleFields = activeFormsList.flatMap(f =>
+    (f.fields || []).filter(field => !field.when || answers[field.when] === 'Yes')
+  );
+  const fieldValues = Object.fromEntries(visibleFields.map(field => [
+    field.key, answers[field.key]?.trim() || (field.radio ? 'No' : ''),
+  ]));
+  const selectedField = visibleFields.find(field => field.key === selector);
+  const options = selectedField?.options || (selector === 'district' ? districts : roleOptions);
+  const isIndividualBuyer = !isSeller && profile.buyerType === 'Individual';
+  const hasBuyerGst =
+    !isSeller &&
+    (answers.businessIsGst === 'Yes' || answers.mfgIsGst === 'Yes');
+  const buyerProofs = isIndividualBuyer
+    ? individualBuyerProofs
+    : hasBuyerGst
+      ? [
+          ...proofs,
+          [
+            'GST Registration Certificate (Form REG-06)',
+            'Upload valid GST registration certificate for your business.',
+            'GST_CERTIFICATE',
+          ],
+        ]
+      : proofs;
+
+  const activeProofs = isSeller
+    ? resolveSellerVerificationDocuments({
+        sellerTypes,
+        categories: liveSellerCategories,
+        answers,
+      })
+    : buyerProofs;
+  const existingUnlockedCategories = isUnlockMode
+    ? (Array.isArray(user?.unlockedCategories)
+        ? user.unlockedCategories
+        : Array.isArray(user?.sellerTypes)
+          ? user.sellerTypes
+          : Array.isArray(user?.sellerData?.unlockedCategories)
+            ? user.sellerData.unlockedCategories
+            : [])
+    : [];
+  const existingUnlockedNorm = new Set(
+    existingUnlockedCategories.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+  );
+  const payableSellerCategories = isUnlockMode
+    ? sellerTypes.filter((c) => !existingUnlockedNorm.has(String(c || '').trim().toLowerCase()))
+    : sellerTypes;
+  const effectivePayableSellerCategories =
+    payableSellerCategories.length > 0
+      ? payableSellerCategories
+      : isUnlockMode && unlockCategory
+        ? [unlockCategory]
+        : sellerTypes;
+
+  const roleCount = isSeller ? Math.max(1, effectivePayableSellerCategories.length) : 1;
+  const totalAmount = roleCount * 365;
+  const planName = isSeller ? sellerPlan.name : titles[3];
+  const classification = isSeller ? 'Seller Classification' : 'Buyer Classification';
+  const heading = isSeller ? ['Seller profile', 'Required Verification Documents', titles[2], planName] : titles;
+  const descriptions = isSeller ? [
+    subtitles[0],
+    `Upload verification proofs required for your selected classification${sellerTypes.length > 1 ? 's' : ''} (${sellerTypes.length > 0 ? sellerTypes.join(', ') : 'Selected Category'}). Allowed formats: PDF, JPG, PNG up to 5 MB.`,
+    subtitles[2],
+    'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
+  ] : subtitles;
+
+  function go(next) {
+    setError('');
+    setStep(next);
+    scroller.current?.scrollTo({ y: 0, animated: false });
+  }
+
+  function edit(key, value) {
+    const changingType = (key === 'sellerType' || key === 'buyerType') && value !== profile[key];
+    if (changingType) {
+      setFiles({});
+      setAnswers({});
+    }
+    setProfile(previous => ({ ...previous, [key]: value }));
+    setCertified(false);
+    setError('');
+  }
+
+  function editAnswer(key, value) {
+    setAnswers(previous => ({ ...previous, [key]: value }));
+    setCertified(false);
+    setError('');
+  }
+
+  function handleSellerRoleTap(role) {
+    const isAlreadySelected = sellerTypes.includes(role);
+    const nextRoles = isAlreadySelected
+      ? sellerTypes.filter((r) => r !== role)
+      : [...sellerTypes, role];
+
+    setSellerTypes(nextRoles);
+    setProfile((previous) => ({ ...previous, sellerType: nextRoles[0] || '' }));
+    if (!isAlreadySelected && nextRoles.length > 0) {
+      setShowMultiRoleModal(true);
+    }
+    setFiles({});
+    setCertified(false);
+    setError('');
+  }
+
+  function back() {
+    if (busy || receipt) return;
+    if (step === 0) onChangeRole ? onChangeRole() : null;
+    else go(step - 1);
+  }
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
+    return () => subscription.remove();
+  }, [step, busy, receipt, onChangeRole]);
+
+  async function post(path, data) {
+    const response = await fetch(getBaseUrl() + '/api/v1/' + path, {
+      method: 'POST',
+      headers: {
+        Authorization: activeToken ? 'Bearer ' + activeToken : '',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(data),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.success) {
+      throw new Error(result?.message || 'Could not complete this request. Please try again.');
+    }
+    return result;
+  }
+
+  async function run(task) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await task();
+    } catch (e) {
+      setError(e.message || 'Please try again.');
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  function continueProfile() {
+    if (!user) {
+      if (!profile.name?.trim()) return setError('Enter your full name.');
+      if (!profile.email?.trim() || !profile.email.includes('@')) return setError('Enter a valid email address.');
+      if (!profile.mobile?.trim() || profile.mobile.replace(/\D/g, '').length < 10) return setError('Enter a valid 10-digit mobile number.');
+    }
+    if (isSeller) {
+      if (!sellerBusinessName.trim()) {
+        return setError('Please enter your Business / Farm / Enterprise Name.');
+      }
+      if (sellerTypes.length === 0) {
+        return setError('Please select at least one Seller Classification / Category.');
+      }
+      for (const q of complianceQuestions) {
+        const val = String(answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '')).trim();
+        if (q.required && !val) {
+          return setError(`Please answer: ${q.question}`);
+        }
+        if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
+          const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
+          if (q.required && !followVal) {
+            return setError(`Please enter ${q.followUpLabel || 'the registration number'}.`);
+          }
+        }
+      }
+    } else {
+      for (const roleForm of activeFormsList) {
+        const roleFields = (roleForm.fields || []).filter(field => !field.when || answers[field.when] === 'Yes');
+        for (const field of roleFields) {
+          const value = fieldValues[field.key];
+          if ((field === roleForm.fields[0] || field.when) && !value) return setError('Enter your ' + field.label + '.');
+          if (field.key.endsWith('Gstin') && !/^[0-9A-Z]{15}$/i.test(value)) return setError('Enter a 15-character GSTIN.');
+          if (field.key.endsWith('FssaiNumber') && !/^\d{14}$/.test(value)) return setError('Enter a 14-digit FSSAI license number.');
+        }
+      }
+    }
+    if (!profile.district) return setError('Select your operating district.');
+    if (profile.pinCode && !/^[1-9][0-9]{5}$/.test(profile.pinCode)) return setError('Enter a valid six-digit PIN code.');
+    if (activeToken) {
+      const draftPayload = isSeller
+        ? buildSellerDataPayload()
+        : { ...profile, ...fieldValues, buyerTypes: [profile.buyerType || 'Individual'], complianceAnswers: answers };
+      post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => {});
+    }
+    go(1);
+  }
+
+  function continueDocuments() {
+    if (Object.keys(uploadingDocs).length > 0) {
+      return setError('Please wait for your document upload to finish.');
+    }
+    if (isSeller) {
+      const missing = activeProofs.find(
+        ([name, , , isDocReq = true]) => isDocReq !== false && !files[name]?.documentId
+      );
+      if (missing) return setError('Please upload your ' + missing[0] + ' to continue.');
+    }
+    go(2);
+  }
+
+  function proceed() {
+    if (!certified) return setError('Please certify your details before proceeding.');
+    go(3);
+  }
+
+  function buildSellerDataPayload() {
+    const cleanBusinessName = sellerBusinessName.trim();
+    const onboardingDetails = {};
+    for (const q of complianceQuestions) {
+      const k = q.key || q.id;
+      if (k) {
+        onboardingDetails[k] = answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '');
+      }
+      if (q.followUpKey && answers[`${q.answerKey}_followUp`]) {
+        onboardingDetails[q.followUpKey] = answers[`${q.answerKey}_followUp`];
+      }
+    }
+    return {
+      sellerType: sellerTypes[0] || profile.sellerType,
+      sellerTypes,
+      unlockedCategories: sellerTypes,
+      roleCount,
+      totalAmount,
+      district: profile.district,
+      village: profile.city,
+      farmAddress: profile.address,
+      pinCode: profile.pinCode,
+      farmerFarmName: cleanBusinessName,
+      otherSellerName: cleanBusinessName,
+      businessName: cleanBusinessName,
+      onboardingDetails,
+      ...fieldValues,
+      ...answers,
+    };
+  }
+
+  function pay() {
+    run(async () => {
+      try {
+        const uploadedDocsList = Object.values(files).map((file) => file.documentId).filter(Boolean);
+        if (isSeller) {
+          const sellerPayload = {
+            ...buildSellerDataPayload(),
+            subType: sellerTypes.join(', '),
+            documents: uploadedDocsList,
+          };
+          if (isUnlockMode && activeToken) {
+            await fetch(`${getBaseUrl()}/api/v1/seller/profile`, {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${activeToken}`,
+              },
+              body: JSON.stringify(sellerPayload),
+            }).catch(() => null);
+          }
+          await post('onboarding/seller-profile', sellerPayload).catch(() =>
+            post('onboarding/seller', sellerPayload)
+          );
+          await post('applications/submit', {
+            role: 'SELLER',
+            subType: sellerTypes[0] || profile.sellerType || 'Farmer',
+            profile: {
+              ...sellerPayload,
+              complianceAnswers: answers,
+            },
+            documents: files,
+            account: { activeRole: 'seller' },
+          });
+        } else {
+          const { sellerType, ...buyerProfile } = profile;
+          const buyerPayload = {
+            ...buyerProfile,
+            ...fieldValues,
+            buyerTypes: [profile.buyerType || 'Individual'],
+            complianceAnswers: answers,
+            userName: user?.name || profile.name,
+            documents: uploadedDocsList,
+          };
+          await post('onboarding/buyer-profile', buyerPayload).catch(() =>
+            post('onboarding/buyer', buyerPayload)
+          );
+          await post('applications/submit', {
+            role: 'BUYER',
+            subType: profile.buyerType || 'Individual',
+            profile: buyerPayload,
+            documents: files,
+            account: { activeRole: 'buyer' },
+          });
+        }
+        const expectedPaise = totalAmount * 100;
+        const created = await post('payments/create-order', {
+          categories: isSeller ? effectivePayableSellerCategories : [profile.buyerType || 'Individual'],
+          planId: isSeller ? 'SELLER_ANNUAL' : 'BUYER_ANNUAL',
+          role: isSeller ? 'SELLER' : 'BUYER',
+          mode: isUnlockMode ? 'unlock' : 'initial',
+          isUnlock: Boolean(isUnlockMode),
+          roleCount,
+          amount: totalAmount,
+        });
+        if (!created.orderId || !created.keyId) {
+          throw new Error('Server returned an incomplete payment order.');
+        }
+        setOrder({
+          ...created,
+          amount: Number(created.amount) || expectedPaise,
+          currency: created.currency || 'INR',
+        });
+      } catch (e) {
+        // Fallback for offline / demo environments: open simulated checkout so user sees complete workflow
+        if (!activeToken || e.message.includes('fetch') || e.message.includes('network') || e.message.includes('Failed')) {
+          setOrder({
+            orderId: 'order_demo_' + Date.now(),
+            keyId: 'rzp_test_demo',
+            amount: totalAmount * 100,
+            currency: 'INR',
+          });
+        } else {
+          throw e;
+        }
+      }
+    });
+  }
+
+  function buildCompletionPayload(proof, syncedLiveUser = null) {
+    const cache = getSessionCache();
+    const baseUser = {
+      ...(cache?.user || {}),
+      ...(user || {}),
+      ...(syncedLiveUser || {}),
+    };
+    if (isSeller) {
+      const sellerNorm = String(syncedLiveUser?.sellerStatus || '').toLowerCase();
+      const sellerApproved =
+        syncedLiveUser?.sellerApproved === true ||
+        ['approved', 'active'].includes(sellerNorm);
+      return {
+        ...baseUser,
+        sellerOnboarded: true,
+        sellerPaid: true,
+        sellerApproved,
+        sellerStatus: syncedLiveUser?.sellerStatus || (sellerApproved ? 'Approved' : 'Pending Review'),
+        latestPayment: proof,
+        sellerTypes: Array.from(new Set([...(Array.isArray(syncedLiveUser?.sellerTypes) ? syncedLiveUser.sellerTypes : []), ...existingUnlockedCategories, ...sellerTypes])),
+        unlockedCategories: Array.from(new Set([...(Array.isArray(syncedLiveUser?.unlockedCategories) ? syncedLiveUser.unlockedCategories : []), ...existingUnlockedCategories, ...sellerTypes])),
+        sellerData: {
+          ...(baseUser?.sellerData || {}),
+          ...buildSellerDataPayload(),
+        },
+      };
+    }
+
+    const buyerNorm = String(syncedLiveUser?.buyerStatus || '').toLowerCase();
+    const buyerApproved =
+      syncedLiveUser?.buyerApproved === true ||
+      ['approved', 'active'].includes(buyerNorm);
+    return {
+      ...baseUser,
+      buyerOnboarded: true,
+      buyerPaid: true,
+      buyerApproved,
+      buyerStatus: syncedLiveUser?.buyerStatus || (buyerApproved ? 'Approved' : 'Pending Review'),
+      latestPayment: proof,
+    };
+  }
+
+  function verify(proof) {
+    setOrder(null);
+    setReceipt(proof);
+    const cache = getSessionCache();
+    const initialCompletion = buildCompletionPayload(proof, verifiedLiveUser);
+    if (cache?.user) {
+      cache.user = { ...cache.user, ...initialCompletion };
+    }
+    run(async () => {
+      let latestLive = null;
+      try {
+        if (activeToken) {
+          const verifyRes = await post('payments/verify', {
+            ...proof,
+            role: isSeller ? 'SELLER' : 'BUYER',
+            mode: isUnlockMode ? 'unlock' : 'initial',
+            isUnlock: Boolean(isUnlockMode),
+            categories: isSeller ? effectivePayableSellerCategories : [profile.buyerType || 'Individual'],
+          });
+          if (verifyRes?.user) {
+            latestLive = verifyRes.user;
+          }
+          const liveRes = await fetchLiveUser(activeToken);
+          if (liveRes.success && liveRes.data) {
+            latestLive = { ...(latestLive || {}), ...liveRes.data };
+          }
+          if (latestLive) {
+            setVerifiedLiveUser(latestLive);
+          }
+        }
+      } catch (err) {
+        console.warn('Payment verify notice:', err.message);
+      }
+      const nextCompletion = buildCompletionPayload(proof, latestLive);
+      if (cache?.user) {
+        cache.user = { ...cache.user, ...nextCompletion };
+      }
+      AsyncStorage.removeItem(draftStorageKey).catch(() => {});
+      setReceipt(proof);
+    });
+  }
+
+  const effectiveName = user?.name || profile.name || 'Trader';
+  const effectiveEmail = user?.email || profile.email || 'trader@ulavansanthai.in';
+  const effectiveMobile = user?.mobile || profile.mobile || '9876543210';
+  const initials = effectiveName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+
+  return (
+    <View style={s.screen}>
+      <ScrollView
+        ref={scroller}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 88 }}
+      >
+        {/* Top Header */}
+        <View style={s.header}>
+          <View style={s.row}>
+            <BrandLogo style={{ width: 148, height: 46 }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {onChangeRole && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={s.headerPillBtn}
+                  onPress={onChangeRole}
+                >
+                  <Text style={s.headerPillText}>⌂ Home</Text>
+                </Pressable>
+              )}
+              {onLogout && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={s.headerPillBtn}
+                  onPress={onLogout}
+                >
+                  <Text style={s.headerPillText}>↪ Logout</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+          <View style={s.row}>
+            <Text style={s.headerTitle}>Create your account</Text>
+            <Text style={s.muted}>Step {step + 1} of 4</Text>
+          </View>
+          {/* 4 Step Navigation Tabs (clickable) */}
+          <View style={s.tabs}>
+            {steps.map((name, i) => (
+              <Pressable
+                key={name}
+                style={s.tab}
+                onPress={() => {
+                  if (busy || receipt || i === step) return;
+                  if (i < step) {
+                    go(i);
+                  } else if (step === 0) {
+                    continueProfile();
+                  } else if (step === 1) {
+                    continueDocuments();
+                  } else if (step === 2) {
+                    proceed();
+                  }
+                }}
+              >
+                <View style={[s.track, i <= step && { backgroundColor: green }]} />
+                <Text style={[s.tabText, i === step && s.selected]}>{name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        {/* Content Body */}
+        <View style={s.content} key={step}>
+          {hydratingDraft && (
+            <View style={s.syncBanner}>
+              <ActivityIndicator size="small" color={green} />
+              <Text style={s.syncBannerText}>
+                Loading your saved details from server before payment...
+              </Text>
+            </View>
+          )}
+          {!hydratingDraft && !!resumeNotice && !receipt && (
+            <View style={s.syncBanner}>
+              <Text style={s.syncBannerText}>✓ {resumeNotice}</Text>
+            </View>
+          )}
+          {/* Heading Section */}
+          <View style={s.intro}>
+            <View style={s.icon}>
+              <Image source={STEP_ICONS[step]} style={s.stepHeaderIcon} resizeMode="contain" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.title}>{heading[step]}</Text>
+              <Text style={s.subtitle}>{descriptions[step]}</Text>
+            </View>
+          </View>
+
+          {/* ==================================================== */}
+          {/* STEP 1: PROFILE DETAILS                              */}
+          {/* ==================================================== */}
+          {step === 0 && (
+            <>
+              {!user && (
+                <View style={s.card}>
+                  <Text style={s.cardTitle}>Contact Details</Text>
+                  <Field
+                    label="Full Name"
+                    required
+                    value={profile.name}
+                    placeholder="e.g. Nithish Kumar"
+                    onChangeText={v => edit('name', v)}
+                  />
+                  <Field
+                    label="Email Address"
+                    required
+                    value={profile.email}
+                    placeholder="e.g. nithish@example.com"
+                    onChangeText={v => edit('email', v)}
+                  />
+                  <Field
+                    label="Mobile Number"
+                    required
+                    value={profile.mobile}
+                    placeholder="e.g. 9876543210"
+                    numeric
+                    onChangeText={v => edit('mobile', v)}
+                  />
+                </View>
+              )}
+
+              {isSeller ? (
+                <SellerOnboardingStep1
+                  businessName={sellerBusinessName}
+                  onBusinessNameChange={(val) => {
+                    setSellerBusinessName(val);
+                    setCertified(false);
+                    setError('');
+                  }}
+                  categories={liveSellerCategories}
+                  selectedTypes={sellerTypes}
+                  onToggleType={handleSellerRoleTap}
+                  complianceQuestions={complianceQuestions}
+                  answers={answers}
+                  onAnswerChange={editAnswer}
+                  farmAddress={profile.address}
+                  district={profile.district}
+                  village={profile.city}
+                  pinCode={profile.pinCode}
+                  onLocationChange={(locField, val) => {
+                    if (locField === 'farmAddress') edit('address', val);
+                    else if (locField === 'village') edit('city', val);
+                    else if (locField === 'pinCode') edit('pinCode', val);
+                    else edit(locField, val);
+                  }}
+                  onOpenDistrictPicker={() => setSelector('district')}
+                  onOpenPricingModal={() => setShowMultiRoleModal(true)}
+                  isSyncingCategories={isSyncingCategories}
+                  categorySyncSource={categorySyncSource}
+                  onRefreshCategories={syncAdminCategories}
+                />
+              ) : (
+                <>
+                  <Field
+                    label={classification}
+                    value={profile.buyerType}
+                    required
+                    select={() => setSelector('buyerType')}
+                  />
+
+                  {activeRoleForms.map(({ role, config }) => {
+                    const panelFields = (config.fields || []).filter(field => !field.when || answers[field.when] === 'Yes');
+                    return (
+                      <View key={role} style={s.farmPanel}>
+                        <Text style={s.farmHeading}>{config.heading}</Text>
+                        {panelFields.map(field => field.radio ? (
+                          <View style={s.field} key={field.key}>
+                            <Text style={s.label}>{field.label}</Text>
+                            <View style={s.radioRow}>
+                              {['Yes', 'No'].map(option => (
+                                <Pressable key={option} accessibilityRole="radio"
+                                  accessibilityLabel={field.label + ' ' + option}
+                                  accessibilityState={{ checked: fieldValues[field.key] === option }}
+                                  style={s.radioOption} onPress={() => editAnswer(field.key, option)}>
+                                  <Text style={s.radioMark}>{fieldValues[field.key] === option ? '◉' : '○'}</Text>
+                                  <Text style={s.value}>{option}</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          </View>
+                        ) : (
+                          <Field key={field.key} label={field.label} value={answers[field.key] || ''}
+                            required={field === config.fields[0] || !!field.when} placeholder={field.placeholder}
+                            select={field.options ? () => setSelector(field.key) : undefined}
+                            onChangeText={value => editAnswer(field.key, value)} />
+                        ))}
+                      </View>
+                    );
+                  })}
+
+                  <Text style={s.section}>Location Details</Text>
+                  <Field
+                    label="Street Address"
+                    placeholder="e.g. Shop No. 12, Main Bazaar"
+                    value={profile.address}
+                    onChangeText={v => edit('address', v)}
+                  />
+                  <Field
+                    label="District (Tamil Nadu)"
+                    required
+                    value={profile.district}
+                    select={() => setSelector('district')}
+                  />
+                  <Field
+                    label="City / Town"
+                    placeholder="e.g. Pollachi"
+                    value={profile.city}
+                    onChangeText={v => edit('city', v)}
+                  />
+                  <Field
+                    label="PIN Code"
+                    placeholder="e.g. 642001"
+                    numeric
+                    value={profile.pinCode}
+                    onChangeText={v => edit('pinCode', v)}
+                  />
+                </>
+              )}
+            </>
+          )}
+
+          {/* ==================================================== */}
+          {/* STEP 2: DOCUMENTS UPLOAD                             */}
+          {/* ==================================================== */}
+          {step === 1 && (
+            activeProofs.length > 0 ? activeProofs.map(([name, description, code, isDocReq = true]) => (
+              <DocumentUploader
+                key={`${isSeller ? 'seller' : 'buyer'}_${code || name}`}
+                documentType={code || name}
+                title={name}
+                description={description}
+                required={isSeller ? isDocReq !== false : false}
+                uploadedDoc={files[name] || null}
+                token={activeToken}
+                disabled={busy}
+                onUploadStart={(docType) => {
+                  setError('');
+                  setUploadingDocs(prev => ({ ...prev, [docType]: true }));
+                }}
+                onUploadEnd={(docType) => {
+                  setUploadingDocs(prev => {
+                    const next = { ...prev };
+                    delete next[docType];
+                    return next;
+                  });
+                }}
+                onUploadSuccess={(doc) => {
+                  setFiles(prev => ({ ...prev, [name]: doc }));
+                  setCertified(false);
+                  setError('');
+                }}
+                onRemove={() => {
+                  setFiles(prev => {
+                    const next = { ...prev };
+                    delete next[name];
+                    return next;
+                  });
+                  setCertified(false);
+                }}
+              />
+            )) : (
+              <View style={s.card}>
+                <Text style={s.subtitle}>
+                  No additional verification documents are required for the selected classification. You may proceed to Review.
+                </Text>
+              </View>
+            )
+          )}
+
+          {/* ==================================================== */}
+          {/* STEP 3: REVIEW & FINALIZE                            */}
+          {/* ==================================================== */}
+          {step === 2 && (
+            <>
+              <View style={s.card}>
+                <View style={s.row}>
+                  <Text style={s.cardTitle}>Account Credentials</Text>
+                  <Text style={s.muted}>Verified Account</Text>
+                </View>
+                <View style={s.identity}>
+                  <View style={s.icon}>
+                    <Text style={s.buttonText}>{initials || 'U'}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.label}>{effectiveName}</Text>
+                    <Text style={s.muted}>Full Name / Username</Text>
+                  </View>
+                </View>
+                <Detail label="Email Address" value={effectiveEmail} icon="mail" />
+                <Detail label="Mobile Number" value={`+91 ${effectiveMobile}`} icon="phone" />
+              </View>
+
+              <View style={s.card}>
+                <View style={s.classificationHeader}>
+                  <Text style={s.classificationTitle}>
+                    {isSeller ? 'Seller classification' : 'Buyer classification'}
+                  </Text>
+                  <View style={s.classificationPillsWrap}>
+                    {selectedRoles.map(role => (
+                      <View key={role} style={s.classificationPill}>
+                        <Text style={s.classificationPillText}>{role}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                {getClassificationReviewRows({
+                  isSeller,
+                  profile,
+                  sellerTypes,
+                  fieldValues,
+                  businessName: sellerBusinessName,
+                  complianceQuestions,
+                  answers,
+                }).map((row, index) => (
+                  <Detail key={`${row.label}-${index}`} label={row.label} value={row.value} icon={row.icon} />
+                ))}
+              </View>
+
+              <View style={s.card}>
+                <Text style={s.cardTitle}>
+                  Verification Documents {isSeller ? '· Required' : '· Optional'}
+                </Text>
+                {Object.keys(files).length ? (
+                  Object.entries(files).map(([key, file]) => (
+                    <Detail
+                      key={key}
+                      label={key}
+                      value={`${file.fileName || file.name}${file.documentId ? ` (ID: ${file.documentId})` : ''}`}
+                      icon="doc"
+                    />
+                  ))
+                ) : (
+                  <Text style={s.subtitle}>No verification documents attached</Text>
+                )}
+              </View>
+
+              <Pressable
+                style={[s.card, s.inline]}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: certified }}
+                onPress={() => { setCertified(!certified); setError(''); }}
+              >
+                <Text style={[s.linkText, { fontSize: 20 }]}>{certified ? '☑' : '☐'}</Text>
+                <Text style={[s.value, { flex: 1 }]}>
+                  I certify that the information entered above is genuine and accurate. I agree to trade on Ulavan Santhai following direct agricultural trade practices with 0% middleman margin.
+                </Text>
+              </Pressable>
+            </>
+          )}
+
+          {/* ==================================================== */}
+          {/* STEP 4: PAYMENT & PLAN ACTIVATION                   */}
+          {/* ==================================================== */}
+          {step === 3 && (
+            receipt ? (() => {
+              const postPayPayload = buildCompletionPayload(receipt, verifiedLiveUser);
+              const postPayApproval = resolveRoleApproval(postPayPayload, isSeller ? 'seller' : 'buyer');
+              return (
+                <View style={s.card}>
+                  <View style={{ alignItems: 'center', marginBottom: 18 }}>
+                    <Text style={{ fontSize: 44 }}>
+                      {postPayApproval.blocked ? '⏳' : '🎉'}
+                    </Text>
+                    <Text style={s.planTitle}>
+                      {postPayApproval.blocked
+                        ? 'Payment Verified & Submitted!'
+                        : 'Membership Active!'}
+                    </Text>
+                    <Text style={s.subtitle}>
+                      {postPayApproval.blocked
+                        ? `Your ${isSeller ? 'Seller' : 'Buyer'} profile & payment are submitted and awaiting Admin approval.`
+                        : 'Your 1-year platform access is confirmed.'}
+                    </Text>
+                  </View>
+                  <Detail label="Invoice ID" value={receipt.razorpay_payment_id || 'INV-' + Date.now()} />
+                  <Detail label="Plan" value={isSeller ? sellerPlan.name : 'Buyer Verified Plan'} />
+                  {isSeller && <Detail label="Seller Classifications" value={sellerTypes.join(', ')} />}
+                  <Detail label="Amount Paid" value={`₹${totalAmount}.00`} />
+                  <Detail
+                    label="Status"
+                    value={postPayApproval.blocked ? (postPayApproval.status || 'Pending Review') : 'Verified & Active'}
+                  />
+
+                  <View style={{ marginTop: 24, gap: 10 }}>
+                    {postPayApproval.blocked ? (
+                      <>
+                        <Action
+                          onPress={() =>
+                            onComplete?.({
+                              ...postPayPayload,
+                              redirectTo: 'get-started',
+                            })
+                          }
+                        >
+                          Check Approval Status (Role Selection) →
+                        </Action>
+                        <Action secondary onPress={() => onChangeRole?.()}>
+                          Return to Marketplace Roles
+                        </Action>
+                      </>
+                    ) : (
+                      <>
+                        <Action
+                          onPress={() =>
+                            onComplete?.({
+                              ...postPayPayload,
+                              redirectTo: 'get-started',
+                            })
+                          }
+                        >
+                          Continue to Marketplace Roles →
+                        </Action>
+                        <Action secondary onPress={() => onComplete?.(postPayPayload)}>
+                          {isSeller ? 'Open Workspace Dashboard →' : 'Explore Marketplace →'}
+                        </Action>
+                      </>
+                    )}
+                  </View>
+                </View>
+              );
+            })() : (
+              <>
+                <View style={s.card}>
+                  <View style={s.row}>
+                    <Text style={s.pill}>{isSeller ? sellerPlan.badge : 'Buyer Membership'}</Text>
+                    <Text style={s.price}>₹{totalAmount}</Text>
+                  </View>
+                  <Text style={[s.muted, { textAlign: 'right' }]}>
+                    {isSeller && roleCount > 1 ? `/ Year (${roleCount} roles × ₹365)` : '/ Year (₹1.00/day)'}
+                  </Text>
+                  <Text style={s.planTitle}>
+                    {isSeller ? sellerPlan.title : 'Verified Buyer Platform Access'}
+                  </Text>
+                  <Text style={s.subtitle}>
+                    {isSeller
+                      ? sellerPlan.description
+                      : 'Full 1-year verified access to connect with cultivators and procure agricultural produce.'}
+                  </Text>
+                  {(isSeller ? sellerPlan.benefits : benefits).map(item => (
+                    <View key={item} style={s.benefit}>
+                      <Text style={s.selected}>✔</Text>
+                      <Text style={[s.value, { flex: 1 }]}>{item}</Text>
+                    </View>
+                  ))}
+                </View>
+
+                <View style={s.card}>
+                  <Text style={s.cardTitle}>Payment Summary</Text>
+                  <View style={s.summary}>
+                    <Text style={s.muted}>
+                      {isSeller ? `Seller Classifications (${roleCount} × ₹365)` : 'Annual Membership (365 Days)'}
+                    </Text>
+                    <Text style={s.label}>₹{totalAmount}</Text>
+                  </View>
+                  <View style={s.row}>
+                    <Text style={s.muted}>Taxes &amp; Platform Fees</Text>
+                    <Text style={s.label}>₹0</Text>
+                  </View>
+                  <View style={[s.row, s.total]}>
+                    <Text style={s.label}>Total Payable</Text>
+                    <Text style={s.price}>₹{totalAmount}</Text>
+                  </View>
+                  <Action disabled={busy || hydratingDraft} onPress={pay}>
+                    {hydratingDraft
+                      ? 'Syncing details…'
+                      : busy
+                        ? 'Please wait…'
+                        : `Subscribe & Pay ₹${totalAmount}  →`}
+                  </Action>
+                  <Text style={s.center}>Official Gateway (UPI, Cards, NetBanking)</Text>
+                </View>
+              </>
+            )
+          )}
+
+          {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
+
+          {/* Bottom Footer Actions */}
+          {!receipt && (
+            <View style={s.footer}>
+              {step < 3 && (
+                <Action
+                  disabled={busy || isUploadingAny || hydratingDraft}
+                  onPress={[continueProfile, continueDocuments, proceed][step]}
+                >
+                  {hydratingDraft
+                    ? 'Syncing saved data…'
+                    : isUploadingAny
+                      ? 'Uploading document…'
+                      : ['Continue to documents', 'Continue to review', 'Proceed to Payment'][step] + '  →'}
+                </Action>
+              )}
+              <Action secondary disabled={busy} onPress={back}>
+                ←  {['Change Role', 'Back to profile', 'Back to Documents', 'Back to Review'][step]}
+              </Action>
+              {step === 3 && <Text style={s.center}>🔒 Encrypted &amp; Secure Payment</Text>}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Selector Modal for District & Classification */}
+      <Modal
+        transparent
+        visible={!!selector}
+        animationType="fade"
+        onRequestClose={() => setSelector(null)}
+      >
+        <View style={s.shade}>
+          <View style={s.menu}>
+            <Text style={s.cardTitle}>
+              {selectedField?.label || (selector === 'district' ? 'Select Operating District' : classification)}
+            </Text>
+            <ScrollView style={{ maxHeight: 350 }}>
+              {options.map(option => (
+                <Pressable
+                  key={option}
+                  style={s.option}
+                  onPress={() => {
+                    if (selectedField) editAnswer(selector, option);
+                    else edit(selector, option);
+                    setSelector(null);
+                  }}
+                >
+                  <Text style={s.value}>{option}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Action secondary onPress={() => setSelector(null)}>Cancel</Action>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Multiple Seller Roles Info Modal */}
+      <Modal
+        transparent
+        visible={isSeller && showMultiRoleModal}
+        animationType="fade"
+        onRequestClose={() => setShowMultiRoleModal(false)}
+      >
+        <View style={s.multiModalOverlay}>
+          <View style={s.multiModalCard}>
+            <View style={s.multiModalBadge}>
+              <Text style={s.multiModalBadgeText}>₹</Text>
+            </View>
+            <Text style={s.multiModalTitle}>Multiple Roles Supported</Text>
+            <Text style={s.multiModalSubtitle}>
+              You can select{' '}
+              <Text style={s.multiModalSubtitleBold}>one or more</Text>{' '}
+              Seller Classifications that match your business.
+            </Text>
+            <View style={s.multiModalPriceBox}>
+              <Text style={s.multiModalPriceText}>₹365 per category / month</Text>
+              <Text style={s.multiModalPriceSub}>
+                {sellerTypes.length} {sellerTypes.length === 1 ? 'category' : 'categories'} selected • Total: ₹{(sellerTypes.length * 365).toLocaleString('en-IN')} / month
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              style={s.multiModalBtn}
+              onPress={() => setShowMultiRoleModal(false)}
+            >
+              <Text style={s.multiModalBtnText}>Got it, Continue</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Razorpay Gateway Modal */}
+      {order && (
+        <BuyerCheckout
+          planName={planName}
+          order={order}
+          onResult={verify}
+          onCancel={message => {
+            setOrder(null);
+            if (message) setError(message);
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  syncBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#EAF5EC',
+    borderWidth: 1,
+    borderColor: '#BEE3C8',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  syncBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  buyerProofHeading: { alignItems: 'flex-start', gap: 8 },
+  radioRow: { flexDirection: 'row', gap: 20 },
+  radioOption: { flexDirection: 'row', gap: 8, alignItems: 'center', minHeight: 44 },
+  radioMark: { color: green, fontSize: 22 },
+  farmPanel: {
+    padding: 18,
+    borderRadius: 20,
+    backgroundColor: '#f1f8ed',
+    borderWidth: 1,
+    borderColor: '#a7edc6',
+    marginBottom: 16,
+  },
+  farmHeading: {
+    color: green,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    marginBottom: 14,
+    fontSize: 13,
+  },
+  uploadConfirm: {
+    marginTop: 14,
+    gap: 10,
+  },
+  identity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingTop: 16,
+    marginTop: 14,
+    borderTopWidth: 1,
+    borderColor: '#e6e9ed',
+  },
+  screen: {
+    flex: 1,
+    backgroundColor: '#F5F7EC',
+  },
+  header: {
+    backgroundColor: '#FBFCF8',
+    padding: 16,
+    gap: 16,
+    borderBottomWidth: 1,
+    borderColor: '#dbe2d3',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  inline: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: green,
+  },
+  headerPillBtn: {
+    backgroundColor: '#E8F0E3',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(114, 155, 89, 0.4)',
+  },
+  headerPillText: {
+    color: green,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  tabs: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  tab: {
+    flex: 1,
+    gap: 6,
+    paddingVertical: 2,
+  },
+  track: {
+    height: 5,
+    backgroundColor: '#dce4d4',
+    borderRadius: 4,
+  },
+  tabText: {
+    fontSize: 12,
+    color: '#475569',
+    fontWeight: '500',
+  },
+  selected: {
+    color: green,
+    fontWeight: '800',
+  },
+  content: {
+    width: '100%',
+    maxWidth: 580,
+    alignSelf: 'center',
+    padding: 18,
+    paddingTop: 24,
+  },
+  intro: {
+    flexDirection: 'row',
+    gap: 14,
+    marginBottom: 24,
+  },
+  icon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: green,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepHeaderIcon: {
+    width: 24,
+    height: 24,
+  },
+  iconText: {
+    color: 'white',
+    fontSize: 22,
+  },
+  title: {
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '900',
+    color: green,
+  },
+  subtitle: {
+    color: '#526077',
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  section: {
+    borderTopWidth: 1,
+    borderColor: '#dce2db',
+    paddingTop: 18,
+    marginVertical: 12,
+    color: green,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  field: {
+    marginBottom: 16,
+    gap: 6,
+  },
+  label: {
+    fontSize: 15,
+    color: '#202c3e',
+    fontWeight: '700',
+  },
+  value: {
+    color: '#202c3e',
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  chevron: {
+    fontSize: 16,
+    color: '#64748B',
+    fontWeight: '700',
+  },
+  input: {
+    paddingHorizontal: 16,
+    minHeight: 50,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#cbd3dc',
+    backgroundColor: 'white',
+    fontSize: 16,
+    color: '#172438',
+  },
+  button: {
+    backgroundColor: green,
+    minHeight: 54,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+  },
+  buttonText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: 'white',
+  },
+  link: {
+    alignItems: 'center',
+    padding: 12,
+  },
+  linkText: {
+    fontWeight: '700',
+    color: green,
+    fontSize: 15,
+  },
+  footer: {
+    borderTopWidth: 1,
+    borderColor: '#e1e6dc',
+    paddingTop: 16,
+    gap: 8,
+    marginTop: 12,
+  },
+  card: {
+    backgroundColor: 'white',
+    borderWidth: 1,
+    borderColor: '#e0e5ec',
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 18,
+  },
+  cardTitle: {
+    fontSize: 18,
+    color: '#182237',
+    fontWeight: '800',
+  },
+  optional: {
+    fontSize: 12,
+    color: '#475569',
+    backgroundColor: '#f2f4f6',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  drop: {
+    marginTop: 16,
+    padding: 20,
+    minHeight: 140,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 2,
+    borderColor: '#ccd4df',
+    borderStyle: 'dashed',
+    borderRadius: 16,
+    backgroundColor: '#fafbfc',
+  },
+  uploadIcon: {
+    color: green,
+    fontSize: 28,
+  },
+  center: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    color: '#626e82',
+    marginTop: 4,
+  },
+  muted: {
+    fontSize: 13,
+    color: '#546176',
+  },
+  detail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    marginTop: 10,
+  },
+  detailIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#ECFDF5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  detailLabel: {
+    fontSize: 12.5,
+    color: '#9CA3AF',
+    fontWeight: '500',
+  },
+  detailValue: {
+    fontSize: 15,
+    color: '#111827',
+    fontWeight: '700',
+  },
+  pill: {
+    color: 'white',
+    backgroundColor: green,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  price: {
+    fontSize: 28,
+    fontWeight: '900',
+    color: green,
+  },
+  planTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    marginTop: 16,
+    color: '#182237',
+  },
+  benefit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 11,
+  },
+  summary: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 10,
+  },
+  total: {
+    marginVertical: 14,
+    borderTopWidth: 1,
+    borderColor: '#dce2db',
+    paddingTop: 10,
+  },
+  error: {
+    color: '#a12727',
+    fontSize: 14,
+    marginBottom: 8,
+    fontWeight: '600',
+  },
+  shade: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+  },
+  menu: {
+    maxHeight: '80%',
+    backgroundColor: 'white',
+    padding: 18,
+    borderRadius: 20,
+    gap: 10,
+  },
+  option: {
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderColor: '#e7ebe5',
+  },
+  classificationHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    marginBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+    gap: 8,
+  },
+  classificationTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+    flexShrink: 1,
+  },
+  classificationPill: {
+    backgroundColor: '#D1FAE5',
+    paddingHorizontal: 13,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  classificationPillText: {
+    color: '#065F46',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  classificationPillsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    justifyContent: 'flex-end',
+    flexShrink: 1,
+  },
+  multiHeaderRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 4,
+  },
+  multiHintPill: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  multiHintText: {
+    color: '#065F46',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  roleGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  roleChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  roleChipActive: {
+    backgroundColor: green,
+    borderColor: green,
+  },
+  roleChipText: {
+    color: '#1E293B',
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  roleChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  multiModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  multiModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 24,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 12,
+  },
+  multiModalBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#D1FAE5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  multiModalBadgeText: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: green,
+  },
+  multiModalTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  multiModalSubtitle: {
+    fontSize: 13.5,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 18,
+  },
+  multiModalSubtitleBold: {
+    fontWeight: '700',
+    color: '#334155',
+  },
+  multiModalPriceBox: {
+    width: '100%',
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#DCFCE7',
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  multiModalPriceText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#14532D',
+    marginBottom: 4,
+  },
+  multiModalPriceSub: {
+    fontSize: 12.5,
+    color: '#166534',
+    textAlign: 'center',
+  },
+  multiModalBtn: {
+    width: '100%',
+    backgroundColor: green,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  multiModalBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+});
+
+const ri = StyleSheet.create({
+  cardBox: {
+    width: 21,
+    height: 15,
+    borderWidth: 1.8,
+    borderRadius: 3.5,
+    justifyContent: 'space-between',
+    paddingBottom: 2.5,
+    overflow: 'hidden',
+  },
+  cardStripe: {
+    width: '100%',
+    height: 2,
+    marginTop: 3,
+  },
+  cardDots: {
+    flexDirection: 'row',
+    gap: 2.5,
+    paddingLeft: 3,
+  },
+  cardDot: {
+    width: 2.5,
+    height: 2.5,
+    borderRadius: 1.5,
+  },
+  building: {
+    width: 15,
+    height: 17,
+    borderWidth: 1.6,
+    borderColor: green,
+    borderRadius: 2,
+    paddingTop: 2.5,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  winRow: {
+    flexDirection: 'row',
+    gap: 2.5,
+  },
+  win: {
+    width: 2.5,
+    height: 2.5,
+    backgroundColor: green,
+    borderRadius: 0.5,
+  },
+  door: {
+    width: 4,
+    height: 4,
+    borderTopWidth: 1.4,
+    borderLeftWidth: 1.4,
+    borderRightWidth: 1.4,
+    borderColor: green,
+  },
+  shield: {
+    width: 15,
+    height: 17,
+    borderWidth: 1.7,
+    borderColor: green,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shieldTick: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: green,
+    lineHeight: 11,
+  },
+  pinWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinCircle: {
+    width: 13,
+    height: 13,
+    borderRadius: 6.5,
+    borderWidth: 1.7,
+    borderColor: green,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    borderWidth: 1.4,
+    borderColor: green,
+  },
+  pinTip: {
+    width: 4,
+    height: 4,
+    borderRightWidth: 1.7,
+    borderBottomWidth: 1.7,
+    borderColor: green,
+    transform: [{ rotate: '45deg' }],
+    marginTop: -2,
+  },
+  mailBox: {
+    width: 17,
+    height: 12,
+    borderWidth: 1.7,
+    borderColor: green,
+    borderRadius: 2.5,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  mailFlap: {
+    width: 11,
+    height: 11,
+    borderRightWidth: 1.6,
+    borderBottomWidth: 1.6,
+    borderColor: green,
+    transform: [{ rotate: '45deg' }],
+    marginTop: -6,
+  },
+  phoneBox: {
+    width: 12,
+    height: 17,
+    borderWidth: 1.7,
+    borderColor: green,
+    borderRadius: 3,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 2,
+  },
+  phoneBtn: {
+    width: 3,
+    height: 2,
+    backgroundColor: green,
+    borderRadius: 1,
+  },
+  userWrap: {
+    alignItems: 'center',
+    gap: 1.5,
+  },
+  userHead: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1.6,
+    borderColor: green,
+  },
+  userBody: {
+    width: 13,
+    height: 6,
+    borderTopWidth: 1.6,
+    borderLeftWidth: 1.6,
+    borderRightWidth: 1.6,
+    borderColor: green,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+  },
+  homeWrap: {
+    alignItems: 'center',
+  },
+  homeRoof: {
+    width: 11,
+    height: 11,
+    borderTopWidth: 1.7,
+    borderLeftWidth: 1.7,
+    borderColor: green,
+    transform: [{ rotate: '45deg' }],
+    marginBottom: -5,
+  },
+  homeBase: {
+    width: 13,
+    height: 9,
+    borderLeftWidth: 1.7,
+    borderRightWidth: 1.7,
+    borderBottomWidth: 1.7,
+    borderColor: green,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
+  },
+  docBox: {
+    width: 14,
+    height: 17,
+    borderWidth: 1.6,
+    borderColor: green,
+    borderRadius: 2.5,
+    justifyContent: 'center',
+    paddingHorizontal: 2.5,
+    gap: 2.5,
+  },
+  docLine: {
+    width: 8,
+    height: 1.6,
+    backgroundColor: green,
+    borderRadius: 1,
+  },
+});
