@@ -33,7 +33,7 @@ export const getApplicationStatus = async (req, res) => {
     // Gate 2 Assertion: Re-verify JWT and authenticate user identity
     const authUser = assertAuthenticated(req);
 
-    const applicationId = req.query.applicationId || req.params.applicationId;
+    const applicationId = req.query.id || req.query.applicationId || req.params.applicationId;
     const result = await applicationService.getApplicationStatusService({
       applicationId,
       user: authUser,

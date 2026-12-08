@@ -11,6 +11,7 @@ import {
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
+import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
 const activateBuyerPlanAccess = async (userId, planId) => {
   await userRepository.update(userId, {
     buyerOnboarded: true,
@@ -29,13 +30,150 @@ const activateBuyerPlanAccess = async (userId, planId) => {
       planExpiresAt: existingBuyerProfile.planExpiresAt || oneYearLater,
     });
   } else {
+    const buyerUser = await userRepository.findById(userId);
     await profileRepository.upsertBuyer(userId, {
       buyerType: 'Individual',
+      businessName: buyerUser?.name?.trim() || null,
       district: 'Tamil Nadu',
       sellerSlotsLimit: isTopup ? 20 : 10,
       planExpiresAt: oneYearLater,
     });
   }
+};
+
+const activateSellerPlanAccess = async (userId, paymentRecord, confirmedPaymentId) => {
+  await userRepository.update(userId, {
+    sellerOnboarded: true,
+    sellerPaid: true,
+  });
+  await applicationRepository.promotePendingApplication(userId, 'SELLER', 'APPROVED');
+  await applicationRepository.markSellerPaymentActivated(userId);
+  console.log(`[PAYMENT] Activated SELLER account for user ${userId}. (sellerPaid=true, sellerOnboarded=true)`);
+
+  const breakdownItems = Array.isArray(paymentRecord.metadata?.breakdown)
+    ? paymentRecord.metadata.breakdown
+    : [];
+  const paidCategoryIds = breakdownItems
+    .map((item) => item.id)
+    .filter((id) => typeof id === 'string' && id.startsWith('cat_'));
+
+  if (paidCategoryIds.length > 0) {
+    await sellerCategoryAccessRepo.grantCategoryAccess({
+      sellerId: userId,
+      categoryIds: paidCategoryIds,
+      paymentId: confirmedPaymentId,
+      durationDays: 365,
+    });
+    console.log(`[PAYMENT] Unlocked ${paidCategoryIds.length} category(s) for seller ${userId}:`, paidCategoryIds);
+  }
+};
+
+/**
+ * Shared helper: mark an existing order CONFIRMED in DB and activate Buyer/Seller access cleanly.
+ */
+const confirmOrderAndActivateRole = async (paymentRecord, { transactionId, signature = null, paymentMethod = 'RAZORPAY_ONLINE' }) => {
+  const confirmedPayment = await paymentRepository.markPaymentConfirmed(paymentRecord.orderId, {
+    transactionId,
+    signature,
+    paymentMethod,
+  });
+
+  if (paymentRecord.role === 'BUYER') {
+    await activateBuyerPlanAccess(paymentRecord.userId, paymentRecord.planId);
+    await applicationRepository.promotePendingApplication(paymentRecord.userId, 'BUYER', 'APPROVED');
+    console.log(`[PAYMENT] Updated BUYER access (${paymentRecord.planId}) for user ${paymentRecord.userId}.`);
+  } else if (paymentRecord.role === 'SELLER') {
+    await activateSellerPlanAccess(paymentRecord.userId, paymentRecord, confirmedPayment.id);
+  }
+
+  return confirmedPayment;
+};
+
+/**
+ * Service: Reconcile any CREATED/FAILED Razorpay orders for a user directly against Razorpay API.
+ * Recovers missed client callbacks (e.g., failed attempt followed by in-modal retry or dropped network).
+ */
+const recentReconcileMap = new Map();
+
+export const reconcilePendingPaymentsForUserService = async (userId, { force = false } = {}) => {
+  if (!userId) return { success: true, reconciledCount: 0 };
+
+  if (!force) {
+    const lastCheckedAt = recentReconcileMap.get(userId) || 0;
+    if (Date.now() - lastCheckedAt < 15000) {
+      return { success: true, reconciledCount: 0, skipped: true };
+    }
+    recentReconcileMap.set(userId, Date.now());
+  }
+
+  const pendingOrders = await paymentRepository.findPendingGatewayOrdersByUserId(userId);
+  if (!pendingOrders.length) {
+    return { success: true, reconciledCount: 0 };
+  }
+
+  const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+  const recentOrders = pendingOrders
+    .filter((o) => !o.createdAt || new Date(o.createdAt).getTime() >= cutoffMs)
+    .slice(0, 2);
+
+  let reconciledCount = 0;
+
+  await Promise.all(
+    recentOrders.map(async (record) => {
+      if (!record?.orderId) return;
+      try {
+        const rzpPayments = await Promise.race([
+          razorpayClient.orders.fetchPayments(record.orderId),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('RAZORPAY_FETCH_TIMEOUT')), 2500)),
+        ]);
+        const items = Array.isArray(rzpPayments?.items) ? rzpPayments.items : [];
+        const captured = items.find((p) => String(p.status || '').toLowerCase() === 'captured');
+
+        if (captured) {
+          const claimedByOther = await paymentRepository.findByTransactionId(captured.id);
+          if (claimedByOther && claimedByOther.orderId !== record.orderId) {
+            return;
+          }
+          await confirmOrderAndActivateRole(record, {
+            transactionId: captured.id,
+            paymentMethod: captured.method || 'RAZORPAY_ONLINE',
+          });
+          reconciledCount += 1;
+          console.log(`[PAYMENT RECONCILE] Confirmed captured Razorpay txn ${captured.id} for order ${record.orderId}`);
+        } else if (record.status === 'CREATED') {
+          const failedAttempt = items.find((p) => String(p.status || '').toLowerCase() === 'failed');
+          if (failedAttempt) {
+            await paymentRepository.markPaymentFailed(record.orderId, {
+              transactionId: failedAttempt.id,
+              failureReason: failedAttempt.error_description || failedAttempt.error_reason || 'PAYMENT_FAILED',
+            });
+          }
+        }
+      } catch (err) {
+        console.warn(`[PAYMENT RECONCILE] Skipped order ${record.orderId}:`, err?.message || err);
+      }
+    })
+  );
+
+  return { success: true, reconciledCount };
+};
+
+/**
+ * Service: Log a client-reported Razorpay payment failure against an order without blocking retries.
+ */
+export const recordPaymentFailureService = async ({ userId, orderId, paymentId, reason }) => {
+  if (!userId || !orderId) return { success: true, recorded: false };
+
+  const paymentRecord = await paymentRepository.findByOrderId(orderId);
+  if (!paymentRecord || paymentRecord.userId !== userId || paymentRecord.status === 'CONFIRMED') {
+    return { success: true, recorded: false };
+  }
+
+  await paymentRepository.markPaymentFailed(orderId, {
+    transactionId: paymentId,
+    failureReason: reason || 'PAYMENT_FAILED_CHECKOUT',
+  });
+  return { success: true, recorded: true };
 };
 
 /**
@@ -81,6 +219,9 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     error.statusCode = 401;
     throw error;
   }
+
+  // Reconcile any recent gateway-captured orders before creating a new order to avoid double billing
+  await reconcilePendingPaymentsForUserService(userId, { force: true }).catch(() => null);
 
   // 1. Fetch user to check active status and role subscriptions
   const user = await userRepository.findById(userId);
@@ -161,17 +302,58 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
       },
     };
   }
-  // edit start here
-  // Seller Payment Flow
-  // 1. Resolve target categories from request or latest onboarding application
+  // Seller Payment Flow (Verification-first: Admin must approve profile before payment order is permitted)
+  const sellerState = await profileRepository.getSellerApprovalState(userId, user);
+  if (!sellerState.hasSellerProfile) {
+    const error = new Error('Please submit your Seller onboarding application before payment.');
+    error.statusCode = 403;
+    error.code = 'ONBOARDING_REQUIRED';
+    throw error;
+  }
+  if (!sellerState.sellerApproved) {
+    const blockedMsg =
+      sellerState.sellerStatus === 'Rejected'
+        ? 'Your seller application was declined by Admin. Payment is not enabled.'
+        : sellerState.sellerStatus === 'Suspended'
+          ? 'Your seller account is suspended by Admin.'
+          : 'Your profile is under Admin verification. Payment request will unlock once Admin approves.';
+    const error = new Error(blockedMsg);
+    error.statusCode = 403;
+    error.code = 'ADMIN_VERIFICATION_PENDING';
+    throw error;
+  }
+
+  // Block checkout if seller still has an unresolved "Other" custom classification request
+  const [sellerProfileSnapshot, latestCategoryRequest] = await Promise.all([
+    profileRepository.findSellerByUserId(userId),
+    categoryRequestRepository.findLatestByUserId(userId),
+  ]);
+  const hasUnresolvedOtherToken =
+    Array.isArray(sellerProfileSnapshot?.sellerType) &&
+    sellerProfileSnapshot.sellerType.some((t) => String(t).trim().toUpperCase() === 'OTHER');
+  if (
+    hasUnresolvedOtherToken ||
+    String(latestCategoryRequest?.status || '').toUpperCase() === 'PENDING'
+  ) {
+    const error = new Error(
+      'Your custom classification request is still awaiting Admin review before payment.'
+    );
+    error.statusCode = 403;
+    error.code = 'ADMIN_VERIFICATION_PENDING';
+    throw error;
+  }
+
+  // 1. Resolve target categories from request or latest SELLER onboarding application
   let targetCategories = [];
   if (Array.isArray(categories) && categories.length > 0) {
     targetCategories = categories;
   } else if (typeof categories === 'string' && categories.trim()) {
     targetCategories = categories.split(',').map((s) => s.trim()).filter(Boolean);
   } else {
-    // Zero Client Trust fallback: check user's latest submitted application
-    const latestApp = await applicationRepository.findLatestByUserId(userId);
+    // Zero Client Trust fallback: check user's latest submitted SELLER application
+    const latestApp =
+      (await applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER')) ||
+      (await applicationRepository.findLatestByUserId(userId));
     if (latestApp && String(latestApp.role).toUpperCase() === 'SELLER') {
       if (Array.isArray(latestApp.profilePayload?.selectedCategories) && latestApp.profilePayload.selectedCategories.length > 0) {
         targetCategories = latestApp.profilePayload.selectedCategories;
@@ -183,6 +365,13 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
         targetCategories = String(latestApp.subType).split(',').map((s) => s.trim()).filter(Boolean);
       }
     }
+  }
+
+  // Fallback from authoritative resolved seller_profiles.sellerType if request passed raw strings
+  if (targetCategories.length === 0 && Array.isArray(sellerProfileSnapshot?.sellerType)) {
+    targetCategories = sellerProfileSnapshot.sellerType.filter(
+      (t) => String(t).trim().toUpperCase() !== 'OTHER'
+    );
   }
 
   // 2. Match target categories against unified product_categories table
@@ -431,48 +620,12 @@ export const verifyRazorpayPaymentService = async ({
     throw error;
   }
 
-  // 5. Update payment status to CONFIRMED
-  const confirmedPayment = await paymentRepository.markPaymentConfirmed(razorpayOrderId, {
+  // 5. Update payment status to CONFIRMED & activate Buyer/Seller access atomically
+  const confirmedPayment = await confirmOrderAndActivateRole(paymentRecord, {
     transactionId: razorpayPaymentId,
     signature: razorpaySignature,
     paymentMethod: paymentMethod || 'UPI',
   });
-
-  // 6. Update user's onboarded and paid state based on plan role
-  try {
-    if (paymentRecord.role === 'BUYER') {
-      await activateBuyerPlanAccess(userId, paymentRecord.planId);
-      await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
-      console.log(`[PAYMENT] Updated BUYER access (${paymentRecord.planId}) for user ${userId}.`);
-    } else if (paymentRecord.role === 'SELLER') {
-      await userRepository.update(userId, {
-        sellerOnboarded: true,
-        sellerPaid: true,
-      });
-      await applicationRepository.promotePendingApplication(userId, 'SELLER', 'PENDING_REVIEW');
-      console.log(`[PAYMENT] Activated SELLER account for user ${userId}. (sellerPaid=true, sellerOnboarded=true)`);
-
-      // Grant access in seller_category_access for every category paid in this order
-      const breakdownItems = Array.isArray(paymentRecord.metadata?.breakdown)
-        ? paymentRecord.metadata.breakdown
-        : [];
-      const paidCategoryIds = breakdownItems
-        .map((item) => item.id)
-        .filter((id) => typeof id === 'string' && id.startsWith('cat_'));
-
-      if (paidCategoryIds.length > 0) {
-        await sellerCategoryAccessRepo.grantCategoryAccess({
-          sellerId: userId,
-          categoryIds: paidCategoryIds,
-          paymentId: confirmedPayment.id,
-          durationDays: 365,
-        });
-        console.log(`[PAYMENT] Unlocked ${paidCategoryIds.length} category(s) for seller ${userId}:`, paidCategoryIds);
-      }
-    }
-  } catch (userErr) {
-    console.warn(`[PAYMENT] Failed to update onboarding status for user ${userId}:`, userErr.message);
-  }
 
   console.log(`[PAYMENT] Confirmed payment ${confirmedPayment.id} for user ${userId}. Txn: ${razorpayPaymentId}`);
 
@@ -563,35 +716,23 @@ export const processRazorpayWebhookService = async ({ rawBody, signature, body }
       return { success: true, message: 'Order already confirmed.' };
     }
 
-    // Transition status to CONFIRMED
-    const confirmedPayment = await paymentRepository.markPaymentConfirmed(orderId, {
-      transactionId: paymentId || `txn_${Date.now()}`,
-      signature: signature,
-      paymentMethod: method,
-    });
-
-    // Auto-activate buyer or seller onboarding and payment status via webhook
+    // Confirm order and auto-activate buyer or seller access via webhook
+    let confirmedPayment = null;
     try {
-      if (paymentRecord.role === 'BUYER') {
-        await activateBuyerPlanAccess(paymentRecord.userId, paymentRecord.planId);
-        await applicationRepository.promotePendingApplication(paymentRecord.userId, 'BUYER', 'APPROVED');
-        console.log(`[WEBHOOK] Buyer account ${paymentRecord.userId} auto-activated via webhook.`);
-      } else if (paymentRecord.role === 'SELLER') {
-        await userRepository.update(paymentRecord.userId, {
-          sellerOnboarded: true,
-          sellerPaid: true,
-        });
-        await applicationRepository.promotePendingApplication(paymentRecord.userId, 'SELLER', 'PENDING_REVIEW');
-        console.log(`[WEBHOOK] Seller account ${paymentRecord.userId} auto-activated via webhook.`);
-      }
+      confirmedPayment = await confirmOrderAndActivateRole(paymentRecord, {
+        transactionId: paymentId || `txn_${Date.now()}`,
+        signature,
+        paymentMethod: method,
+      });
+      console.log(`[WEBHOOK] ${paymentRecord.role} account ${paymentRecord.userId} confirmed via webhook.`);
     } catch (userErr) {
-      console.warn(`[WEBHOOK] Failed to update onboarding status for ${paymentRecord.userId}:`, userErr.message);
+      console.warn(`[WEBHOOK] Failed to confirm payment ${orderId}:`, userErr.message);
     }
 
     return {
       success: true,
       message: 'Payment confirmed via webhook.',
-      paymentId: confirmedPayment.id,
+      paymentId: confirmedPayment?.id || paymentRecord.id,
       orderId,
     };
   }
@@ -741,6 +882,7 @@ export const getPaymentHistoryService = async (userId) => {
     throw error;
   }
 
+  await reconcilePendingPaymentsForUserService(userId).catch(() => null);
   const rows = await paymentRepository.findByUserId(userId);
   return {
     success: true,

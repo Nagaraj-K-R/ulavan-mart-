@@ -1,5 +1,16 @@
 import * as authService from '../services/auth.service.js';
 
+const formatAuthErrorMessage = (err, fallback) => {
+  const raw = String(err?.message || '');
+  const isInternalDbOr500 =
+    !err?.statusCode || err.statusCode >= 500 || /^Failed query:/i.test(raw);
+  if (isInternalDbOr500) {
+    console.error('[AUTH DB/SERVER ERROR]', raw);
+    return 'Temporary database connection issue. Please try again.';
+  }
+  return raw || fallback;
+};
+
 /**
  * Controller: Register User & Dispatch Verification OTP
  * @route   POST /api/auth/register
@@ -11,7 +22,7 @@ export const register = async (req, res, next) => {
   } catch (err) {
     return res.status(err.statusCode || 500).json({
       success: false,
-      message: err.message || 'Registration failed.',
+      message: formatAuthErrorMessage(err, 'Registration failed.'),
     });
   }
 };
@@ -27,7 +38,7 @@ export const verifyEmailOtp = async (req, res, next) => {
   } catch (err) {
     return res.status(err.statusCode || 500).json({
       success: false,
-      message: err.message || 'OTP verification failed.',
+      message: formatAuthErrorMessage(err, 'OTP verification failed.'),
       ...(err.code && { code: err.code }),
       ...(err.locked !== undefined && { locked: err.locked }),
       ...(err.remainingHours !== undefined && { remainingHours: err.remainingHours }),
@@ -48,7 +59,7 @@ export const resendEmailOtp = async (req, res, next) => {
   } catch (err) {
     return res.status(err.statusCode || 500).json({
       success: false,
-      message: err.message || 'Resending verification code failed.',
+      message: formatAuthErrorMessage(err, 'Resending verification code failed.'),
       ...(err.code && { code: err.code }),
       ...(err.locked !== undefined && { locked: err.locked }),
       ...(err.remainingHours !== undefined && { remainingHours: err.remainingHours }),
@@ -68,7 +79,7 @@ export const login = async (req, res, next) => {
   } catch (err) {
     return res.status(err.statusCode || 500).json({
       success: false,
-      message: err.message || 'Login failed.',
+      message: formatAuthErrorMessage(err, 'Login failed.'),
       ...(err.code && { code: err.code }),
       ...(err.sellerStatus && { sellerStatus: err.sellerStatus }),
     });

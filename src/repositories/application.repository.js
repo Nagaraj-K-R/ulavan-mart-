@@ -82,7 +82,9 @@ export const promotePendingApplication = async (userId, role, nextStatus) => {
       overallStatus: nextStatus,
       adminComments:
         normalizedRole === 'SELLER'
-          ? 'Payment confirmed. Application queued for Admin verification.'
+          ? nextStatus === 'APPROVED'
+            ? 'Activation payment confirmed. Seller account is now active.'
+            : 'Payment confirmed. Application queued for Admin verification.'
           : 'Payment confirmed. Buyer account activated.',
       updatedAt: new Date(),
     })
@@ -95,5 +97,24 @@ export const promotePendingApplication = async (userId, role, nextStatus) => {
     )
     .returning();
   return promoted || null;
+};
+
+export const markSellerPaymentActivated = async (userId) => {
+  const [updated] = await db
+    .update(applications)
+    .set({
+      overallStatus: 'APPROVED',
+      adminComments: 'Verified & Payment Completed. Seller account is active.',
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(applications.userId, userId),
+        eq(applications.role, 'SELLER'),
+        eq(applications.overallStatus, 'APPROVED')
+      )
+    )
+    .returning();
+  return updated || null;
 };
 

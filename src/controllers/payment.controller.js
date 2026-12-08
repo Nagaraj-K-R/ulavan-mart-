@@ -159,3 +159,42 @@ export const getPaymentHistory = async (req, res) => {
     });
   }
 };
+
+/**
+ * Controller: Record client-side Razorpay checkout failure without blocking retries
+ * @route POST /api/v1/payments/fail & POST /api/payments/fail
+ */
+export const recordPaymentFailure = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await paymentService.recordPaymentFailureService({
+      userId: authUser.id,
+      orderId: req.body?.orderId || req.body?.razorpay_order_id,
+      paymentId: req.body?.paymentId || req.body?.razorpay_payment_id,
+      reason: req.body?.reason || req.body?.error_description,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to record payment attempt.',
+    });
+  }
+};
+
+/**
+ * Controller: Reconcile any captured Razorpay payments for the authenticated user
+ * @route POST /api/v1/payments/reconcile & POST /api/payments/reconcile
+ */
+export const reconcileUserPayments = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await paymentService.reconcilePendingPaymentsForUserService(authUser.id, { force: true });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Payment reconciliation failed.',
+    });
+  }
+};

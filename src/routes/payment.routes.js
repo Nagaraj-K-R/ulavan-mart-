@@ -7,6 +7,8 @@ import {
   handleRazorpayWebhook,
   processPayment,
   getPaymentHistory,
+  recordPaymentFailure,
+  reconcileUserPayments,
 } from '../controllers/payment.controller.js';
 
 const router = Router();
@@ -32,7 +34,11 @@ router.post('/verify-signature', verifyToken, verifyRazorpayPayment);
 // Endpoints: POST /api/v1/payments/webhook & POST /api/payments/webhook
 router.post('/webhook', handleRazorpayWebhook);
 
-// Route 4: Record Direct/Legacy Payment - Gate 1 Protected
+// Route 4B: Record failed attempt & reconcile captured orders
+router.post('/fail', verifyToken, recordPaymentFailure);
+router.post('/reconcile', verifyToken, reconcileUserPayments);
+
+// Route 5: Record Direct/Legacy Payment - Gate 1 Protected
 // Endpoints: POST /api/v1/payments & POST /api/payments
 router.post('/', verifyToken, processPayment);
 router.post('/payment', verifyToken, processPayment);

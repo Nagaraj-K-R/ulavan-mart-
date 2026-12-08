@@ -906,6 +906,27 @@ export const initAllTables = async () => {
         AND (LOWER(TRIM(bp.buyer_type)) = LOWER(TRIM(bc.code)) OR LOWER(TRIM(bp.buyer_type)) = LOWER(TRIM(bc.name)));
 
       CREATE INDEX IF NOT EXISTS idx_buyer_profiles_category_id ON public.buyer_profiles(buyer_category_id);
+
+      CREATE TABLE IF NOT EXISTS public.category_requests (
+        id varchar(64) PRIMARY KEY,
+        user_id varchar(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        seller_profile_id varchar(64) REFERENCES public.seller_profiles(id) ON DELETE SET NULL,
+        application_id varchar(64) REFERENCES public.applications(id) ON DELETE SET NULL,
+        requested_name varchar(150) NOT NULL,
+        description text,
+        business_context jsonb NOT NULL DEFAULT '{}'::jsonb,
+        status varchar(30) NOT NULL DEFAULT 'PENDING',
+        resolved_category_id varchar(64) REFERENCES public.product_categories(id) ON DELETE SET NULL,
+        resolved_category_name varchar(150),
+        resolved_subcategory_name varchar(150),
+        admin_notes text,
+        resolved_by varchar(64),
+        resolved_at timestamp,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_category_requests_user_id ON public.category_requests(user_id);
+      CREATE INDEX IF NOT EXISTS idx_category_requests_status ON public.category_requests(status);
     `);
 
     console.log('[DATABASE] Migration completed successfully in Supabase.');

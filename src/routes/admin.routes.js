@@ -1,5 +1,13 @@
 import { Router } from 'express';
-import { adminLogin, getAllBuyers, updateBuyer, getAllSellers, updateSeller, getAllPayments } from '../controllers/admin.controller.js';
+import {
+  adminLogin,
+  getAllBuyers,
+  updateBuyer,
+  getAllSellers,
+  updateSeller,
+  resolveSellerCategoryRequest,
+  getAllPayments,
+} from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
 // Add to imports at top of src/routes/admin.routes.js
@@ -35,6 +43,10 @@ router.get('/sellers', getAllSellers);
 // Endpoints: PATCH /api/v1/admin/sellers/:id & PUT /api/v1/admin/sellers/:id
 router.patch('/sellers/:id', updateSeller);
 router.put('/sellers/:id', updateSeller);
+
+// Route: Resolve Custom "Other" Classification Request for Seller
+// Endpoint: POST /api/v1/admin/sellers/:id/category-request/resolve
+router.post('/sellers/:id/category-request/resolve', resolveSellerCategoryRequest);
 
 // Route: Fetch user-wise uploaded documents for a seller from user_documents bucket
 // Endpoints: GET /api/v1/admin/sellers/:userId/documents & GET /api/admin/sellers/:userId/documents

@@ -82,6 +82,38 @@ export const findSellerByUserId = async (userId) => {
 };
 
 /**
+ * Find seller profile by primary ID (or USR_<prefix> synthetic fallback ID)
+ * @param {string} id
+ * @returns {Promise<object|null>}
+ */
+export const findSellerById = async (id) => {
+  const cleanId = String(id || '').replace(/[<>]/g, '').trim();
+  if (!cleanId) return null;
+
+  if (cleanId.startsWith('USR_')) {
+    const prefix = cleanId.replace('USR_', '').toLowerCase();
+    const allUsers = await db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(or(eq(users.sellerOnboarded, true), eq(users.sellerPaid, true)));
+    const matchedUser = allUsers.find(
+      (u) => u.id.replace('usr_', '').slice(0, 8).toLowerCase() === prefix
+    );
+    if (matchedUser) {
+      return await findSellerByUserId(matchedUser.id);
+    }
+    return null;
+  }
+
+  const [profile] = await db
+    .select()
+    .from(sellerProfiles)
+    .where(eq(sellerProfiles.id, cleanId))
+    .limit(1);
+  return profile || null;
+};
+
+/**
  * Find seller profile by user ID joined with unlocked product_categories & membership_plans
  * @param {string} userId
  * @returns {Promise<object|null>}
@@ -324,9 +356,12 @@ export const findAllSellersWithUserDetails = async () => {
       createdAt: sellerProfiles.createdAt,
       updatedAt: sellerProfiles.updatedAt,
       userName: users.name,
+      userUsername: users.username,
       userEmail: users.email,
       userMobile: users.mobile,
       userRole: users.role,
+      userIsVerified: users.isVerified,
+      userCreatedAt: users.createdAt,
       sellerOnboarded: users.sellerOnboarded,
       sellerPaid: users.sellerPaid,
     })
@@ -338,9 +373,13 @@ export const findAllSellersWithUserDetails = async () => {
     .select({
       id: applications.id,
       userId: applications.userId,
+      subType: applications.subType,
+      profilePayload: applications.profilePayload,
+      adminComments: applications.adminComments,
       overallStatus: applications.overallStatus,
       documents: applications.documents,
       submittedAt: applications.submittedAt,
+      updatedAt: applications.updatedAt,
     })
     .from(applications)
     .where(eq(applications.role, 'SELLER'))
@@ -350,9 +389,11 @@ export const findAllSellersWithUserDetails = async () => {
     .select({
       id: users.id,
       name: users.name,
+      username: users.username,
       email: users.email,
       mobile: users.mobile,
       role: users.role,
+      isVerified: users.isVerified,
       sellerOnboarded: users.sellerOnboarded,
       sellerPaid: users.sellerPaid,
       createdAt: users.createdAt,
@@ -502,9 +543,22 @@ export const updateSellerById = async (id, updateData = {}) => {
       .limit(1);
 
     if (existingApps.length > 0) {
+      const resolvedAdminComments =
+        updateData?.comments ||
+        (status === 'Approved'
+          ? 'Profile verified & approved by Admin. Please complete activation payment to access your Seller Dashboard.'
+          : status === 'Rejected'
+            ? 'Seller application declined by Admin.'
+            : status === 'Suspended'
+              ? 'Seller account suspended by Admin.'
+              : `Seller status updated to ${status} by Admin.`);
       await db
         .update(applications)
-        .set({ overallStatus: normalizedAppStatus, updatedAt: now })
+        .set({
+          overallStatus: normalizedAppStatus,
+          adminComments: resolvedAdminComments,
+          updatedAt: now,
+        })
         .where(
           and(
             eq(applications.userId, existing.userId),
@@ -586,7 +640,9 @@ export const getSellerApprovalState = async (userId, userRecord = null) => {
     sellerStatus = 'Rejected';
   } else if (appStatusRaw === 'SUSPENDED') {
     sellerStatus = 'Suspended';
-  } else if (appStatusRaw === 'PAYMENT_PENDING' || !userRecord?.sellerPaid) {
+  } else if (appStatusRaw === 'PENDING_REVIEW') {
+    sellerStatus = 'Pending Review';
+  } else if (appStatusRaw === 'PAYMENT_PENDING') {
     sellerStatus = 'PAYMENT_PENDING';
   }
 

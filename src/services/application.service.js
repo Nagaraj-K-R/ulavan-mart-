@@ -4,6 +4,7 @@ import * as applicationRepository from '../repositories/application.repository.j
 import * as userRepository from '../repositories/user.repository.js';
 import * as documentRepository from '../repositories/document.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
+import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
 
 /**
  * 8 Dynamic Seller Classification Categories
@@ -82,6 +83,12 @@ export const resolveCategoryIds = async (input, cachedCategories = null) => {
     const matchByName = activeCategories.find((cat) => String(cat.name).trim().toLowerCase() === clean);
     if (matchByName) {
       ids.push(matchByName.id);
+      continue;
+    }
+
+    // 4. Preserve custom "Other" classification request token until Admin maps/creates category
+    if (clean === 'other' || clean === 'other classification' || clean === 'custom') {
+      ids.push('OTHER');
       continue;
     }
 
@@ -238,6 +245,25 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
     };
   }
 
+  if (categoryIds.includes('OTHER')) {
+    const requestedName =
+      profile.otherCategoryName?.trim() ||
+      profile.requestedCategoryName?.trim() ||
+      profile.otherSellerName?.trim() ||
+      '';
+    const description =
+      profile.otherCategoryDescription?.trim() ||
+      profile.requestedCategoryDescription?.trim() ||
+      profile.otherActivity?.trim() ||
+      '';
+    categoryDetails.otherCategoryRequest = {
+      requestedName: requestedName || 'Custom Classification',
+      description,
+      isGst: profile.otherIsGst || 'No',
+      gstin: profile.otherIsGst === 'Yes' ? profile.otherGstin?.trim() || null : null,
+    };
+  }
+
   // Derive unified businessName from static input or legacy category details
   let businessName =
     profile.businessName?.trim() ||
@@ -349,6 +375,7 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
     profile.onboardingDetails && typeof profile.onboardingDetails === 'object'
       ? profile.onboardingDetails
       : {};
+  const registeredUserName = profile.userName?.trim() || profile.name?.trim() || null;
 
   let businessName = '';
   let targetCommodities = '';
@@ -363,7 +390,7 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
 
   switch (buyerType) {
     case BUYER_TYPES.INDIVIDUAL: {
-      businessName = null;
+      businessName = registeredUserName;
       const comms = Array.isArray(profile.individualCommodities)
         ? profile.individualCommodities
         : (profile.commodities || []);
@@ -581,8 +608,8 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
       v.trim()
   );
   const resolvedBusinessName = requiresBusinessName
-    ? explicitBusinessName || dynamicBusinessEntry?.[1]?.trim() || businessName || null
-    : null;
+    ? explicitBusinessName || dynamicBusinessEntry?.[1]?.trim() || businessName || registeredUserName
+    : registeredUserName || explicitBusinessName || null;
 
   return {
     buyerCategoryId,
@@ -626,7 +653,8 @@ export const submitApplicationService = async ({
   }
 
   const normalizedRole = String(role || account?.activeRole || 'BUYER').trim().toUpperCase();
-  const isPaymentPending = String(status || '').trim().toUpperCase() === 'PAYMENT_PENDING';
+  const normalizedStatusInput = String(status || '').trim().toUpperCase();
+  const isPaymentPending = normalizedStatusInput === 'PAYMENT_PENDING';
   const cleanSubType = String(
     subType || (normalizedRole === 'BUYER' ? BUYER_TYPES.INDIVIDUAL : SELLER_TYPES.FARMER)
   )
@@ -634,18 +662,37 @@ export const submitApplicationService = async ({
     .slice(0, 255);
 
   const existingRoleApp = await applicationRepository.findLatestByUserIdAndRole(userId, normalizedRole);
-  const reusablePendingId =
-    existingRoleApp && String(existingRoleApp.overallStatus || '').toUpperCase() === 'PAYMENT_PENDING'
+  const existingAppStatus = String(existingRoleApp?.overallStatus || '').toUpperCase();
+  const isResubmittingSeller =
+    normalizedRole === 'SELLER' && !isPaymentPending && normalizedStatusInput !== 'ACTIVE';
+  const isAlreadyApprovedSeller =
+    normalizedRole === 'SELLER' && existingAppStatus === 'APPROVED' && !isResubmittingSeller;
+
+  const isAlreadyApprovedBuyer =
+    normalizedRole === 'BUYER' && existingAppStatus === 'APPROVED' && !isPaymentPending;
+
+  const reusableAppId =
+    existingRoleApp &&
+    (['PAYMENT_PENDING', 'PENDING_REVIEW', 'REJECTED'].includes(existingAppStatus) ||
+      isAlreadyApprovedSeller ||
+      isAlreadyApprovedBuyer)
       ? existingRoleApp.id
       : null;
   const finalAppId = String(
-    reusablePendingId || applicationId || `US_${normalizedRole}_${crypto.randomInt(100000, 999999)}`
+    reusableAppId || applicationId || `US_${normalizedRole}_${crypto.randomInt(100000, 999999)}`
   ).trim();
   const now = new Date();
 
-  // 1. Persist Profile snapshot (only mark *Onboarded when payment is completed, not on pre-payment draft save)
+  // 1. Persist Profile snapshot (for Seller verification-first, submitting Step 3 marks sellerOnboarded=true)
+  let savedSellerProfile = null;
+  let sellerHasPendingOther = false;
   if (normalizedRole === 'BUYER') {
-    const buyerData = await extractBuyerProfile(cleanSubType, profile);
+    const buyerUserRecord = user?.name ? user : await userRepository.findById(userId);
+    const buyerProfileInput = {
+      ...profile,
+      userName: profile.userName || profile.name || buyerUserRecord?.name || account?.name || null,
+    };
+    const buyerData = await extractBuyerProfile(cleanSubType, buyerProfileInput);
     await profileRepository.upsertBuyer(userId, buyerData);
     if (!isPaymentPending) {
       await userRepository.updateBuyerOnboarding(userId);
@@ -656,20 +703,37 @@ export const submitApplicationService = async ({
   } else {
     // SELLER
     const sellerData = await extractSellerProfile(cleanSubType, profile);
-    await profileRepository.upsertSeller(userId, sellerData);
+    sellerHasPendingOther = Array.isArray(sellerData.sellerType) && sellerData.sellerType.includes('OTHER');
+    if (isResubmittingSeller) {
+      sellerData.categoryDetails = {
+        ...(sellerData.categoryDetails || {}),
+        adminStatus: 'Pending Review',
+      };
+    }
+    savedSellerProfile = await profileRepository.upsertSeller(userId, sellerData);
     if (!isPaymentPending) {
       await userRepository.updateSellerOnboarding(userId);
     }
     console.log(
-      `[APPLICATION] Seller ${isPaymentPending ? 'draft saved' : 'profile & onboarding updated'} for user: ${userId}`
+      `[APPLICATION] Seller ${isPaymentPending ? 'draft saved' : 'submitted for verification'} for user: ${userId}`
     );
   }
 
   const resolvedOverallStatus = isPaymentPending
     ? 'PAYMENT_PENDING'
-    : normalizedRole === 'BUYER'
+    : normalizedRole === 'BUYER' || (isAlreadyApprovedSeller && !sellerHasPendingOther)
       ? 'APPROVED'
       : 'PENDING_REVIEW';
+
+  const resolvedAdminComments = isPaymentPending
+    ? 'Onboarding details saved. Awaiting submission.'
+    : resolvedOverallStatus === 'APPROVED'
+      ? normalizedRole === 'BUYER'
+        ? 'Buyer profile verified and active.'
+        : 'Seller profile verified by Admin.'
+      : sellerHasPendingOther
+        ? 'Custom classification request submitted. Waiting for Admin review before payment request.'
+        : 'Application submitted. Waiting for Admin verification before payment request.';
 
   // 2. Persist Application Record with Full Profile Payload Snapshot
   const savedApp = await applicationRepository.upsert(finalAppId, {
@@ -679,12 +743,37 @@ export const submitApplicationService = async ({
     profilePayload: profile,
     documents,
     overallStatus: resolvedOverallStatus,
-    adminComments: isPaymentPending
-      ? 'Onboarding details saved. Awaiting membership payment.'
-      : 'Application received and queued for review.',
+    adminComments: resolvedAdminComments,
     submittedAt: now,
     updatedAt: now,
   });
+
+  // 3. Persist dedicated category_requests row when Seller chooses "Other" (keeps product_categories clean)
+  if (normalizedRole === 'SELLER' && sellerHasPendingOther && !isPaymentPending) {
+    const otherMeta = savedSellerProfile?.categoryDetails?.otherCategoryRequest || {};
+    await categoryRequestRepository.upsertPendingRequest({
+      userId,
+      sellerProfileId: savedSellerProfile?.id || null,
+      applicationId: savedApp?.id || finalAppId,
+      requestedName:
+        otherMeta.requestedName ||
+        profile.otherCategoryName?.trim() ||
+        profile.otherSellerName?.trim() ||
+        'Custom Classification',
+      description:
+        otherMeta.description ||
+        profile.otherCategoryDescription?.trim() ||
+        profile.otherActivity?.trim() ||
+        '',
+      businessContext: {
+        businessName: savedSellerProfile?.businessName || profile.businessName || null,
+        district: savedSellerProfile?.district || profile.district || null,
+        isGst: otherMeta.isGst || profile.otherIsGst || 'No',
+        gstin: otherMeta.gstin || profile.otherGstin || null,
+        selectedCategories: profile.selectedCategories || profile.selectedSellerTypes || cleanSubType,
+      },
+    });
+  }
 
   return {
     success: true,
@@ -708,24 +797,71 @@ export const submitApplicationService = async ({
  * @returns {Promise<object>}
  */
 export const getApplicationStatusService = async ({ applicationId, user } = {}) => {
+  const userId = user?.id;
   let app = null;
 
   if (applicationId) {
-    app = await applicationRepository.findById(applicationId);
+    const found = await applicationRepository.findById(applicationId);
+    if (found && (!userId || found.userId === userId)) {
+      app = found;
+    }
   }
 
-  const userId = user?.id;
   if (!app && userId) {
-    app = await applicationRepository.findLatestByUserId(userId);
+    app =
+      (await applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER')) ||
+      (await applicationRepository.findLatestByUserId(userId));
   }
 
   if (app) {
-    // Enrich with live documents from the documents table for admin/user verification
-    const verifiedDocuments = await documentRepository.findByUserId(app.userId);
+    const [verifiedDocuments, userRecord, sellerWithCategories, latestCategoryRequest] = await Promise.all([
+      documentRepository.findByUserId(app.userId),
+      userRepository.findById(app.userId),
+      app.role === 'SELLER' ? profileRepository.findSellerWithCategories(app.userId) : Promise.resolve(null),
+      app.role === 'SELLER' ? categoryRequestRepository.findLatestByUserId(app.userId) : Promise.resolve(null),
+    ]);
+
+    const sellerState =
+      app.role === 'SELLER'
+        ? await profileRepository.getSellerApprovalState(app.userId, userRecord)
+        : { sellerApproved: true, sellerStatus: 'Approved' };
+
+    const payableAmount =
+      app.role === 'SELLER' && sellerWithCategories?.connectedCategories?.length > 0
+        ? Math.round(
+            sellerWithCategories.connectedCategories.reduce(
+              (sum, c) => sum + (Number(c.priceInPaise) || 36500),
+              0
+            ) / 100
+          )
+        : 365;
+
+    const appRoleLower = String(app.role || 'SELLER').toLowerCase();
     return {
       success: true,
       application: {
         ...app,
+        verifiedDocuments: verifiedDocuments || [],
+        categoryRequest: latestCategoryRequest || null,
+      },
+      data: {
+        applicationId: app.id,
+        role: appRoleLower,
+        overallStatus: app.overallStatus || 'PENDING_REVIEW',
+        submissionDate: app.submittedAt || app.updatedAt,
+        adminComments: app.adminComments,
+        sellerStatus: sellerState?.sellerStatus || app.overallStatus,
+        sellerApproved: Boolean(sellerState?.sellerApproved),
+        sellerPaid: Boolean(userRecord?.sellerPaid),
+        payableAmount,
+        categoryRequest: latestCategoryRequest || null,
+        connectedCategories: sellerWithCategories?.connectedCategories || [],
+        documentStatus: (verifiedDocuments || []).length > 0 ? 'VERIFIED_UPLOAD' : 'PENDING_REVIEW',
+        payload: {
+          role: app.role,
+          sellerType: app.subType,
+          buyerType: app.role === 'BUYER' ? app.subType : undefined,
+        },
         verifiedDocuments: verifiedDocuments || [],
       },
     };
@@ -734,6 +870,7 @@ export const getApplicationStatusService = async ({ applicationId, user } = {}) 
   return {
     success: true,
     application: null,
+    data: null,
     message: 'No active application found.',
   };
 };

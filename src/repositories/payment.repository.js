@@ -1,4 +1,4 @@
-import { eq, desc } from 'drizzle-orm';
+import { eq, desc, and, ne, inArray, like } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import { payments, users } from '../models/schema.js';
 
@@ -101,6 +101,7 @@ export const findAllWithUsers = async () => {
       plan: payments.plan,
       planId: payments.planId,
       status: payments.status,
+      metadata: payments.metadata,
       paidAt: payments.paidAt,
       createdAt: payments.createdAt,
       userName: users.name,
@@ -135,23 +136,51 @@ export const markPaymentConfirmed = async (orderId, { transactionId, signature, 
   return updated;
 };
 
+export const findPendingGatewayOrdersByUserId = async (userId) => {
+  if (!userId) return [];
+  return await db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.userId, userId),
+        inArray(payments.status, ['CREATED', 'FAILED']),
+        like(payments.orderId, 'order_%')
+      )
+    )
+    .orderBy(desc(payments.createdAt))
+    .limit(5);
+};
+
 /**
- * Mark payment as failed
+ * Mark payment as failed (only if not already CONFIRMED; preserves ability to retry on same orderId)
  * @param {string} orderId
  * @param {object} failureData
- * @returns {Promise<object>}
+ * @returns {Promise<object|null>}
  */
-export const markPaymentFailed = async (orderId, { failureReason } = {}) => {
+export const markPaymentFailed = async (orderId, { failureReason, transactionId } = {}) => {
+  if (!orderId) return null;
+  const existing = await findByOrderId(orderId);
+  if (!existing || existing.status === 'CONFIRMED') return existing || null;
+
   const now = new Date();
+  const nextMeta = {
+    ...(existing.metadata && typeof existing.metadata === 'object' ? existing.metadata : {}),
+    ...(failureReason ? { lastFailureReason: String(failureReason).slice(0, 300) } : {}),
+    ...(transactionId ? { lastFailedPaymentId: String(transactionId) } : {}),
+    lastFailedAt: now.toISOString(),
+  };
+
   const [updated] = await db
     .update(payments)
     .set({
       status: 'FAILED',
+      metadata: nextMeta,
       updatedAt: now,
     })
-    .where(eq(payments.orderId, orderId))
+    .where(and(eq(payments.orderId, orderId), ne(payments.status, 'CONFIRMED')))
     .returning();
-  return updated;
+  return updated || null;
 };
 
 /**

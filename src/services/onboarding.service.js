@@ -3,6 +3,8 @@ import * as profileRepository from '../repositories/profile.repository.js';
 import * as applicationRepository from '../repositories/application.repository.js';
 import * as documentRepository from '../repositories/document.repository.js';
 import * as planRepository from '../repositories/plan.repository.js';
+import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
+import * as paymentService from './payment.service.js';
 import {
   extractSellerProfile,
   extractBuyerProfile,
@@ -22,6 +24,9 @@ export const getUserStatusService = async (userId) => {
     throw error;
   }
 
+  // Reconcile any gateway-captured payments missed by browser callback
+  await paymentService.reconcilePendingPaymentsForUserService(userId).catch(() => null);
+
   const user = await userRepository.findById(userId);
   if (!user) {
     const error = new Error('User not found.');
@@ -29,18 +34,22 @@ export const getUserStatusService = async (userId) => {
     throw error;
   }
 
-  const [sellerState, buyerProfile, buyerApp, sellerApp] = await Promise.all([
-    profileRepository.getSellerApprovalState(userId, user),
-    profileRepository.findBuyerByUserId(userId),
-    applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER'),
-    applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER'),
-  ]);
+  const sellerState = await profileRepository.getSellerApprovalState(userId, user);
+  const buyerProfile = await profileRepository.findBuyerByUserId(userId);
+  const buyerApp = !user.buyerPaid && !buyerProfile
+    ? await applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER')
+    : null;
+  const sellerApp = !user.sellerOnboarded && !sellerState.hasSellerProfile
+    ? await applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER')
+    : null;
 
   const hasSellerDraft = Boolean(
+    !user.sellerOnboarded &&
     !user.sellerPaid &&
     (sellerState.hasSellerProfile || sellerApp) &&
     sellerState.sellerStatus !== 'Approved'
   );
+  const sellerPaymentRequested = Boolean(sellerState.sellerApproved && !user.sellerPaid);
   const hasBuyerDraft = Boolean(
     !user.buyerPaid &&
     (buyerProfile || buyerApp || user.buyerOnboarded)
@@ -61,6 +70,7 @@ export const getUserStatusService = async (userId) => {
     sellerOnboarded: Boolean(user.sellerOnboarded),
     sellerApproved: Boolean(sellerState.sellerApproved),
     sellerStatus: sellerState.sellerStatus,
+    sellerPaymentRequested,
     hasSellerDraft,
     hasBuyerDraft,
     buyerOnboarded: Boolean(user.buyerOnboarded),
@@ -127,16 +137,30 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     const categoryNames = Array.isArray(sellerProfile?.connectedCategories)
       ? sellerProfile.connectedCategories.map((c) => c.name).filter(Boolean)
       : [];
+    const hasPendingOtherToken = Array.isArray(sellerProfile?.sellerType)
+      ? sellerProfile.sellerType.some((t) => String(t).trim().toUpperCase() === 'OTHER')
+      : false;
+    const latestCategoryRequest = await categoryRequestRepository.findLatestByUserId(userId);
     const fallbackSubTypes = latestApp?.subType
       ? String(latestApp.subType).split(',').map((s) => s.trim()).filter(Boolean)
       : [];
-    const sellerTypes = categoryNames.length > 0 ? categoryNames : fallbackSubTypes;
+    const mergedCategoryNames = [...categoryNames];
+    if (hasPendingOtherToken && !mergedCategoryNames.some((n) => n.toLowerCase() === 'other')) {
+      mergedCategoryNames.push('Other');
+    }
+    const sellerTypes = mergedCategoryNames.length > 0 ? mergedCategoryNames : fallbackSubTypes;
 
     const mergedSellerData = {
       ...(sellerProfile || {}),
       ...unpackedFields,
       ...(latestApp?.profilePayload && typeof latestApp.profilePayload === 'object' ? latestApp.profilePayload : {}),
       ...(sellerTypes.length > 0 ? { sellerTypes, sellerType: sellerTypes[0] } : {}),
+      ...(latestCategoryRequest?.requestedName && !latestApp?.profilePayload?.otherCategoryName
+        ? { otherCategoryName: latestCategoryRequest.requestedName }
+        : {}),
+      ...(latestCategoryRequest?.description && !latestApp?.profilePayload?.otherCategoryDescription
+        ? { otherCategoryDescription: latestCategoryRequest.description }
+        : {}),
     };
     if (!mergedSellerData.otherSellerName && sellerProfile?.businessName) {
       mergedSellerData.otherSellerName = sellerProfile.businessName;
@@ -162,6 +186,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
         overallStatus: latestApp?.overallStatus || null,
         selectedSellerTypes: sellerTypes,
         sellerData: mergedSellerData,
+        categoryRequest: latestCategoryRequest || null,
         documents: docsMap,
         payableAmount,
       },
@@ -210,6 +235,9 @@ export const onboardSellerService = async (userId, sellerData = {}) => {
     error.statusCode = 401;
     throw error;
   }
+
+  // Reconcile any gateway-captured payments missed by browser callback
+  await paymentService.reconcilePendingPaymentsForUserService(userId).catch(() => null);
 
   const user = await userRepository.findById(userId);
   if (!user) {
@@ -264,6 +292,9 @@ export const onboardBuyerService = async (userId, buyerData = {}) => {
     throw error;
   }
 
+  // Reconcile any gateway-captured payments missed by browser callback
+  await paymentService.reconcilePendingPaymentsForUserService(userId).catch(() => null);
+
   const user = await userRepository.findById(userId);
   if (!user) {
     const error = new Error('User not found.');
@@ -278,7 +309,10 @@ export const onboardBuyerService = async (userId, buyerData = {}) => {
     buyerData.buyerClassification ||
     buyerData.subType ||
     BUYER_TYPES.INDIVIDUAL;
-  const buyerPayload = await extractBuyerProfile(subType, buyerData);
+  const buyerPayload = await extractBuyerProfile(subType, {
+    ...buyerData,
+    userName: buyerData.userName || buyerData.name || user.name || null,
+  });
 
   // 1. Upsert buyer profile via profileRepository
   await profileRepository.upsertBuyer(userId, buyerPayload);
@@ -332,6 +366,9 @@ export const getSellerDashboardService = async (userId) => {
     throw error;
   }
 
+  // Reconcile any gateway-captured payments missed by browser callback
+  await paymentService.reconcilePendingPaymentsForUserService(userId).catch(() => null);
+
   const user = await userRepository.findById(userId);
   if (!user) {
     const error = new Error('User not found.');
@@ -355,6 +392,15 @@ export const getSellerDashboardService = async (userId) => {
           : 'Access Denied: Your seller account is pending Admin approval.';
     const error = new Error(msg);
     error.statusCode = 403;
+    throw error;
+  }
+
+  if (!user.sellerPaid) {
+    const error = new Error(
+      'Payment Pending: Your seller profile is approved! Complete your activation payment to open Seller Dashboard.'
+    );
+    error.statusCode = 403;
+    error.code = 'SELLER_PAYMENT_REQUIRED';
     throw error;
   }
 
@@ -401,6 +447,9 @@ export const getBuyerMarketplaceService = async (userId) => {
     error.statusCode = 401;
     throw error;
   }
+
+  // Reconcile any gateway-captured payments missed by browser callback
+  await paymentService.reconcilePendingPaymentsForUserService(userId).catch(() => null);
 
   const user = await userRepository.findById(userId);
   if (!user) {

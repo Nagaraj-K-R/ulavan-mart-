@@ -404,3 +404,28 @@ export const enquiryMessages = pgTable('enquiry_messages', {
   message: text('message').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+/**
+ * 16. Category Requests Table ("Other" Seller Classification Suggestions & Admin Audit Trail)
+ * Keeps `product_categories` 100% clean until Admin either maps the request to an existing
+ * category, approves & creates a new category, or rejects the application.
+ */
+export const categoryRequests = pgTable('category_requests', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  userId: varchar('user_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  sellerProfileId: varchar('seller_profile_id', { length: 64 }).references(() => sellerProfiles.id, { onDelete: 'set null' }),
+  applicationId: varchar('application_id', { length: 64 }).references(() => applications.id, { onDelete: 'set null' }),
+  requestedName: varchar('requested_name', { length: 150 }).notNull(),
+  description: text('description'),
+  businessContext: jsonb('business_context').default({}).notNull(),
+  // PENDING | MAPPED_EXISTING | APPROVED_NEW | REJECTED
+  status: varchar('status', { length: 30 }).default('PENDING').notNull(),
+  resolvedCategoryId: varchar('resolved_category_id', { length: 64 }).references(() => productCategories.id, { onDelete: 'set null' }),
+  resolvedCategoryName: varchar('resolved_category_name', { length: 150 }),
+  resolvedSubcategoryName: varchar('resolved_subcategory_name', { length: 150 }),
+  adminNotes: text('admin_notes'),
+  resolvedBy: varchar('resolved_by', { length: 64 }),
+  resolvedAt: timestamp('resolved_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

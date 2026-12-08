@@ -5,6 +5,9 @@ import * as adminRepository from '../repositories/admin.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as paymentRepository from '../repositories/payment.repository.js';
+import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
+import * as applicationRepository from '../repositories/application.repository.js';
+import * as categoryService from './category.service.js';
 
 const buildInvoiceNumber = (paymentRow) => {
   if (!paymentRow?.id) return null;
@@ -400,6 +403,171 @@ const extractSellerProducts = (details = {}) => {
   return 'Direct Agricultural Harvest';
 };
 
+const HIDDEN_SUBMITTED_KEYS = new Set([
+  'id',
+  'userId',
+  'createdAt',
+  'updatedAt',
+  'status',
+  'adminStatus',
+  'sellerType',
+  'sellerTypes',
+  'unlockedCategories',
+  'selectedSellerTypes',
+  'selectedCategories',
+  'categoryIds',
+  'categoryId',
+  'categoryName',
+  'categoryDetails',
+  'connectedCategories',
+  'documents',
+  'onboardingDetails',
+  'isGst',
+  'sellerOnboarded',
+  'sellerPaid',
+  'buyerOnboarded',
+  'buyerPaid',
+  'onboardingStatus',
+  // Structured fields already displayed in dedicated Registration / Profile / Location sections
+  'businessName',
+  'otherSellerName',
+  'district',
+  'village',
+  'pinCode',
+  'pincode',
+  'farmAddress',
+  'address',
+  // Legacy createInitialSellerData boilerplate defaults unrelated to dynamic admin-configured categories
+  'fpoStructure',
+  'fpoIsRegistered',
+  'organicCertStatus',
+  'organicHasLicense',
+  'ingHasFssai',
+  'mfgHasFssai',
+  'mfgIsGst',
+  'vaHasFssai',
+  'otherIsGst',
+  'otherCategoryRequest',
+  'otherCategoryName',
+  'otherCategoryDescription',
+]);
+
+const formatFieldLabel = (key = '') =>
+  String(key)
+    .replace(/_/g, ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
+const flattenSubmittedUserData = (categoryDetails = {}, profilePayload = {}) => {
+  const entries = [];
+  const seen = new Set();
+
+  const pushEntry = (label, value, section = 'Category Compliance') => {
+    if (value === null || value === undefined || value === '') return;
+    if (Array.isArray(value)) {
+      const joined = value
+        .filter((x) => x !== null && x !== undefined && typeof x !== 'object' && String(x).trim() !== '')
+        .join(', ');
+      if (!joined) return;
+      value = joined;
+    } else if (typeof value === 'object') {
+      return;
+    }
+    const cleanVal = String(value).trim();
+    if (!cleanVal || cleanVal === '[object Object]') return;
+    const dedupeKey = label.toLowerCase();
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    entries.push({ label, value: cleanVal, section });
+  };
+
+  const ingestObject = (obj = {}, section = 'Category Compliance') => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+    for (const [k, v] of Object.entries(obj)) {
+      if (HIDDEN_SUBMITTED_KEYS.has(k)) continue;
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const subCategoryName = v.categoryName || formatFieldLabel(k);
+        for (const [subK, subV] of Object.entries(v)) {
+          if (HIDDEN_SUBMITTED_KEYS.has(subK)) continue;
+          pushEntry(formatFieldLabel(subK), subV, subCategoryName);
+        }
+      } else {
+        pushEntry(formatFieldLabel(k), v, section);
+      }
+    }
+  };
+
+  // Prefer dynamic onboardingDetails answered by the user for their selected category
+  if (profilePayload?.onboardingDetails && typeof profilePayload.onboardingDetails === 'object') {
+    ingestObject(profilePayload.onboardingDetails, 'Onboarding Answers');
+  }
+  ingestObject(categoryDetails, 'Category Compliance');
+  ingestObject(profilePayload, 'Onboarding Answers');
+
+  return entries;
+};
+
+const buildSellerInsightsSummary = ({
+  uiStatus,
+  submittedEntries = [],
+  certifications = [],
+  sellerTypes = [],
+  payInfo,
+  isGst,
+  fssaiNumber,
+}) => {
+  const realDocsCount = certifications.filter((c) => c.url || c.previewUrl).length;
+  const totalInsights = Math.max(
+    1,
+    submittedEntries.length + realDocsCount + sellerTypes.length + (isGst ? 1 : 0) + (fssaiNumber ? 1 : 0)
+  );
+
+  if (uiStatus === 'Approved') {
+    return {
+      count: totalInsights,
+      countLabel: `${totalInsights} INSIGHTS`,
+      statusCue: payInfo?.isPaid ? 'ACTIVE · VERIFIED & PAID' : 'APPROVED · PAYMENT REQUESTED',
+      progress: 100,
+      tone: 'approved',
+      requiresDecision: false,
+    };
+  }
+
+  if (uiStatus === 'Rejected' || uiStatus === 'Suspended') {
+    return {
+      count: totalInsights,
+      countLabel: `${totalInsights} INSIGHTS`,
+      statusCue: uiStatus === 'Suspended' ? 'ACCOUNT SUSPENDED' : 'APPLICATION DECLINED',
+      progress: 100,
+      tone: 'rejected',
+      requiresDecision: false,
+    };
+  }
+
+  if (uiStatus === 'Pending Review') {
+    return {
+      count: totalInsights,
+      countLabel: `${totalInsights} INSIGHTS · ADMIN DECISION REQUIRED`,
+      statusCue: realDocsCount > 0 ? `${realDocsCount} docs & ${submittedEntries.length} fields ready` : 'Profile queued for review',
+      progress: Math.min(92, Math.max(55, 40 + realDocsCount * 15 + Math.min(submittedEntries.length, 6) * 5)),
+      tone: 'review',
+      requiresDecision: true,
+    };
+  }
+
+  const cueText = realDocsCount > 0 ? 'Verifying uploaded certificates...' : 'Awaiting document & form completion...';
+  return {
+    count: totalInsights,
+    countLabel: cueText,
+    statusCue: cueText,
+    progress: Math.min(50, Math.max(20, 15 + submittedEntries.length * 4 + realDocsCount * 10)),
+    tone: 'pending',
+    requiresDecision: false,
+  };
+};
+
 const buildSellerCertifications = ({
   userId,
   profileId,
@@ -522,6 +690,14 @@ export const getAllSellersService = async () => {
     paymentRepository.findAllWithUsers().catch(() => []),
   ]);
 
+  const allLookupUserIds = [
+    ...sellers.map((s) => s.userId),
+    ...onboardedSellerUsers.map((u) => u.id),
+  ];
+  const categoryRequestByUser = await categoryRequestRepository
+    .findLatestByUserIds(allLookupUserIds)
+    .catch(() => ({}));
+
   // Map latest seller application per userId
   const latestAppByUser = new Map();
   for (const app of sellerApps) {
@@ -552,17 +728,53 @@ export const getAllSellersService = async () => {
     const details = sp.categoryDetails || {};
     const app = latestAppByUser.get(sp.userId);
     const payInfo = resolveMemberPaymentDetails(allPayments, sp.userId, 'SELLER', sp.sellerPaid);
+    const paymentAttempts = allPayments
+      .filter((p) => p.userId === sp.userId && String(p.role || '').toUpperCase() === 'SELLER')
+      .map((p) => ({
+        id: p.id,
+        orderId: p.orderId || null,
+        transactionId: p.transactionId || null,
+        amount: Math.round(Number(p.amount || 0)),
+        status: p.status,
+        method: p.paymentMethod || 'Razorpay',
+        plan: p.plan || 'Seller Membership',
+        failureReason: p.metadata?.lastFailureReason || null,
+        paidAt: p.paidAt || p.createdAt || null,
+        createdAt: p.createdAt || null,
+      }));
 
+    const categoryRequest = categoryRequestByUser[sp.userId] || null;
     const sellerTypes = Array.isArray(sp.sellerType)
-      ? sp.sellerType.map((code) => categoryNameMap.get(code) || SELLER_CATEGORY_LABELS[code] || code)
+      ? sp.sellerType.map((code) => {
+          if (String(code).trim().toUpperCase() === 'OTHER') {
+            return categoryRequest?.requestedName
+              ? `Other (${categoryRequest.requestedName})`
+              : 'Other (Custom Request)';
+          }
+          return categoryNameMap.get(code) || SELLER_CATEGORY_LABELS[code] || code;
+        })
       : sp.sellerType
-      ? [categoryNameMap.get(sp.sellerType) || SELLER_CATEGORY_LABELS[sp.sellerType] || sp.sellerType]
-      : ['Agricultural Products'];
+        ? [
+            String(sp.sellerType).trim().toUpperCase() === 'OTHER'
+              ? categoryRequest?.requestedName
+                ? `Other (${categoryRequest.requestedName})`
+                : 'Other (Custom Request)'
+              : categoryNameMap.get(sp.sellerType) || SELLER_CATEGORY_LABELS[sp.sellerType] || sp.sellerType,
+          ]
+        : ['Agricultural Products'];
 
     const uiStatus =
       details.adminStatus ||
       (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
-      (payInfo.isPaid ? 'Pending Review' : 'Payment Pending');
+      (sp.sellerOnboarded || payInfo.isPaid ? 'Pending Review' : 'Payment Pending');
+
+    const sellerSubscriptionLabel = payInfo.isPaid
+      ? payInfo.subscriptionLabel
+      : uiStatus === 'Approved'
+        ? 'Payment Requested'
+        : uiStatus === 'Rejected' || uiStatus === 'Suspended'
+          ? 'Inactive (Not Billed)'
+          : 'Pre-Approval (Unpaid)';
 
     const address =
       sp.farmAddress ||
@@ -590,21 +802,37 @@ export const getAllSellersService = async () => {
         })
       : 'Active';
 
+    const submittedUserData = flattenSubmittedUserData(details, app?.profilePayload || {});
+    const insights = buildSellerInsightsSummary({
+      uiStatus,
+      submittedEntries: submittedUserData,
+      certifications,
+      sellerTypes,
+      payInfo,
+      isGst: Boolean(sp.isGst),
+      fssaiNumber: sp.fssaiNumber,
+    });
+
     return {
       id: sp.id,
       userId: sp.userId,
       businessName: sp.businessName || sp.userName || 'Direct Farm Producer',
       sellerType: sellerTypes.join(', '),
       contactName: sp.userName || 'Primary Cultivator',
+      username: sp.userUsername || '',
       phone: sp.userMobile || '',
       email: sp.userEmail || '',
-      district: sp.district || 'Coimbatore',
+      emailVerified: Boolean(sp.userIsVerified),
+      accountCreatedAt: sp.userCreatedAt || sp.createdAt || null,
+      district: sp.district || '',
       village: sp.village || '',
       pinCode: sp.pinCode || '',
-      subscription: payInfo.subscriptionLabel,
+      streetAddress: sp.farmAddress || '',
+      subscription: sellerSubscriptionLabel,
       sellerPaid: payInfo.isPaid,
       isPaid: payInfo.isPaid,
       payment: payInfo.payment,
+      paymentAttempts,
       amount: payInfo.amount,
       transactionId: payInfo.transactionId,
       invoiceNumber: payInfo.invoiceNumber,
@@ -618,6 +846,14 @@ export const getAllSellersService = async () => {
       isGst: Boolean(sp.isGst),
       gstin: sp.gstin || '',
       fssaiNumber: sp.fssaiNumber || '',
+      applicationId: app?.id || null,
+      applicationSubmittedAt: app?.submittedAt || null,
+      adminComments: app?.adminComments || '',
+      submittedUserData,
+      rawCategoryDetails: details,
+      rawProfilePayload: app?.profilePayload || {},
+      categoryRequest,
+      insights,
     };
   });
 
@@ -644,29 +880,61 @@ export const getAllSellersService = async () => {
           })
         : 'Active';
 
+      const fallbackStatus =
+        (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
+        (u.sellerOnboarded || payInfo.isPaid ? 'Pending Review' : 'Payment Pending');
+      const fallbackEntries = flattenSubmittedUserData({}, app?.profilePayload || {});
+      const fallbackInsights = buildSellerInsightsSummary({
+        uiStatus: fallbackStatus,
+        submittedEntries: fallbackEntries,
+        certifications,
+        sellerTypes: [app?.subType || 'Farmer & Cultivators'],
+        payInfo,
+        isGst: false,
+        fssaiNumber: '',
+      });
+
       formattedSellers.push({
         id: `USR_${u.id.replace('usr_', '').slice(0, 8).toUpperCase()}`,
         userId: u.id,
         businessName: u.name || 'Registered Cultivator',
-        sellerType: 'Farmer & Cultivators',
+        sellerType: app?.subType || 'Farmer & Cultivators',
         contactName: u.name || 'Primary Cultivator',
+        username: u.username || '',
         phone: u.mobile || '',
         email: u.email || '',
+        emailVerified: Boolean(u.isVerified),
+        accountCreatedAt: u.createdAt || null,
         district: 'Tamil Nadu',
         village: '',
         pinCode: '',
-        subscription: payInfo.subscriptionLabel,
+        subscription: payInfo.isPaid
+          ? payInfo.subscriptionLabel
+          : fallbackStatus === 'Approved'
+            ? 'Payment Requested'
+            : 'Pre-Approval (Unpaid)',
         sellerPaid: payInfo.isPaid,
         isPaid: payInfo.isPaid,
         payment: payInfo.payment,
+        paymentAttempts: allPayments
+          .filter((p) => p.userId === u.id && String(p.role || '').toUpperCase() === 'SELLER')
+          .map((p) => ({
+            id: p.id,
+            orderId: p.orderId || null,
+            transactionId: p.transactionId || null,
+            amount: Math.round(Number(p.amount || 0)),
+            status: p.status,
+            method: p.paymentMethod || 'Razorpay',
+            plan: p.plan || 'Seller Membership',
+            paidAt: p.paidAt || p.createdAt || null,
+            createdAt: p.createdAt || null,
+          })),
         amount: payInfo.amount,
         transactionId: payInfo.transactionId,
         invoiceNumber: payInfo.invoiceNumber,
         paymentMethod: payInfo.paymentMethod,
         paidAt: payInfo.paidAt,
-        status:
-          (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
-          (payInfo.isPaid ? 'Pending Review' : 'Payment Pending'),
+        status: fallbackStatus,
         address: 'Tamil Nadu',
         productsOffered: 'Direct Agricultural Harvest',
         certifications,
@@ -674,6 +942,14 @@ export const getAllSellersService = async () => {
         isGst: false,
         gstin: '',
         fssaiNumber: '',
+        applicationId: app?.id || null,
+        applicationSubmittedAt: app?.submittedAt || null,
+        adminComments: app?.adminComments || '',
+        submittedUserData: fallbackEntries,
+        rawCategoryDetails: {},
+        rawProfilePayload: app?.profilePayload || {},
+        categoryRequest: categoryRequestByUser[u.id] || null,
+        insights: fallbackInsights,
       });
     }
   }
@@ -738,4 +1014,311 @@ export const updateSellerService = async (id, updateData) => {
   const cleanId = String(id || '').replace(/[<>]/g, '').trim();
   const updated = await profileRepository.updateSellerById(cleanId, updateData);
   return updated;
+};
+
+/**
+ * Helper: Replace 'OTHER' token in seller's application subType & profilePayload.selectedCategories
+ * cleanly after Admin maps or approves a new category.
+ */
+const syncSellerApplicationCategoryResolution = async (userId, resolvedCategory) => {
+  const latestApp = await applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER');
+  if (!latestApp) return null;
+
+  const currentParts = String(latestApp.subType || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const replacedParts = [];
+  for (const part of currentParts) {
+    const low = part.toLowerCase();
+    if (low === 'other' || low === 'other classification' || low === 'custom') {
+      if (resolvedCategory?.name && !replacedParts.includes(resolvedCategory.name)) {
+        replacedParts.push(resolvedCategory.name);
+      }
+    } else if (!replacedParts.includes(part)) {
+      replacedParts.push(part);
+    }
+  }
+  if (resolvedCategory?.name && replacedParts.length === 0) {
+    replacedParts.push(resolvedCategory.name);
+  }
+
+  const nextPayload = {
+    ...(latestApp.profilePayload && typeof latestApp.profilePayload === 'object'
+      ? latestApp.profilePayload
+      : {}),
+  };
+
+  if (Array.isArray(nextPayload.selectedCategories)) {
+    const nextSel = nextPayload.selectedCategories.map((c) => {
+      const low = String(c || '').trim().toLowerCase();
+      return low === 'other' || low === 'other classification' || low === 'custom'
+        ? resolvedCategory.name
+        : c;
+    });
+    nextPayload.selectedCategories = Array.from(new Set(nextSel.filter(Boolean)));
+  }
+  if (Array.isArray(nextPayload.selectedSellerTypes)) {
+    const nextSelTypes = nextPayload.selectedSellerTypes.map((c) => {
+      const low = String(c || '').trim().toLowerCase();
+      return low === 'other' || low === 'other classification' || low === 'custom'
+        ? resolvedCategory.name
+        : c;
+    });
+    nextPayload.selectedSellerTypes = Array.from(new Set(nextSelTypes.filter(Boolean)));
+  }
+
+  await applicationRepository.upsert(latestApp.id, {
+    userId,
+    role: 'SELLER',
+    subType: replacedParts.join(', ').slice(0, 255) || resolvedCategory?.name || latestApp.subType,
+    profilePayload: nextPayload,
+  });
+
+  return latestApp;
+};
+
+/**
+ * Service: Resolve an "Other" Seller Classification Request from Admin Panel
+ * Supports 3 explicit actions:
+ *  - MAP_EXISTING: Map "Other" to an active category (optionally appending a subcategory), approve seller.
+ *  - CREATE_NEW: Approve & insert a new row in `product_categories`, swap "Other" -> new category, approve seller.
+ *  - REJECT: Reject the custom classification & decline the seller application (keeps product_categories clean).
+ */
+export const resolveSellerCategoryRequestService = async (sellerId, payload = {}, adminUser = null) => {
+  const cleanId = String(sellerId || '').replace(/[<>]/g, '').trim();
+  const action = String(payload.action || '').trim().toUpperCase();
+
+  if (!['MAP_EXISTING', 'CREATE_NEW', 'REJECT'].includes(action)) {
+    const err = new Error('Invalid action. Expected MAP_EXISTING, CREATE_NEW, or REJECT.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existingSeller =
+    (await profileRepository.findSellerById(cleanId)) ||
+    (await profileRepository.findSellerByUserId(cleanId));
+
+  if (!existingSeller) {
+    const err = new Error('Seller profile not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const userId = existingSeller.userId;
+  let catRequest = payload.requestId
+    ? await categoryRequestRepository.findById(payload.requestId)
+    : await categoryRequestRepository.findLatestByUserId(userId);
+
+  const requestedNameFallback =
+    catRequest?.requestedName ||
+    existingSeller.categoryDetails?.otherCategoryRequest?.requestedName ||
+    payload.categoryName ||
+    'Custom Classification';
+
+  // Ensure a category_requests audit row exists even for legacy "Other" profiles
+  if (!catRequest) {
+    catRequest = await categoryRequestRepository.upsertPendingRequest({
+      userId,
+      sellerProfileId: existingSeller.id,
+      requestedName: requestedNameFallback,
+      description: existingSeller.categoryDetails?.otherCategoryRequest?.description || '',
+    });
+  }
+
+  const adminActor = adminUser?.email || adminUser?.id || 'admin';
+  const currentSellerTypes = Array.isArray(existingSeller.sellerType)
+    ? existingSeller.sellerType
+    : [];
+
+  if (action === 'MAP_EXISTING') {
+    const targetCategoryId = String(payload.targetCategoryId || '').trim();
+    if (!targetCategoryId) {
+      const err = new Error('Please choose an existing classification to map this seller to.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const targetCategory = await categoryRepository.findById(targetCategoryId, 'seller');
+    if (!targetCategory) {
+      const err = new Error('Selected target classification was not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const addSubcategoryName = String(payload.addSubcategoryName || '').trim();
+    if (addSubcategoryName) {
+      const existingSubs = Array.isArray(targetCategory.subcategories) ? targetCategory.subcategories : [];
+      const alreadyExists = existingSubs.some(
+        (s) => String(s || '').trim().toLowerCase() === addSubcategoryName.toLowerCase()
+      );
+      if (!alreadyExists) {
+        await categoryService.updateCategoryService(
+          targetCategory.id,
+          { subcategories: [...existingSubs, addSubcategoryName] },
+          'seller'
+        );
+      }
+    }
+
+    const mappedSellerTypes = Array.from(
+      new Set([
+        ...currentSellerTypes.filter((t) => String(t).trim().toUpperCase() !== 'OTHER'),
+        targetCategory.id,
+      ])
+    );
+
+    const approvalRemark =
+      String(payload.comments || '').trim() ||
+      `Custom classification "${catRequest.requestedName}" mapped to "${targetCategory.name}"${
+        addSubcategoryName ? ` (Subcategory: ${addSubcategoryName})` : ''
+      }. Profile approved for payment.`;
+
+    const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
+      status: 'MAPPED_EXISTING',
+      resolvedCategoryId: targetCategory.id,
+      resolvedCategoryName: targetCategory.name,
+      resolvedSubcategoryName: addSubcategoryName || null,
+      adminNotes: approvalRemark,
+      resolvedBy: adminActor,
+    });
+
+    await syncSellerApplicationCategoryResolution(userId, targetCategory);
+    const updatedSeller = await profileRepository.updateSellerById(existingSeller.id, {
+      sellerType: mappedSellerTypes,
+      status: 'Approved',
+      comments: approvalRemark,
+      categoryDetails: {
+        ...(existingSeller.categoryDetails || {}),
+        resolvedCategoryMapping: {
+          action: 'MAPPED_EXISTING',
+          requestedName: catRequest.requestedName,
+          resolvedCategoryId: targetCategory.id,
+          resolvedCategoryName: targetCategory.name,
+          resolvedSubcategoryName: addSubcategoryName || null,
+        },
+      },
+    });
+
+    return {
+      action: 'MAP_EXISTING',
+      categoryRequest: resolvedReq,
+      category: targetCategory,
+      seller: updatedSeller,
+    };
+  }
+
+  if (action === 'CREATE_NEW') {
+    const newName = String(payload.categoryName || catRequest.requestedName || '').trim();
+    if (!newName) {
+      const err = new Error('New category name is required.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const existingSellerCats = await categoryRepository.findAllWithPlans('seller');
+    const duplicate = existingSellerCats.find(
+      (c) => String(c.name || '').trim().toLowerCase() === newName.toLowerCase()
+    );
+    if (duplicate) {
+      const err = new Error(
+        `Category "${duplicate.name}" already exists. Use "Map to Existing" instead.`
+      );
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const parsedSubcategories = Array.isArray(payload.subcategories)
+      ? payload.subcategories.map((s) => String(s).trim()).filter(Boolean)
+      : String(payload.subcategories || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+    const createdCategory = await categoryService.createCategoryService(
+      {
+        role: 'seller',
+        name: newName,
+        description:
+          payload.description !== undefined
+            ? String(payload.description || '').trim()
+            : catRequest.description || `Admin-approved seller classification: ${newName}`,
+        planId: payload.planId || 'SELLER_ANNUAL',
+        subcategories: parsedSubcategories,
+        requiredDocuments: Array.isArray(payload.requiredDocuments) && payload.requiredDocuments.length > 0
+          ? payload.requiredDocuments
+          : [{ id: 'ID_PROOF', label: 'Aadhaar / PAN / Identity Proof', required: false }],
+        formSchema: Array.isArray(payload.formSchema) ? payload.formSchema : [],
+        onboardingSchema: Array.isArray(payload.onboardingSchema) ? payload.onboardingSchema : [],
+        isActive: true,
+      },
+      'seller'
+    );
+
+    const nextSellerTypes = Array.from(
+      new Set([
+        ...currentSellerTypes.filter((t) => String(t).trim().toUpperCase() !== 'OTHER'),
+        createdCategory.id,
+      ])
+    );
+
+    const approvalRemark =
+      String(payload.comments || '').trim() ||
+      `New classification "${createdCategory.name}" approved and added to marketplace categories. Please complete activation payment.`;
+
+    const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
+      status: 'APPROVED_NEW',
+      resolvedCategoryId: createdCategory.id,
+      resolvedCategoryName: createdCategory.name,
+      adminNotes: approvalRemark,
+      resolvedBy: adminActor,
+    });
+
+    await syncSellerApplicationCategoryResolution(userId, createdCategory);
+    const updatedSeller = await profileRepository.updateSellerById(existingSeller.id, {
+      sellerType: nextSellerTypes,
+      status: 'Approved',
+      comments: approvalRemark,
+      categoryDetails: {
+        ...(existingSeller.categoryDetails || {}),
+        resolvedCategoryMapping: {
+          action: 'APPROVED_NEW',
+          requestedName: catRequest.requestedName,
+          resolvedCategoryId: createdCategory.id,
+          resolvedCategoryName: createdCategory.name,
+        },
+      },
+    });
+
+    return {
+      action: 'CREATE_NEW',
+      categoryRequest: resolvedReq,
+      category: createdCategory,
+      seller: updatedSeller,
+    };
+  }
+
+  // REJECT action
+  const rejectComments =
+    String(payload.comments || '').trim() ||
+    `Requested classification "${catRequest.requestedName}" was declined as not eligible for this marketplace.`;
+
+  const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
+    status: 'REJECTED',
+    adminNotes: rejectComments,
+    resolvedBy: adminActor,
+  });
+
+  const updatedSeller = await profileRepository.updateSellerById(existingSeller.id, {
+    status: 'Rejected',
+    comments: rejectComments,
+  });
+
+  return {
+    action: 'REJECT',
+    categoryRequest: resolvedReq,
+    category: null,
+    seller: updatedSeller,
+  };
 };

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import * as productRepository from '../repositories/product.repository.js';
 import * as userRepository from '../repositories/user.repository.js';
+import * as profileRepository from '../repositories/profile.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 import { supabase } from '../config/supabase.js';
@@ -18,6 +19,23 @@ const compactObj = (obj = {}) => {
   return clean;
 };
 
+const assertSellerActiveForProducts = async (sellerId) => {
+  const [userRecord, sellerState] = await Promise.all([
+    userRepository.findById(sellerId),
+    profileRepository.getSellerApprovalState(sellerId),
+  ]);
+  if (!sellerState?.sellerApproved || !userRecord?.sellerPaid) {
+    const error = new Error(
+      !sellerState?.sellerApproved
+        ? 'Access Denied: Admin verification is required before managing products.'
+        : 'Activation Payment Required: Please complete your membership payment to manage products.'
+    );
+    error.statusCode = 403;
+    error.code = !sellerState?.sellerApproved ? 'ADMIN_VERIFICATION_PENDING' : 'SELLER_PAYMENT_REQUIRED';
+    throw error;
+  }
+};
+
 /**
  * Service: Create a new product listing (Draft or Submitted for Review)
  * @param {string} sellerId
@@ -30,6 +48,8 @@ export const createProductService = async (sellerId, payload = {}) => {
     error.statusCode = 401;
     throw error;
   }
+
+  await assertSellerActiveForProducts(sellerId);
 
   const cleanName = String(payload.name || payload.productName || '').trim();
   const cleanCategoryInput = String(payload.categoryId || payload.category || payload.productCategory || '').trim();
@@ -260,6 +280,8 @@ export const updateProductService = async (id, sellerId, payload = {}) => {
     error.statusCode = 400;
     throw error;
   }
+
+  await assertSellerActiveForProducts(sellerId);
 
   const existing = await productRepository.findById(id);
   if (!existing) {

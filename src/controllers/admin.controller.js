@@ -111,6 +111,33 @@ export const updateSeller = async (req, res) => {
 };
 
 /**
+ * Controller: Resolve an "Other" Seller Classification Request (Map Existing / Create New / Reject)
+ * @route POST /api/v1/admin/sellers/:id/category-request/resolve
+ */
+export const resolveSellerCategoryRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await adminService.resolveSellerCategoryRequestService(id, req.body || {}, req.user || null);
+    return res.status(200).json({
+      success: true,
+      message:
+        result.action === 'REJECT'
+          ? 'Custom classification request rejected and seller application declined.'
+          : result.action === 'CREATE_NEW'
+            ? `New category "${result.category?.name}" created and seller approved.`
+            : `Mapped custom request to "${result.category?.name}" and approved seller.`,
+      data: result,
+    });
+  } catch (err) {
+    console.error('[ADMIN RESOLVE CATEGORY REQUEST ERROR]', err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to process custom classification request.',
+    });
+  }
+};
+
+/**
  * Controller: Get all payments with user details for Admin Portal
  * @route GET /api/v1/admin/payments
  */
