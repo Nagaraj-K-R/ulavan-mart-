@@ -522,6 +522,7 @@ export default function SellerPortal({
                   String(updatedForm.phone || '').replace(/\D/g, '') ||
                   prev?.mobile,
                 useAsBuyerToo: updatedForm.useAsBuyerToo,
+                showPhoneToBuyers: updatedForm.showPhoneToBuyers,
                 notificationChannels: updatedForm.notificationChannels,
                 ...(Array.isArray(updatedForm.documents) && updatedForm.documents.length > 0
                   ? { documents: updatedForm.documents }

@@ -108,10 +108,11 @@ export function SellerIcon({ name, color = SELLER_DARK_GREEN, size = 16 }) {
     );
   }
 
-  if (name === 'eye') {
+  if (name === 'eye' || name === 'eye-off') {
     return (
       <View style={[ic.eyeOuter, { borderColor: color, transform: [{ scale }] }]}>
-        <View style={[ic.eyePupil, { backgroundColor: color }]} />
+        <View style={[ic.eyePupilRing, { borderColor: color }]} />
+        {name === 'eye-off' && <View style={[ic.eyeSlash, { backgroundColor: color }]} />}
       </View>
     );
   }
@@ -192,6 +193,16 @@ export function SellerIcon({ name, color = SELLER_DARK_GREEN, size = 16 }) {
     );
   }
 
+  if (name === 'download') {
+    return (
+      <View style={[ic.uploadWrap, { transform: [{ scale }] }]}>
+        <View style={[ic.downloadArrowStem, { backgroundColor: color }]} />
+        <View style={[ic.downloadArrowHead, { borderColor: color }]} />
+        <View style={[ic.uploadTray, { borderColor: color }]} />
+      </View>
+    );
+  }
+
   if (name === 'save') {
     return (
       <View style={[ic.saveBox, { borderColor: color, transform: [{ scale }] }]}>
@@ -215,6 +226,25 @@ export function SellerIcon({ name, color = SELLER_DARK_GREEN, size = 16 }) {
       <View style={[ic.filterWrap, { transform: [{ scale }] }]}>
         <View style={[ic.filterCone, { borderTopColor: color }]} />
         <View style={[ic.filterStem, { backgroundColor: color }]} />
+      </View>
+    );
+  }
+
+  if (name === 'settings' || name === 'cog') {
+    return (
+      <View style={[ic.gearWrap, { transform: [{ scale }] }]}>
+        {['0deg', '45deg', '90deg', '135deg'].map((deg) => (
+          <View
+            key={deg}
+            style={[ic.gearTeethAxis, { transform: [{ rotate: deg }] }]}
+          >
+            <View style={[ic.gearToothCap, { backgroundColor: color }]} />
+            <View style={[ic.gearToothCap, { backgroundColor: color }]} />
+          </View>
+        ))}
+        <View style={[ic.gearRing, { borderColor: color }]}>
+          <View style={[ic.gearCenter, { borderColor: color }]} />
+        </View>
       </View>
     );
   }
@@ -916,12 +946,24 @@ const ic = StyleSheet.create({
   eyeOuter: {
     width: 15,
     height: 10,
-    borderWidth: 1.6,
+    borderWidth: 1.5,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  eyePupil: { width: 4.5, height: 4.5, borderRadius: 2.5 },
+  eyePupilRing: {
+    width: 5.5,
+    height: 5.5,
+    borderRadius: 3,
+    borderWidth: 1.4,
+  },
+  eyeSlash: {
+    position: 'absolute',
+    width: 17,
+    height: 1.6,
+    borderRadius: 1,
+    transform: [{ rotate: '-35deg' }],
+  },
   searchWrap: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
   searchLens: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.6, marginRight: 2, marginBottom: 2 },
   searchHandle: {
@@ -1006,6 +1048,15 @@ const ic = StyleSheet.create({
     marginBottom: -4,
   },
   uploadArrowStem: { width: 1.7, height: 6.5, marginBottom: 1 },
+  downloadArrowStem: { width: 1.7, height: 6.5, marginBottom: -4 },
+  downloadArrowHead: {
+    width: 6,
+    height: 6,
+    borderBottomWidth: 1.6,
+    borderRightWidth: 1.6,
+    transform: [{ rotate: '45deg' }],
+    marginBottom: 2,
+  },
   uploadTray: {
     width: 12,
     height: 4,
@@ -1063,6 +1114,38 @@ const ic = StyleSheet.create({
     height: 5,
     borderBottomLeftRadius: 1,
     borderBottomRightRadius: 1,
+  },
+  gearWrap: {
+    width: 16,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gearTeethAxis: {
+    position: 'absolute',
+    width: 15.2,
+    height: 2.5,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  gearToothCap: {
+    width: 2.4,
+    height: 2.5,
+    borderRadius: 0.7,
+  },
+  gearRing: {
+    width: 11.4,
+    height: 11.4,
+    borderRadius: 5.7,
+    borderWidth: 1.6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gearCenter: {
+    width: 4.8,
+    height: 4.8,
+    borderRadius: 2.4,
+    borderWidth: 1.5,
   },
 });
 
