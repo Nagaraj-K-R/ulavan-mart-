@@ -136,20 +136,43 @@ export function getSellerVerificationState(user) {
     norm === "verified";
 
   const hasCompletedPayment = Boolean(user?.sellerPaid);
-  const hasDraftOrPending = Boolean(
-    user?.hasSellerDraft || user?.sellerOnboarded || norm === "payment_pending"
+  const isRejected =
+    norm === "rejected" || norm === "suspended" || norm === "declined";
+
+  const hasSubmittedApplication = Boolean(
+    user?.sellerOnboarded ||
+      hasCompletedPayment ||
+      isExplicitlyApproved ||
+      isRejected ||
+      norm === "pending review" ||
+      norm === "pending_review"
   );
 
-  // Only treat Seller as submitted/onboarded once payment is completed (or Admin already approved)
-  const isOnboarded = hasCompletedPayment || isExplicitlyApproved;
-  if (!isOnboarded) {
+  // Seller has not yet submitted onboarding Steps 1-3 for verification
+  if (!hasSubmittedApplication) {
+    const hasDraft = Boolean(user?.hasSellerDraft || norm === "payment_pending");
     return {
       isOnboarded: false,
       isApproved: false,
       isPending: false,
       isRejected: false,
-      isPaymentPending: hasDraftOrPending,
-      rawStatus: hasDraftOrPending ? (rawStatus || "PAYMENT_PENDING") : "",
+      isPaymentPending: hasDraft,
+      isPaymentRequested: false,
+      isActiveSeller: false,
+      rawStatus: hasDraft ? (rawStatus || "PAYMENT_PENDING") : "",
+    };
+  }
+
+  if (isRejected) {
+    return {
+      isOnboarded: true,
+      isApproved: false,
+      isPending: false,
+      isRejected: true,
+      isPaymentPending: false,
+      isPaymentRequested: false,
+      isActiveSeller: false,
+      rawStatus,
     };
   }
 
@@ -159,28 +182,22 @@ export function getSellerVerificationState(user) {
       isApproved: true,
       isPending: false,
       isRejected: false,
-      isPaymentPending: false,
+      isPaymentPending: !hasCompletedPayment,
+      isPaymentRequested: !hasCompletedPayment,
+      isActiveSeller: hasCompletedPayment,
       rawStatus: rawStatus || "Approved",
     };
   }
 
-  if (norm === "rejected" || norm === "suspended" || norm === "declined") {
-    return {
-      isOnboarded: true,
-      isApproved: false,
-      isPending: false,
-      isRejected: true,
-      isPaymentPending: false,
-      rawStatus,
-    };
-  }
-
+  // Submitted and waiting for Admin verification BEFORE payment
   return {
     isOnboarded: true,
     isApproved: false,
     isPending: true,
     isRejected: false,
     isPaymentPending: false,
+    isPaymentRequested: false,
+    isActiveSeller: false,
     rawStatus: rawStatus || "Pending Review",
   };
 }

@@ -5,6 +5,8 @@ import { loadRazorpayScript } from "@/utils/loadRazorpay";
 import {
   createRazorpayOrder,
   verifyRazorpayPayment,
+  recordRazorpayFailure,
+  reconcileRazorpayPayments,
   fetchCurrentUserProfile,
   PRICING_PLANS,
 } from "@/services/paymentApi";
@@ -117,6 +119,7 @@ export function useRazorpayPayment() {
         }
 
         // 3. Configure official Razorpay Checkout options
+        let handlerInvoked = false;
         const options = {
           key: keyId,
           amount: amount,
@@ -130,6 +133,10 @@ export function useRazorpayPayment() {
               : "Seller Platform Membership (1 Year Access)"),
           image: "/images/ulavan-santhai-emblem@2x.png",
           order_id: orderId,
+          retry: {
+            enabled: true,
+            max_count: 4,
+          },
           prefill: {
             name: userAuth?.name || "",
             email: userAuth?.email || "",
@@ -139,6 +146,7 @@ export function useRazorpayPayment() {
             color: "#16a34a", // Agricultural Emerald Green
           },
           handler: async function (response) {
+            handlerInvoked = true;
             setIsProcessing(true);
             setError("");
 
@@ -202,10 +210,10 @@ export function useRazorpayPayment() {
                         current.sellerPaid = true;
                         current.sellerOnboarded = true;
                         if (!current.sellerStatus) {
-                          current.sellerStatus = "PENDING_REVIEW";
+                          current.sellerStatus = "Approved";
                         }
                         if (typeof current.sellerApproved !== "boolean") {
-                          current.sellerApproved = false;
+                          current.sellerApproved = true;
                         }
                       }
                       sessionStorage.setItem("ulavan_user", JSON.stringify(current));
@@ -257,7 +265,48 @@ export function useRazorpayPayment() {
             }
           },
           modal: {
-            ondismiss: function () {
+            ondismiss: async function () {
+              if (!handlerInvoked) {
+                try {
+                  const rec = await reconcileRazorpayPayments().catch(() => null);
+                  if (rec?.success && (rec?.data?.reconciledCount > 0 || rec?.raw?.reconciledCount > 0)) {
+                    const profileRes = await fetchCurrentUserProfile().catch(() => null);
+                    const liveUser = profileRes?.success ? profileRes.user : null;
+                    const activated = liveUser && (isBuyer ? liveUser.buyerPaid : liveUser.sellerPaid);
+                    if (activated) {
+                      if (typeof window !== "undefined") {
+                        sessionStorage.setItem("ulavan_user", JSON.stringify(liveUser));
+                      }
+                      const recoveredPayload = {
+                        transactionId: orderId,
+                        gatewayReference: orderId,
+                        orderId,
+                        invoiceNumber: `INV-US-${new Date().getFullYear()}-${orderId.slice(-6).toUpperCase()}`,
+                        paymentStatus: "SUCCESS",
+                        paymentDate: new Date().toLocaleString("en-IN", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }),
+                        role: isBuyer ? "Buyer" : "Seller",
+                        planName:
+                          serverPlan?.name ||
+                          planMeta.name ||
+                          (isBuyer ? "Buyer Verified Plan" : "Seller Membership"),
+                        baseAmount: Math.round(amount / 100),
+                        totalAmount: Math.round(amount / 100),
+                        paymentMethod: "Razorpay (Verified)",
+                        user: liveUser,
+                      };
+                      setError("");
+                      setIsProcessing(false);
+                      if (onSuccess) onSuccess(recoveredPayload);
+                      return;
+                    }
+                  }
+                } catch {
+                  // ignore reconcile errors on manual close
+                }
+              }
               setIsProcessing(false);
               console.log("[PAYMENT] Razorpay modal dismissed by user.");
             },
@@ -273,6 +322,11 @@ export function useRazorpayPayment() {
               resp?.error?.reason ||
               "Payment failed. Your onboarding details are saved — you can retry or go back to edit.";
             console.warn("[PAYMENT] Razorpay payment.failed:", resp?.error || failMsg);
+            recordRazorpayFailure({
+              orderId: resp?.error?.metadata?.order_id || orderId,
+              paymentId: resp?.error?.metadata?.payment_id,
+              reason: failMsg,
+            }).catch(() => {});
             setError(failMsg);
             setIsProcessing(false);
             if (onFailure) {

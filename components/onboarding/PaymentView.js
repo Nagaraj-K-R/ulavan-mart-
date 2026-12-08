@@ -10,7 +10,13 @@ import MobileRegistrationHeader from "@/components/onboarding/MobileRegistration
 import Stepper from "@/components/forms/Stepper";
 import { useRazorpayPayment } from "@/hooks/useRazorpayPayment";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
-import { createRazorpayOrder, verifyRazorpayPayment } from "@/services/paymentApi";
+import {
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  recordRazorpayFailure,
+  reconcileRazorpayPayments,
+  fetchCurrentUserProfile,
+} from "@/services/paymentApi";
 
 /**
  * Clean & Modular PaymentView Component
@@ -130,57 +136,103 @@ export default function PaymentView({
     if (isUnlockMode && !isBuyer) {
       setIsUnlockProcessing(true);
       try {
-        const razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-        const isLoaded = razorpayKey ? await loadRazorpayScript() : false;
+        const orderRes = await createRazorpayOrder(selectedRoles);
+        const orderData = orderRes?.data || orderRes?.raw?.data || orderRes;
+        const orderId = orderData?.orderId || orderData?.id;
 
-        if (isLoaded && razorpayKey && typeof window !== "undefined" && window.Razorpay) {
-          const orderRes = await createRazorpayOrder(selectedRoles).catch(() => null);
-          const orderData = orderRes?.data || orderRes?.raw?.data || orderRes;
-          const orderId = orderData?.orderId || orderData?.id;
-
-          if (orderRes?.success && orderId) {
-            const options = {
-              key: orderData?.keyId || orderData?.key || razorpayKey,
-              amount: orderData?.amount || effectiveAmount * 100,
-              currency: orderData?.currency || "INR",
-              name: "Ulavan Santhai",
-              description: `Additional Classification (${selectedRoles.join(", ")})`,
-              image: "/images/ulavan-santhai-emblem@2x.png",
-              order_id: orderId,
-              prefill: {
-                name: userAuth?.name || "",
-                email: userAuth?.email || "",
-                contact: userAuth?.mobile || "",
-              },
-              theme: { color: "#174B35" },
-              handler: async function (response) {
-                try {
-                  await verifyRazorpayPayment({
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                    paymentMethod: response.method || "RAZORPAY_ONLINE",
-                  });
-                } catch {
-                  // Continue updating local session state after Razorpay callback
-                }
-                await completeUnlockPayment(response.razorpay_payment_id || `pay_add_${Date.now()}`);
-              },
-              modal: {
-                ondismiss: function () {
-                  setIsUnlockProcessing(false);
-                },
-              },
-            };
-            const rzp = new window.Razorpay(options);
-            rzp.open();
-            return;
-          }
+        if (!orderRes?.success || !orderId) {
+          throw new Error(
+            orderRes?.error ||
+              orderRes?.raw?.message ||
+              "Unable to create Razorpay payment order. Please try again."
+          );
         }
 
-        // Preview / sandbox fallback when backend add-on order route is not configured
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        await completeUnlockPayment(`pay_add_${Date.now()}`);
+        const razorpayKey =
+          orderData?.keyId || orderData?.key || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+        const isLoaded = razorpayKey ? await loadRazorpayScript() : false;
+
+        if (!isLoaded || !razorpayKey || typeof window === "undefined" || !window.Razorpay) {
+          throw new Error("Razorpay checkout SDK could not be loaded. Please try again.");
+        }
+
+        let unlockHandlerInvoked = false;
+        const options = {
+          key: razorpayKey,
+          amount: orderData?.amount || effectiveAmount * 100,
+          currency: orderData?.currency || "INR",
+          name: "Ulavan Santhai",
+          description: `Additional Classification (${selectedRoles.join(", ")})`,
+          image: "/images/ulavan-santhai-emblem@2x.png",
+          order_id: orderId,
+          retry: { enabled: true, max_count: 4 },
+          prefill: {
+            name: userAuth?.name || "",
+            email: userAuth?.email || "",
+            contact: userAuth?.mobile || "",
+          },
+          theme: { color: "#174B35" },
+          handler: async function (response) {
+            unlockHandlerInvoked = true;
+            setIsUnlockProcessing(true);
+            setUnlockHookError("");
+            try {
+              const verifyRes = await verifyRazorpayPayment({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                paymentMethod: response.method || "RAZORPAY_ONLINE",
+              });
+              if (!verifyRes?.success) {
+                throw new Error(
+                  verifyRes?.error ||
+                    verifyRes?.raw?.message ||
+                    "Payment signature verification failed on server."
+                );
+              }
+              const profileRes = await fetchCurrentUserProfile().catch(() => null);
+              if (profileRes?.success && profileRes.user && typeof window !== "undefined") {
+                sessionStorage.setItem("ulavan_user", JSON.stringify(profileRes.user));
+              }
+              await completeUnlockPayment(response.razorpay_payment_id);
+            } catch (verifyErr) {
+              setUnlockHookError(
+                verifyErr?.message || "Payment verification failed on server. Please contact support."
+              );
+              setIsUnlockProcessing(false);
+            }
+          },
+          modal: {
+            ondismiss: async function () {
+              if (!unlockHandlerInvoked) {
+                const rec = await reconcileRazorpayPayments().catch(() => null);
+                if (rec?.success && (rec?.data?.reconciledCount > 0 || rec?.raw?.reconciledCount > 0)) {
+                  await completeUnlockPayment(orderId);
+                  return;
+                }
+              }
+              setIsUnlockProcessing(false);
+            },
+          },
+        };
+        const rzp = new window.Razorpay(options);
+        if (typeof rzp.on === "function") {
+          rzp.on("payment.failed", function (resp) {
+            const failMsg =
+              resp?.error?.description ||
+              resp?.error?.reason ||
+              "Payment failed. Please retry or check your payment method.";
+            recordRazorpayFailure({
+              orderId: resp?.error?.metadata?.order_id || orderId,
+              paymentId: resp?.error?.metadata?.payment_id,
+              reason: failMsg,
+            }).catch(() => {});
+            setUnlockHookError(failMsg);
+            setIsUnlockProcessing(false);
+          });
+        }
+        rzp.open();
+        return;
       } catch (err) {
         setUnlockHookError(err?.message || "Payment failed. Please try again.");
         setIsUnlockProcessing(false);
@@ -228,17 +280,27 @@ export default function PaymentView({
         { id: 2, title: "Document Upload" },
         { id: 4, title: "Payment" },
       ]
-    : [
-        { id: 1, title: "Profile Details" },
-        { id: 2, title: "Document Upload" },
-        { id: 3, title: "Review & Submit" },
-        { id: 4, title: "Payment" },
-      ];
+    : !isBuyer
+      ? [
+          { id: 1, title: "Profile Details" },
+          { id: 2, title: "Document Upload" },
+          { id: 3, title: "Review & Submit" },
+          { id: 4, title: "Admin Approval" },
+          { id: 5, title: "Payment" },
+        ]
+      : [
+          { id: 1, title: "Profile Details" },
+          { id: 2, title: "Document Upload" },
+          { id: 3, title: "Review & Submit" },
+          { id: 4, title: "Payment" },
+        ];
+
+  const paymentStepNum = isUnlockMode ? 2 : !isBuyer ? 5 : 4;
 
   const handleStepClick = (s) => {
     if (onStepClick) {
       onStepClick(s);
-    } else if (s < 4 && onBack) {
+    } else if (s < paymentStepNum && onBack) {
       onBack();
     }
   };
@@ -248,7 +310,8 @@ export default function PaymentView({
       className="relative min-h-screen lg:h-screen w-full flex flex-col lg:flex-row font-sans selection:bg-[#1F4D36] selection:text-white bg-[#F5F8EC] lg:overflow-hidden"
     >
       <MobileRegistrationHeader
-        currentStep={4}
+        currentStep={isUnlockMode ? 4 : paymentStepNum}
+        role={isBuyer ? "buyer" : "seller"}
         isUnlockMode={isUnlockMode}
         onStepClick={handleStepClick}
         onLogout={handleLogout}
@@ -284,7 +347,7 @@ export default function PaymentView({
         <div className="flex items-center justify-between gap-4 my-auto py-6 relative">
           <div className="shrink-0 z-20 pr-2">
             <Stepper
-              currentStep={isUnlockMode ? 2 : 4}
+              currentStep={paymentStepNum}
               steps={steps}
               orientation="vertical"
               onStepClick={(s) => handleStepClick(isUnlockMode ? (s === 1 ? 2 : 4) : s)}
@@ -382,7 +445,7 @@ export default function PaymentView({
                   {isUnlockMode
                     ? "Classification Unlocked & Active!"
                     : !isBuyer
-                      ? "Your Profile is Under Verification by Admin"
+                      ? "Payment Verified & Seller Account Active!"
                       : "Payment Verified & Profile Active!"}
                 </h2>
                 <p className="text-xs sm:text-sm text-gray-600 max-w-md mx-auto">
@@ -402,9 +465,9 @@ export default function PaymentView({
                     <>
                       Your payment of{" "}
                       <strong className="text-gray-900">
-                        ₹{activeResult.totalAmount || 365}.00
+                        ₹{activeResult.totalAmount || effectiveAmount || 365}.00
                       </strong>{" "}
-                      has been verified via Razorpay. Your profile is under verification by Admin — your Seller Dashboard will open once the Admin checks and approves your details.
+                      has been verified via Razorpay. Your Seller Dashboard and product listings on Ulavan Santhai are now active.
                     </>
                   ) : (
                     <>
@@ -485,10 +548,10 @@ export default function PaymentView({
                         Role Switcher (Buyer / Seller)
                       </Link>
                       <Link
-                        href={isBuyer ? "/buyer" : "/onboarding/status"}
+                        href={isBuyer ? "/buyer" : "/seller/dashboard"}
                         className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] text-white text-xs font-bold shadow-md transition-colors text-center"
                       >
-                        {isBuyer ? "Go to Buyer Dashboard" : "Check Verification Status"} &rarr;
+                        {isBuyer ? "Go to Buyer Dashboard" : "Go to Seller Dashboard"} &rarr;
                       </Link>
                     </>
                   )}
@@ -539,7 +602,7 @@ export default function PaymentView({
                       ? "Full 1-year verified access to connect directly with certified agricultural producers."
                       : isUnlockMode
                       ? `Complete your ₹${effectiveAmount} classification fee to start adding products under ${selectedRoles.join(", ")}.`
-                      : "Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders."}
+                      : "Your profile is verified by Admin! Complete your activation payment to open Seller Dashboard & list products."}
                   </p>
                 </div>
               </div>
@@ -555,10 +618,10 @@ export default function PaymentView({
                   </div>
                   {!isUnlockMode && isAlreadyActive && (
                     <Link
-                      href={isBuyer ? "/onboarding/status" : "/seller/dashboard"}
+                      href={isBuyer ? "/buyer" : "/seller/dashboard"}
                       className="shrink-0 px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-[11px] transition"
                     >
-                      Go to {isBuyer ? "Status" : "Dashboard"} &rarr;
+                      Go to Dashboard &rarr;
                     </Link>
                   )}
                 </div>
@@ -805,7 +868,13 @@ export default function PaymentView({
                   onClick={handleBackAction}
                   className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] sm:border sm:border-gray-200 sm:bg-white"
                 >
-                  <span>{isUnlockMode ? "← Back to Documents" : "← Back to Review"}</span>
+                  <span>
+                    {isUnlockMode
+                      ? "← Back to Documents"
+                      : isBuyer
+                        ? "← Back to Review"
+                        : "← Back to Admin Approval"}
+                  </span>
                 </button>
 
                 <div className="flex items-center justify-center gap-2 text-center text-xs font-medium text-gray-600">

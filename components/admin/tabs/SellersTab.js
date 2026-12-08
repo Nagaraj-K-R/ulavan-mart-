@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Search, Filter, CheckCircle2, AlertCircle, Eye, FileText, Check, Store, MapPin, X, Shield, Phone, CreditCard, ExternalLink, Download, Loader2 } from "lucide-react";
-import { updateAdminSeller, getSellerDocuments } from "@/services/adminApi";
+import { Search, Filter, CheckCircle2, AlertCircle, Eye, FileText, Check, Store, MapPin, X, Shield, CreditCard, ExternalLink, Download, Loader2, User, Mail, ClipboardList, Receipt, Sparkles, GitMerge, PlusCircle } from "lucide-react";
+import { updateAdminSeller, getSellerDocuments, getAdminCategories, resolveSellerCategoryRequest } from "@/services/adminApi";
 
 export const TAMIL_NADU_DISTRICTS = [
   "Coimbatore",
@@ -45,7 +45,7 @@ export const TAMIL_NADU_DISTRICTS = [
   "Perambalur",
 ];
 
-export default function SellersTab({ sellers = [], setSellers, transactions = [], onLogAction, onNotify }) {
+export default function SellersTab({ sellers = [], setSellers, transactions = [], onLogAction, onNotify, onCategoriesChanged }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedSeller, setSelectedSeller] = useState(sellers[0] || null);
@@ -54,24 +54,53 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
   const [isLoadingDocs, setIsLoadingDocs] = useState(false);
   const [previewDoc, setPreviewDoc] = useState(null);
   const [docLoadError, setDocLoadError] = useState(false);
+  const [adminRemarkInput, setAdminRemarkInput] = useState("");
+  const [paymentModalSeller, setPaymentModalSeller] = useState(null);
+  const [sellerCategories, setSellerCategories] = useState([]);
+  const [auditMode, setAuditMode] = useState("MAP_EXISTING");
+  const [mapTargetCategoryId, setMapTargetCategoryId] = useState("");
+  const [mapSubcategoryInput, setMapSubcategoryInput] = useState("");
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategorySubcategories, setNewCategorySubcategories] = useState("");
+  const [newCategoryDescription, setNewCategoryDescription] = useState("");
+  const [isResolvingCategory, setIsResolvingCategory] = useState(false);
+
+  // Load live seller categories once for "Map to Existing Classification"
+  useEffect(() => {
+    let active = true;
+    getAdminCategories("seller")
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res?.data) ? res.data.filter((c) => c.isActive !== false) : [];
+        setSellerCategories(rows);
+        if (rows.length > 0) {
+          setMapTargetCategoryId((prev) => prev || rows[0].id);
+        }
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Fetch user-wise uploaded documents strictly for the opened seller (user_documents bucket)
   useEffect(() => {
     const userId = fullViewSeller?.userId;
-    if (!userId) {
-      setSellerUserDocs([]);
-      return;
-    }
+    if (!userId) return;
 
     let cancelled = false;
-    setIsLoadingDocs(true);
-    setSellerUserDocs([]);
 
-    getSellerDocuments(userId)
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) setIsLoadingDocs(true);
+        return getSellerDocuments(userId);
+      })
       .then((res) => {
         if (cancelled) return;
         if (res?.success && Array.isArray(res.data)) {
           setSellerUserDocs(res.data);
+        } else {
+          setSellerUserDocs([]);
         }
       })
       .catch(() => {
@@ -86,6 +115,130 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
     };
   }, [fullViewSeller?.userId]);
 
+  const openSellerDossier = (seller) => {
+    setSelectedSeller(seller);
+    setFullViewSeller(seller);
+    setSellerUserDocs([]);
+    setAdminRemarkInput(seller?.adminComments || "");
+    const req = seller?.categoryRequest;
+    setAuditMode("MAP_EXISTING");
+    setMapTargetCategoryId(sellerCategories[0]?.id || "");
+    setMapSubcategoryInput("");
+    setNewCategoryName(req?.requestedName || "");
+    setNewCategorySubcategories("");
+    setNewCategoryDescription(req?.description || "");
+  };
+
+  const handleResolveCustomCategory = async (actionOverride) => {
+    if (!fullViewSeller) return;
+    const action = actionOverride || auditMode;
+    setIsResolvingCategory(true);
+    try {
+      const payload = {
+        action,
+        requestId: fullViewSeller.categoryRequest?.id || undefined,
+        comments: adminRemarkInput.trim() || undefined,
+        ...(action === "MAP_EXISTING"
+          ? {
+              targetCategoryId: mapTargetCategoryId,
+              addSubcategoryName: mapSubcategoryInput.trim() || undefined,
+            }
+          : action === "CREATE_NEW"
+            ? {
+                categoryName: newCategoryName.trim(),
+                subcategories: newCategorySubcategories
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+                description: newCategoryDescription.trim(),
+              }
+            : {}),
+      };
+
+      const res = await resolveSellerCategoryRequest(fullViewSeller.id, payload);
+      if (!res?.success) {
+        if (onNotify) onNotify(res?.message || "Failed to process custom classification request.", "error");
+        setIsResolvingCategory(false);
+        return;
+      }
+
+      const result = res.data || {};
+      const resolvedCatReq = result.categoryRequest || null;
+      const resolvedCat = result.category || null;
+      const nextStatus = action === "REJECT" ? "Rejected" : "Approved";
+      const nextSub = fullViewSeller.sellerPaid
+        ? fullViewSeller.subscription
+        : nextStatus === "Approved"
+          ? "Payment Requested"
+          : "Inactive (Not Billed)";
+
+      let nextSellerTypeLabel = fullViewSeller.sellerType || "";
+      if (action !== "REJECT" && resolvedCat?.name) {
+        const parts = String(fullViewSeller.sellerType || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .filter((p) => !/^other\b/i.test(p));
+        if (!parts.includes(resolvedCat.name)) parts.push(resolvedCat.name);
+        nextSellerTypeLabel = parts.join(", ");
+      }
+
+      if (action === "CREATE_NEW" && resolvedCat) {
+        setSellerCategories((prev) =>
+          prev.some((c) => c.id === resolvedCat.id) ? prev : [...prev, resolvedCat]
+        );
+        if (onCategoriesChanged) onCategoriesChanged(resolvedCat);
+      } else if (action === "MAP_EXISTING" && resolvedCat && mapSubcategoryInput.trim()) {
+        getAdminCategories("seller")
+          .then((catRes) => {
+            if (Array.isArray(catRes?.data)) {
+              setSellerCategories(catRes.data.filter((c) => c.isActive !== false));
+            }
+          })
+          .catch(() => null);
+      }
+
+      const patchSeller = (s) => {
+        if (s.id !== fullViewSeller.id) return s;
+        return {
+          ...s,
+          status: nextStatus,
+          subscription: nextSub,
+          sellerType: nextSellerTypeLabel,
+          categoryRequest: resolvedCatReq,
+          adminComments: resolvedCatReq?.adminNotes || adminRemarkInput.trim() || s.adminComments,
+          insights: resolveInsights({ ...s, status: nextStatus, sellerType: nextSellerTypeLabel, insights: null }),
+        };
+      };
+
+      if (setSellers) setSellers((prev) => prev.map(patchSeller));
+      setFullViewSeller((prev) => (prev ? patchSeller(prev) : prev));
+      setSelectedSeller((prev) => (prev && prev.id === fullViewSeller.id ? patchSeller(prev) : prev));
+
+      if (onLogAction) {
+        onLogAction(
+          action === "REJECT"
+            ? "Custom Category Rejected"
+            : action === "CREATE_NEW"
+              ? "New Category Approved"
+              : "Custom Category Mapped",
+          res.message || `Updated "${fullViewSeller.businessName}"`
+        );
+      }
+      if (onNotify) onNotify(res.message || "Custom classification request updated!", action === "REJECT" ? "info" : "success");
+    } catch (err) {
+      if (onNotify) onNotify(err?.message || "Error resolving custom classification request.", "error");
+    } finally {
+      setIsResolvingCategory(false);
+    }
+  };
+
+  const closeSellerDossier = () => {
+    setFullViewSeller(null);
+    setSellerUserDocs([]);
+    setIsLoadingDocs(false);
+  };
+
   const filteredSellers = sellers.filter((seller) => {
     const matchesSearch =
       seller.businessName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -97,22 +250,47 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
     return matchesSearch && matchesStatus;
   });
 
-  const handleUpdateStatus = (id, newStatus) => {
+  const handleUpdateStatus = (id, newStatus, customComments = "") => {
     let currentName = selectedSeller?.businessName || id;
+    const buildUpdatedSellerFields = (s) => {
+      const nextSub = s.sellerPaid
+        ? s.subscription
+        : newStatus === "Approved"
+          ? "Payment Requested"
+          : newStatus === "Rejected" || newStatus === "Suspended"
+            ? "Inactive (Not Billed)"
+            : "Pre-Approval (Unpaid)";
+      const nextInsights = resolveInsights({
+        ...s,
+        status: newStatus,
+        insights: null,
+      });
+      return {
+        ...s,
+        status: newStatus,
+        subscription: nextSub,
+        insights: nextInsights,
+        ...(customComments ? { adminComments: customComments } : {}),
+      };
+    };
+
     if (setSellers) {
       setSellers((prev) =>
         prev.map((s) => {
           if (s.id !== id) return s;
           currentName = s.businessName || id;
-          return { ...s, status: newStatus };
+          return buildUpdatedSellerFields(s);
         })
       );
     }
     if (selectedSeller?.id === id) {
-      setSelectedSeller((prev) => ({ ...prev, status: newStatus }));
+      setSelectedSeller((prev) => buildUpdatedSellerFields(prev));
     }
     if (id) {
-      updateAdminSeller(id, { status: newStatus }).catch((err) => {
+      updateAdminSeller(id, {
+        status: newStatus,
+        ...(customComments ? { comments: customComments } : {}),
+      }).catch((err) => {
         console.warn("Backend seller status update notification:", err);
       });
     }
@@ -120,181 +298,314 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
     if (onNotify) onNotify(`Seller "${currentName}" marked as ${newStatus}`);
   };
 
+  const resolveInsights = (seller) => {
+    if (seller?.insights) return seller.insights;
+    const status = seller?.status || "Pending Review";
+    const fieldCount = Array.isArray(seller?.submittedUserData) ? seller.submittedUserData.length : 0;
+    const docCount = Array.isArray(seller?.certifications) ? seller.certifications.length : 0;
+    const total = Math.max(1, fieldCount + docCount);
+    if (status === "Approved") {
+      return {
+        countLabel: `${total} INSIGHTS`,
+        statusCue: seller?.sellerPaid ? "ACTIVE · VERIFIED & PAID" : "APPROVED · PAYMENT REQUESTED",
+        progress: 100,
+        tone: "approved",
+      };
+    }
+    if (status === "Pending Review") {
+      return {
+        countLabel: `${total} INSIGHTS · ADMIN DECISION REQUIRED`,
+        statusCue: `${docCount} docs • Ready for verification`,
+        progress: 100,
+        tone: "review",
+      };
+    }
+    if (status === "Rejected" || status === "Suspended") {
+      return {
+        countLabel: `${total} INSIGHTS`,
+        statusCue: status.toUpperCase(),
+        progress: 100,
+        tone: "rejected",
+      };
+    }
+    return {
+      countLabel: "Verifying submitted records...",
+      statusCue: "Awaiting completion",
+      progress: 45,
+      tone: "pending",
+    };
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Top Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search sellers by business name, type, or district..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-gray-500" />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-xs font-semibold bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 cursor-pointer text-[#174B35]"
-          >
-            <option value="All">All Statuses ({sellers.length})</option>
-            <option value="Approved">Approved</option>
-            <option value="Pending Review">Pending Review</option>
-            <option value="Suspended">Suspended</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Main Content: If no sellers exist, show clean Empty State */}
-      {sellers.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs p-12 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#E8F0E3] text-[#174B35] mx-auto flex items-center justify-center">
-            <Store className="w-8 h-8" />
+      {/* Dark Emerald Glass Verification Workspace matching design */}
+      <div className="rounded-3xl bg-gradient-to-br from-[#071D20] via-[#0F2C2D] to-[#1A4322] p-5 sm:p-7 shadow-2xl border border-[#24523A]/60 space-y-5">
+        {/* Top Filter and Search Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/[0.06] backdrop-blur-md p-3.5 rounded-2xl border border-white/15">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-white/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search business name, owner, category, or district..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-white/[0.07] border border-white/15 text-white placeholder:text-white/45 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#A3F738]/40 focus:border-[#A3F738]/60"
+            />
           </div>
-          <div className="max-w-md mx-auto">
-            <h3 className="text-base font-extrabold text-gray-900">No Sellers Registered Yet</h3>
-            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-              Cultivator and direct farm producer registrations will appear here for verification.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="w-full">
-          {/* Sellers Table - 100% Full Width */}
-          <div className="w-full bg-white rounded-2xl border border-gray-200/90 shadow-2xs overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-gray-200/80 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-gray-900">
-                  Seller List ({filteredSellers.length})
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">Click any cultivator row to open the complete profile card &amp; land records</p>
-              </div>
-              <span className="text-xs font-bold text-[#174B35] bg-[#E8F0E3] px-2.5 py-1 rounded-lg border border-[#729B59]/30">
-                {sellers.length} Active {sellers.length === 1 ? "Record" : "Records"}
-              </span>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="flex items-center gap-1.5 text-white/70">
+              <Filter className="w-4 h-4" />
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-3 py-1.5 text-xs font-semibold bg-[#0C2729] border border-white/20 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#A3F738]/40 cursor-pointer text-white"
+              >
+                <option value="All">All Statuses ({sellers.length})</option>
+                <option value="Pending Review">In Review ({sellers.filter((s) => s.status === "Pending Review").length})</option>
+                <option value="Approved">Approved ({sellers.filter((s) => s.status === "Approved").length})</option>
+                <option value="Rejected">Rejected ({sellers.filter((s) => s.status === "Rejected").length})</option>
+                <option value="Suspended">Suspended ({sellers.filter((s) => s.status === "Suspended").length})</option>
+              </select>
             </div>
+            <span className="text-[11px] font-bold text-[#A3F738] bg-[#A3F738]/10 px-3 py-1.5 rounded-xl border border-[#A3F738]/30">
+              {filteredSellers.length} {filteredSellers.length === 1 ? "Seller" : "Sellers"}
+            </span>
+          </div>
+        </div>
 
+        {/* Main Content */}
+        {sellers.length === 0 ? (
+          <div className="bg-white/[0.05] rounded-2xl border border-white/15 p-12 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#A3F738]/15 text-[#A3F738] mx-auto flex items-center justify-center">
+              <Store className="w-8 h-8" />
+            </div>
+            <div className="max-w-md mx-auto">
+              <h3 className="text-base font-extrabold text-white">No Sellers Registered Yet</h3>
+              <p className="text-xs text-white/65 mt-1 leading-relaxed">
+                Cultivator and direct farm producer registrations will appear here for verification.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="w-full rounded-2xl bg-white/[0.04] backdrop-blur-md border border-white/15 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-gray-50/80 border-b border-gray-200/80 text-gray-600 font-bold uppercase tracking-wider text-[11px]">
-                    <th className="p-3.5 pl-6">Business Name</th>
-                    <th className="p-3.5">Seller Type</th>
-                    <th className="p-3.5">Contact</th>
-                    <th className="p-3.5">Subscription</th>
-                    <th className="p-3.5">Status</th>
-                    <th className="p-3.5 text-right pr-6">Actions</th>
+                  <tr className="border-b border-white/10 text-white/55 font-semibold uppercase tracking-[0.14em] text-[11px]">
+                    <th className="py-4 px-5 sm:px-7 w-36">Status</th>
+                    <th className="py-4 px-4 sm:px-6 min-w-[200px]">Business Name</th>
+                    <th className="py-4 px-4 sm:px-5 min-w-[210px]">Payment Details</th>
+                    <th className="py-4 px-4 sm:px-6 min-w-[260px]">Insights</th>
+                    <th className="py-4 px-5 text-right w-32">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100">
+                <tbody className="divide-y divide-white/[0.07]">
                   {filteredSellers.map((seller) => {
+                    const insight = resolveInsights(seller);
+                    const isApproved = seller.status === "Approved";
+                    const isReview = seller.status === "Pending Review";
+                    const isRejectedOrSuspended = seller.status === "Rejected" || seller.status === "Suspended";
+                    const statusBadgeLabel = isApproved
+                      ? "Approved"
+                      : isReview
+                        ? "In Review"
+                        : isRejectedOrSuspended
+                          ? seller.status
+                          : "Pending";
+
                     return (
                       <tr
                         key={seller.id}
-                        onClick={() => setFullViewSeller(seller)}
-                        className="hover:bg-[#E8F0E3]/40 transition-all cursor-pointer group"
+                        onClick={() => openSellerDossier(seller)}
+                        className="hover:bg-white/[0.06] transition-colors cursor-pointer group"
                       >
-                        <td className="p-3.5 pl-5">
-                          <div className="font-extrabold text-gray-900 group-hover:text-[#174B35] transition-colors">{seller.businessName}</div>
-                          <div className="text-[11px] text-gray-400 font-mono mt-0.5">{seller.id}</div>
-                        </td>
-
-                        <td className="p-3.5">
-                          <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/30">
-                            {seller.sellerType}
-                          </span>
-                        </td>
-
-                        <td className="p-3.5">
-                          <div className="font-bold text-gray-900">{seller.contactName}</div>
-                          <div className="text-gray-500 text-[11px]">{seller.phone}</div>
-                          <div className="text-[10px] text-emerald-800 font-semibold">{seller.district}</div>
-                        </td>
-
-                        <td className="p-3.5">
-                          <span className="text-[11px] font-bold text-[#174B35]">
-                            {seller.subscription}
-                          </span>
-                        </td>
-
-                        <td className="p-3.5">
+                        {/* STATUS PILL */}
+                        <td className="py-5 px-5 sm:px-7 align-middle">
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              seller.status === "Approved"
-                                ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                                : seller.status === "Pending Review"
-                                ? "bg-amber-100 text-amber-800 border border-amber-300"
-                                : "bg-red-100 text-red-800 border border-red-300"
+                            className={`inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold tracking-tight transition-transform group-hover:scale-[1.02] ${
+                              isApproved
+                                ? "bg-[#A3F738] text-[#082214] shadow-sm shadow-[#A3F738]/20"
+                                : isReview
+                                  ? "bg-[#67D4FC] text-[#072638] shadow-sm shadow-[#67D4FC]/20"
+                                  : isRejectedOrSuspended
+                                    ? "bg-rose-500/25 text-rose-200 border border-rose-400/35"
+                                    : "bg-white/15 text-white/55 border border-white/10"
                             }`}
                           >
-                            <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                            <span>{seller.status}</span>
+                            {statusBadgeLabel}
                           </span>
                         </td>
 
-                        {/* Minimalist Clean Icon Actions */}
-                        <td className="p-3.5 text-right pr-5">
+                        {/* BUSINESS NAME + CONTEXT */}
+                        <td className="py-5 px-4 sm:px-6 align-middle">
+                          <div className="text-sm sm:text-base font-semibold text-white group-hover:text-[#A3F738] transition-colors flex items-center gap-2 flex-wrap">
+                            <span>{seller.businessName}</span>
+                            {seller.categoryRequest?.status === "PENDING" && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/35">
+                                <Sparkles className="w-2.5 h-2.5" />
+                                <span>Other Category Request</span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-white/55 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            <span>{seller.username || seller.contactName}</span>
+                            <span>&bull;</span>
+                            <span className="text-emerald-200/80">{seller.sellerType}</span>
+                            {seller.district ? (
+                              <>
+                                <span>&bull;</span>
+                                <span>{seller.district}</span>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
+
+                        {/* DEDICATED PAYMENT DETAILS & HISTORY COLUMN */}
+                        <td
+                          className="py-5 px-4 sm:px-5 align-middle"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPaymentModalSeller(seller);
+                          }}
+                        >
+                          {(() => {
+                            const attempts = Array.isArray(seller.paymentAttempts) ? seller.paymentAttempts : [];
+                            const failedCount = attempts.filter((a) => String(a.status || "").toUpperCase() === "FAILED").length;
+                            const isPaid = Boolean(seller.sellerPaid || seller.isPaid);
+                            const paidAmt = seller.amount || seller.payment?.amount;
+
+                            return (
+                              <div className="inline-flex flex-col items-start gap-1.5 group/pay cursor-pointer">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                                      isPaid
+                                        ? "bg-emerald-400/20 text-[#A3F738] border border-[#A3F738]/35"
+                                        : isApproved
+                                          ? "bg-sky-400/20 text-[#67D4FC] border border-[#67D4FC]/35"
+                                          : failedCount > 0
+                                            ? "bg-rose-500/20 text-rose-200 border border-rose-400/35"
+                                            : "bg-white/10 text-white/65 border border-white/15"
+                                    }`}
+                                  >
+                                    <CreditCard className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      {isPaid
+                                        ? `Paid${paidAmt ? ` · ₹${paidAmt}` : ""}`
+                                        : isApproved
+                                          ? "Payment Requested"
+                                          : failedCount > 0
+                                            ? `Failed (${failedCount})`
+                                            : "Pre-Approval Unpaid"}
+                                    </span>
+                                  </span>
+                                </div>
+
+                                <div className="text-[10px] text-white/50 flex items-center gap-1.5 group-hover/pay:text-[#A3F738] transition-colors">
+                                  {isPaid && seller.transactionId ? (
+                                    <span className="font-mono truncate max-w-[130px]">{seller.transactionId}</span>
+                                  ) : (
+                                    <span>{attempts.length} {attempts.length === 1 ? "attempt" : "attempts"}</span>
+                                  )}
+                                  <span>&bull;</span>
+                                  <span className="underline underline-offset-2 font-semibold">
+                                    View History
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        {/* INSIGHTS LABEL + PROGRESS BAR */}
+                        <td className="py-5 px-4 sm:px-6 align-middle">
+                          <div className="space-y-2 max-w-md">
+                            <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.08em] uppercase text-white/75">
+                              {insight.tone === "pending" && (
+                                <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#A3F738] border-t-transparent animate-spin shrink-0" />
+                              )}
+                              <span className={insight.tone === "pending" ? "normal-case tracking-normal font-medium text-white/80 text-xs" : ""}>
+                                {insight.countLabel}
+                              </span>
+                            </div>
+
+                            {/* Sleek Progress / Decision Bar */}
+                            <div className="h-3.5 w-full rounded-md bg-white/[0.10] overflow-hidden">
+                              <div
+                                className={`h-full rounded-md transition-all duration-500 ${
+                                  isApproved
+                                    ? "bg-[#A3F738]"
+                                    : isReview
+                                      ? "bg-[#67D4FC]"
+                                      : isRejectedOrSuspended
+                                        ? "bg-rose-400/80"
+                                        : "bg-gradient-to-r from-white/5 via-[#4A7833]/70 to-[#8CD846]"
+                                }`}
+                                style={{ width: `${insight.progress || 100}%` }}
+                              />
+                            </div>
+
+                            {insight.tone !== "pending" && (
+                              <div className="text-[10px] font-medium text-white/45 flex items-center justify-between gap-2">
+                                <span>{insight.statusCue}</span>
+                                <span className="text-[#A3F738]/80 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  Click to inspect user data &rarr;
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* QUICK ACTIONS */}
+                        <td className="py-5 px-5 text-right align-middle">
                           <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            {/* Eye: Full View Modal */}
                             <button
                               type="button"
-                              title="Inspect Full Seller Dossier"
-                              onClick={() => {
-                                setSelectedSeller(seller);
-                                setFullViewSeller(seller);
-                              }}
-                              className="p-1.5 rounded-xl bg-white border border-gray-200 text-gray-600 hover:text-[#174B35] hover:bg-[#E8F0E3]/60 hover:border-[#729B59]/40 transition-all shadow-2xs cursor-pointer"
+                              title="Inspect Previously Given User Data"
+                              onClick={() => openSellerDossier(seller)}
+                              className="p-2 rounded-xl bg-white/10 border border-white/15 text-white/80 hover:text-[#082214] hover:bg-[#A3F738] transition-all cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
 
-                            {/* Quick Approve Icon */}
                             {seller.status !== "Approved" && (
                               <button
                                 type="button"
-                                title="Approve Seller"
-                                onClick={() => handleUpdateStatus(seller.id, "Approved")}
-                                className="p-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-[#174B35] hover:text-white transition-all shadow-2xs cursor-pointer"
+                                title={
+                                  seller.categoryRequest?.status === "PENDING"
+                                    ? "Inspect & resolve custom category request first"
+                                    : "Approve Seller"
+                                }
+                                onClick={() => {
+                                  if (seller.categoryRequest?.status === "PENDING") {
+                                    openSellerDossier(seller);
+                                    if (onNotify) {
+                                      onNotify(
+                                        `Review "${seller.categoryRequest.requestedName}" classification request first.`,
+                                        "info"
+                                      );
+                                    }
+                                    return;
+                                  }
+                                  handleUpdateStatus(seller.id, "Approved");
+                                }}
+                                className="p-2 rounded-xl bg-[#A3F738]/15 border border-[#A3F738]/30 text-[#A3F738] hover:bg-[#A3F738] hover:text-[#082214] transition-all cursor-pointer"
                               >
                                 <Check className="w-3.5 h-3.5" />
                               </button>
                             )}
 
-                            {/* Quick Reject Icon */}
                             {seller.status !== "Rejected" && (
                               <button
                                 type="button"
                                 title="Reject Application"
                                 onClick={() => handleUpdateStatus(seller.id, "Rejected")}
-                                className="p-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-600 hover:text-white transition-all shadow-2xs cursor-pointer"
+                                className="p-2 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-300 hover:bg-rose-500 hover:text-white transition-all cursor-pointer"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
                             )}
-
-                            {/* Suspend / Activate Icon */}
-                            <button
-                              type="button"
-                              title={seller.status === "Suspended" ? "Activate Seller" : "Suspend Seller"}
-                              onClick={() =>
-                                handleUpdateStatus(
-                                  seller.id,
-                                  seller.status === "Suspended" ? "Approved" : "Suspended"
-                                )
-                              }
-                              className={`p-1.5 rounded-xl border transition-all shadow-2xs cursor-pointer ${
-                                seller.status === "Suspended"
-                                  ? "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-600 hover:text-white"
-                                  : "bg-white text-gray-400 border-gray-200 hover:text-amber-700 hover:bg-amber-50"
-                              }`}
-                            >
-                              <AlertCircle className="w-3.5 h-3.5" />
-                            </button>
                           </div>
                         </td>
                       </tr>
@@ -304,15 +615,15 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
               </table>
             </div>
 
-            <div className="p-3.5 bg-gray-50/80 border-t border-gray-100 text-[11px] text-gray-500 flex items-center justify-between px-6">
-              <span>Click on any cultivator row to open the complete profile card.</span>
-              <span className="font-bold text-[#174B35]">
-                {filteredSellers.length} Cultivators Registered
+            <div className="py-3.5 px-6 bg-black/20 border-t border-white/10 text-[11px] text-white/55 flex items-center justify-between flex-wrap gap-2">
+              <span>Click any business row to check previously given onboarding data, documents, and payment attempts.</span>
+              <span className="font-bold text-[#A3F738]">
+                {filteredSellers.length} Cultivators Shown
               </span>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Verification Document Modal */}
       {previewDoc && (() => {
@@ -470,9 +781,6 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
             <div className="flex items-start justify-between border-b border-gray-100 pb-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/40">
-                    {fullViewSeller.sellerType}
-                  </span>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                       fullViewSeller.status === "Approved"
@@ -495,187 +803,301 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
 
               <button
                 type="button"
-                onClick={() => setFullViewSeller(null)}
+                onClick={closeSellerDossier}
                 className="p-1.5 rounded-xl text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Farm Producer Banner */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#174B35] to-[#0E2F21] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
-              <div className="space-y-1">
-                <div className="text-[11px] uppercase tracking-wider text-emerald-200 font-bold flex items-center gap-1.5">
-                  <Store className="w-3.5 h-3.5" />
-                  <span>Authorized Producer Dossier</span>
-                </div>
-                <h4 className="text-base sm:text-lg font-black">{fullViewSeller.contactName}</h4>
-                <div className="text-xs text-emerald-100/90 flex items-center gap-1">
-                  <Phone className="w-3 h-3 text-emerald-300" />
-                  <span>{fullViewSeller.phone}</span>
-                  <span>&bull;</span>
-                  <MapPin className="w-3 h-3 text-emerald-300" />
-                  <span>{fullViewSeller.district}, Tamil Nadu</span>
-                </div>
+            {/* Registration Details (User Account) */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-black text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <User className="w-4 h-4 text-[#174B35]" />
+                  <span>Registration Details</span>
+                </span>
+                {fullViewSeller.applicationId && (
+                  <span className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-[11px] font-bold text-slate-700">
+                    {fullViewSeller.applicationId}
+                  </span>
+                )}
               </div>
 
-              <div className="sm:text-right shrink-0 bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/15">
-                <div className="text-[10px] uppercase font-bold text-emerald-200 flex items-center gap-1 justify-end">
-                  <CreditCard className="w-3 h-3" />
-                  <span>Membership</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase block">Username</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.username || fullViewSeller.contactName || "—"}</span>
                 </div>
-                <div className="text-sm font-black text-white">{fullViewSeller.subscription}</div>
-                <div className="text-[10px] text-emerald-200">0% Trade Commission</div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase block">Mobile Number</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.phone || "—"}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase block">Submitted Date</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">
+                    {fullViewSeller.applicationSubmittedAt
+                      ? new Date(fullViewSeller.applicationSubmittedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+                      : fullViewSeller.registeredDate}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70 sm:col-span-3">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase flex items-center gap-1">
+                    <Mail className="w-3 h-3" />
+                    <span>Email Address</span>
+                    {fullViewSeller.emailVerified && (
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-700 font-bold">Verified</span>
+                    )}
+                  </span>
+                  <span className="font-bold text-gray-900 block mt-0.5 truncate">{fullViewSeller.email || "—"}</span>
+                </div>
               </div>
             </div>
 
-            {/* Farm Location & Agricultural Output Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 space-y-1">
-                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Farm Address</span>
-                <span className="font-bold text-gray-800 block">
-                  {fullViewSeller.address || `${fullViewSeller.district}, Tamil Nadu`}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 space-y-1">
-                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Products Offered</span>
-                <span className="font-bold text-[#174B35] block">
-                  {fullViewSeller.productsOffered || "Direct Harvest Produce"}
-                </span>
-              </div>
-            </div>
+            {/* Custom "Other" Classification Review Audit Card */}
+            {(fullViewSeller.categoryRequest || /\bother\b/i.test(String(fullViewSeller.sellerType || ""))) && (
+              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-300/80 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-black text-amber-950 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    <span>Custom Classification (&ldquo;Other&rdquo;) Request Audit</span>
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      fullViewSeller.categoryRequest?.status === "REJECTED"
+                        ? "bg-red-100 text-red-700"
+                        : fullViewSeller.categoryRequest?.status === "MAPPED_EXISTING" ||
+                            fullViewSeller.categoryRequest?.status === "APPROVED_NEW"
+                          ? "bg-emerald-100 text-[#174B35]"
+                          : "bg-amber-200/80 text-amber-900"
+                    }`}
+                  >
+                    {fullViewSeller.categoryRequest?.status === "MAPPED_EXISTING"
+                      ? `Mapped -> ${fullViewSeller.categoryRequest.resolvedCategoryName || "Existing"}`
+                      : fullViewSeller.categoryRequest?.status === "APPROVED_NEW"
+                        ? `Created New -> ${fullViewSeller.categoryRequest.resolvedCategoryName || "Category"}`
+                        : fullViewSeller.categoryRequest?.status === "REJECTED"
+                          ? "Rejected"
+                          : "Pending Admin Decision"}
+                  </span>
+                </div>
 
-            {/* Payment & Membership Details */}
-            {(() => {
-              const paymentObj =
-                fullViewSeller.payment ||
-                fullViewSeller.sellerPayment ||
-                fullViewSeller.paymentDetails ||
-                {};
-              const matchedTxn =
-                (Array.isArray(transactions) ? transactions : []).find(
-                  (t) =>
-                    (fullViewSeller.userId && t.userId === fullViewSeller.userId) ||
-                    (fullViewSeller.id && t.sellerId === fullViewSeller.id) ||
-                    (fullViewSeller.businessName &&
-                      t.user?.toLowerCase() === fullViewSeller.businessName.toLowerCase()) ||
-                    (fullViewSeller.contactName &&
-                      t.user?.toLowerCase() === fullViewSeller.contactName.toLowerCase())
-                ) || {};
-
-              const subText = String(fullViewSeller.subscription || "");
-              const isPaid = Boolean(
-                fullViewSeller.sellerPaid ||
-                  fullViewSeller.isPaid ||
-                  paymentObj.status === "SUCCESS" ||
-                  paymentObj.status === "Success" ||
-                  matchedTxn.status === "Success" ||
-                  subText.toLowerCase().includes("active")
-              );
-
-              const rawAmount =
-                paymentObj.amount ??
-                fullViewSeller.amount ??
-                fullViewSeller.paidAmount ??
-                matchedTxn.amount ??
-                (subText.match(/₹\s*(\d+)/)?.[1] || "");
-              const formattedAmount = rawAmount
-                ? String(rawAmount).startsWith("₹")
-                  ? String(rawAmount)
-                  : `₹${rawAmount}`
-                : isPaid
-                  ? "₹365"
-                  : "Pending";
-
-              const txnId =
-                paymentObj.transactionId ||
-                paymentObj.razorpayPaymentId ||
-                fullViewSeller.transactionId ||
-                fullViewSeller.razorpayPaymentId ||
-                fullViewSeller.paymentReference ||
-                matchedTxn.id ||
-                "—";
-
-              const invoiceNo =
-                paymentObj.invoiceNumber ||
-                fullViewSeller.invoiceNumber ||
-                "—";
-
-              const payMethod =
-                paymentObj.paymentMethod ||
-                fullViewSeller.paymentMethod ||
-                matchedTxn.method ||
-                (isPaid ? "Razorpay" : "—");
-
-              const rawDate =
-                paymentObj.paidAt ||
-                paymentObj.paymentDate ||
-                fullViewSeller.paidAt ||
-                matchedTxn.date ||
-                fullViewSeller.joinedDate ||
-                "";
-              let formattedDate = "—";
-              if (rawDate) {
-                const parsed = new Date(rawDate);
-                formattedDate = Number.isNaN(parsed.getTime())
-                  ? String(rawDate)
-                  : parsed.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
-              }
-
-              return (
-                <div className="p-4 rounded-2xl bg-gray-50/90 border border-gray-200/80 space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-black text-[#174B35] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                      <CreditCard className="w-4 h-4 text-[#174B35]" />
-                      <span>Payment &amp; Membership Details</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-white border border-amber-200">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase block">
+                      Seller Proposed Classification Name
                     </span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        isPaid
-                          ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                          : "bg-amber-100 text-amber-800 border border-amber-200"
-                      }`}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                      <span>{isPaid ? "Payment Verified" : "Payment Pending"}</span>
+                    <span className="font-bold text-gray-900 block mt-0.5 text-sm">
+                      {fullViewSeller.categoryRequest?.requestedName ||
+                        fullViewSeller.rawProfilePayload?.otherCategoryName ||
+                        fullViewSeller.rawCategoryDetails?.otherCategoryRequest?.requestedName ||
+                        "Custom Classification"}
                     </span>
                   </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Plan</span>
-                      <span className="font-bold text-gray-900 block mt-0.5 truncate">
-                        {paymentObj.planName || fullViewSeller.subscription || "Seller Membership"}
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Amount Paid</span>
-                      <span className="font-black text-[#174B35] block mt-0.5">{formattedAmount}</span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Payment Method</span>
-                      <span className="font-bold text-gray-900 block mt-0.5">{payMethod}</span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Transaction ID</span>
-                      <span className="font-mono font-bold text-gray-800 block mt-0.5 truncate" title={txnId}>
-                        {txnId}
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Invoice No</span>
-                      <span className="font-mono font-bold text-gray-800 block mt-0.5 truncate" title={invoiceNo}>
-                        {invoiceNo}
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-gray-200/80">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase block">Payment Date</span>
-                      <span className="font-bold text-gray-800 block mt-0.5">{formattedDate}</span>
-                    </div>
+                  <div className="p-2.5 rounded-xl bg-white border border-amber-200">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase block">
+                      Products / Activity Description
+                    </span>
+                    <span className="font-semibold text-gray-800 block mt-0.5">
+                      {fullViewSeller.categoryRequest?.description ||
+                        fullViewSeller.rawProfilePayload?.otherCategoryDescription ||
+                        fullViewSeller.rawProfilePayload?.otherActivity ||
+                        fullViewSeller.rawCategoryDetails?.otherCategoryRequest?.description ||
+                        "—"}
+                    </span>
                   </div>
                 </div>
-              );
-            })()}
+
+                {(!fullViewSeller.categoryRequest || fullViewSeller.categoryRequest.status === "PENDING") && (
+                  <div className="p-3.5 rounded-xl bg-white border border-amber-200/90 space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAuditMode("MAP_EXISTING")}
+                        className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          auditMode === "MAP_EXISTING"
+                            ? "bg-[#174B35] text-white"
+                            : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                        }`}
+                      >
+                        <GitMerge className="w-3.5 h-3.5" />
+                        <span>Map to Existing Category</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAuditMode("CREATE_NEW")}
+                        className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          auditMode === "CREATE_NEW"
+                            ? "bg-[#174B35] text-white"
+                            : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                        }`}
+                      >
+                        <PlusCircle className="w-3.5 h-3.5" />
+                        <span>Approve &amp; Add New Category</span>
+                      </button>
+                    </div>
+
+                    {auditMode === "MAP_EXISTING" ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Target Existing Classification *
+                          </label>
+                          <select
+                            value={mapTargetCategoryId}
+                            onChange={(e) => setMapTargetCategoryId(e.target.value)}
+                            className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                          >
+                            {sellerCategories.map((cat) => (
+                              <option key={cat.id} value={cat.id}>
+                                {cat.name} (₹{cat.priceRupees || 365})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Optional: Add as Subcategory under Target
+                          </label>
+                          <input
+                            type="text"
+                            value={mapSubcategoryInput}
+                            onChange={(e) => setMapSubcategoryInput(e.target.value)}
+                            placeholder="e.g. Forest Honey (optional)"
+                            className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            New Category Name (Public) *
+                          </label>
+                          <input
+                            type="text"
+                            value={newCategoryName}
+                            onChange={(e) => setNewCategoryName(e.target.value)}
+                            placeholder="e.g. Apiculture & Natural Honey"
+                            className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Subcategories (Comma-separated)
+                          </label>
+                          <input
+                            type="text"
+                            value={newCategorySubcategories}
+                            onChange={(e) => setNewCategorySubcategories(e.target.value)}
+                            placeholder="e.g. Raw Honey, Beeswax, Royal Jelly"
+                            className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Category Description
+                          </label>
+                          <input
+                            type="text"
+                            value={newCategoryDescription}
+                            onChange={(e) => setNewCategoryDescription(e.target.value)}
+                            placeholder="Short description shown on onboarding & marketplace"
+                            className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={isResolvingCategory}
+                        onClick={() => handleResolveCustomCategory("REJECT")}
+                        className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 cursor-pointer disabled:opacity-50"
+                      >
+                        Reject Irrelevant Request
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isResolvingCategory}
+                        onClick={() => handleResolveCustomCategory(auditMode)}
+                        className="px-4 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isResolvingCategory ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {auditMode === "CREATE_NEW"
+                            ? "Approve, Add Category & Request Payment"
+                            : "Map Category & Approve Seller"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Onboarding Business & Location Details */}
+            <div className="p-4 rounded-2xl bg-white border border-emerald-200/80 shadow-2xs space-y-3 text-xs">
+              <span className="font-black text-[#174B35] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-[#174B35]" />
+                <span>Onboarding Business &amp; Location Details</span>
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE]">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">Business Name</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.businessName || "—"}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE]">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">Seller Classification</span>
+                  <span className="font-bold text-[#174B35] block mt-0.5">{fullViewSeller.sellerType || "—"}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE] sm:col-span-2">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">Street Address</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.streetAddress || fullViewSeller.address || "—"}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE]">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">District</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.district || "—"}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE]">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">Village / Taluk &amp; PIN Code</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">
+                    {[fullViewSeller.village, fullViewSeller.pinCode].filter(Boolean).join(" • ") || "—"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Relevant Category Compliance Answers (Only if seller actually answered any) */}
+              {Array.isArray(fullViewSeller.submittedUserData) && fullViewSeller.submittedUserData.length > 0 && (
+                <div className="pt-2 border-t border-emerald-100 space-y-2">
+                  <span className="font-bold text-[#174B35] uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                    <ClipboardList className="w-3.5 h-3.5 text-[#174B35]" />
+                    <span>Category Compliance Inputs ({fullViewSeller.submittedUserData.length})</span>
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {fullViewSeller.submittedUserData.map((entry, idx) => (
+                      <div
+                        key={`${entry.section}-${entry.label}-${idx}`}
+                        className="p-2.5 rounded-xl bg-gray-50 border border-gray-200/80 space-y-0.5"
+                      >
+                        <span className="text-[10px] font-bold text-gray-500 uppercase block">
+                          {entry.label}
+                        </span>
+                        <span className="font-bold text-gray-900 block break-words">
+                          {entry.value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Verification Documents & Land Records (Strictly User-Wise) */}
             <div className="p-4 rounded-2xl bg-[#E8F0E3]/70 border border-[#729B59]/40 space-y-2 text-xs">
@@ -735,39 +1157,219 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
               </div>
             </div>
 
-            {/* Administrative Action Bar inside the Full Card */}
-            <div className="pt-4 border-t border-gray-100 flex items-center justify-end gap-2 text-xs">
-              {fullViewSeller.status !== "Approved" && (
+            {/* Administrative Decision & Remark Bar */}
+            <div className="pt-4 border-t border-gray-100 space-y-3 text-xs">
+              <div>
+                <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">
+                  Admin Verification Remark (Optional — shown to Seller)
+                </label>
+                <input
+                  type="text"
+                  value={adminRemarkInput}
+                  onChange={(e) => setAdminRemarkInput(e.target.value)}
+                  placeholder="Enter verification note or reason for rejection..."
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                {fullViewSeller.status !== "Approved" && (
+                  <button
+                    type="button"
+                    disabled={fullViewSeller.categoryRequest?.status === "PENDING"}
+                    title={
+                      fullViewSeller.categoryRequest?.status === "PENDING"
+                        ? "Resolve the Custom Classification Request above first"
+                        : "Approve & Request Payment"
+                    }
+                    onClick={() => {
+                      handleUpdateStatus(fullViewSeller.id, "Approved", adminRemarkInput.trim());
+                      setFullViewSeller((p) => ({
+                        ...p,
+                        status: "Approved",
+                        subscription: p.sellerPaid ? p.subscription : "Payment Requested",
+                        ...(adminRemarkInput.trim() ? { adminComments: adminRemarkInput.trim() } : {}),
+                      }));
+                    }}
+                    className="px-5 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Approve &amp; Request Payment</span>
+                  </button>
+                )}
+
+                {fullViewSeller.status !== "Rejected" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleUpdateStatus(fullViewSeller.id, "Rejected", adminRemarkInput.trim());
+                      setFullViewSeller((p) => ({
+                        ...p,
+                        status: "Rejected",
+                        subscription: p.sellerPaid ? p.subscription : "Inactive (Not Billed)",
+                        ...(adminRemarkInput.trim() ? { adminComments: adminRemarkInput.trim() } : {}),
+                      }));
+                    }}
+                    className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 transition-colors cursor-pointer"
+                  >
+                    Reject
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => {
-                    handleUpdateStatus(fullViewSeller.id, "Approved");
-                    setFullViewSeller((p) => ({ ...p, status: "Approved" }));
-                  }}
-                  className="px-5 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={closeSellerDossier}
+                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold cursor-pointer"
                 >
-                  <Check className="w-4 h-4" />
-                  <span>Approve Producer</span>
+                  Close
                 </button>
-              )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
-              {fullViewSeller.status !== "Rejected" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleUpdateStatus(fullViewSeller.id, "Rejected");
-                    setFullViewSeller((p) => ({ ...p, status: "Rejected" }));
-                  }}
-                  className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 transition-colors cursor-pointer"
-                >
-                  Reject
-                </button>
-              )}
-
+      {/* ======================================================== */}
+      {/* DEDICATED PAYMENT DETAILS & HISTORY MODAL                */}
+      {/* ======================================================== */}
+      {paymentModalSeller && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl border border-gray-200 shadow-2xl max-w-xl w-full p-6 space-y-5 animate-in zoom-in-95 duration-200 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-gray-100 pb-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[11px] font-bold text-[#174B35] uppercase tracking-wider">
+                  <Receipt className="w-4 h-4" />
+                  <span>Payment Details &amp; History</span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black text-gray-900">
+                  {paymentModalSeller.businessName}
+                </h3>
+                <p className="text-xs text-gray-500">
+                  {paymentModalSeller.username || paymentModalSeller.contactName} &bull; {paymentModalSeller.sellerType}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setFullViewSeller(null)}
-                className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold cursor-pointer"
+                onClick={() => setPaymentModalSeller(null)}
+                className="p-1.5 rounded-xl text-gray-400 hover:text-gray-800 hover:bg-gray-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Active Payment Summary */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs bg-gray-50 p-4 rounded-2xl border border-gray-200/80">
+              <div>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Billing Status</span>
+                <span className="font-black text-[#174B35] mt-0.5 block">
+                  {paymentModalSeller.sellerPaid
+                    ? "Payment Verified"
+                    : paymentModalSeller.status === "Approved"
+                      ? "Payment Requested"
+                      : "Pre-Approval (Unpaid)"}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Amount Paid</span>
+                <span className="font-black text-gray-900 mt-0.5 block">
+                  {paymentModalSeller.amount ? `₹${paymentModalSeller.amount}` : "—"}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Invoice No</span>
+                <span className="font-mono font-bold text-gray-800 mt-0.5 block truncate">
+                  {paymentModalSeller.invoiceNumber || "—"}
+                </span>
+              </div>
+              <div className="col-span-2 sm:col-span-2">
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Transaction Reference</span>
+                <span className="font-mono font-bold text-gray-800 mt-0.5 block truncate">
+                  {paymentModalSeller.transactionId || "—"}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Paid Date</span>
+                <span className="font-bold text-gray-800 mt-0.5 block">
+                  {paymentModalSeller.paidAt
+                    ? new Date(paymentModalSeller.paidAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+                    : "—"}
+                </span>
+              </div>
+            </div>
+
+            {/* Payment Attempts Timeline */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-gray-800 uppercase tracking-wider">
+                  Transaction &amp; Retry History ({Array.isArray(paymentModalSeller.paymentAttempts) ? paymentModalSeller.paymentAttempts.length : 0})
+                </span>
+              </div>
+
+              {Array.isArray(paymentModalSeller.paymentAttempts) && paymentModalSeller.paymentAttempts.length > 0 ? (
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {paymentModalSeller.paymentAttempts.map((att, idx) => (
+                    <div
+                      key={att.id || idx}
+                      className="p-3 rounded-xl border border-gray-200 bg-white flex items-start justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-mono font-bold text-gray-900 truncate">
+                          {att.transactionId || att.orderId || att.id}
+                        </div>
+                        <div className="text-[11px] text-gray-500">
+                          {att.plan || "Seller Membership"} &bull; {att.method || "Razorpay"}
+                        </div>
+                        <div className="text-[10px] text-gray-400">
+                          {att.paidAt || att.createdAt
+                            ? new Date(att.paidAt || att.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+                            : "—"}
+                        </div>
+                        {att.failureReason && att.status !== "CONFIRMED" && (
+                          <div className="text-[11px] text-rose-600 font-semibold mt-1">
+                            Reason: {att.failureReason}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0 space-y-1">
+                        <div className="font-black text-gray-900">₹{att.amount || 365}</div>
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                            att.status === "CONFIRMED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : att.status === "FAILED"
+                                ? "bg-rose-100 text-rose-700"
+                                : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {att.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-6 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center text-xs text-gray-500">
+                  No payment orders initiated yet for this seller.
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = paymentModalSeller;
+                  setPaymentModalSeller(null);
+                  openSellerDossier(target);
+                }}
+                className="px-4 py-2 rounded-xl border border-[#174B35]/30 text-[#174B35] hover:bg-[#E8F0E3] text-xs font-bold cursor-pointer"
+              >
+                Open Full Seller Profile
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentModalSeller(null)}
+                className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer"
               >
                 Close
               </button>

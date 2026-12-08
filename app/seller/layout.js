@@ -123,7 +123,7 @@ function SellerLayoutShell({ children }) {
 
   const verification = getSellerVerificationState(liveUser || sessionUser);
 
-  if (isCheckingVerification && !verification.isApproved) {
+  if (isCheckingVerification && !verification.isActiveSeller) {
     return (
       <div className="min-h-screen bg-[#F5F5EB] flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-sm border border-[#DDE7CE]">
@@ -134,7 +134,7 @@ function SellerLayoutShell({ children }) {
     );
   }
 
-  if (!verification.isApproved) {
+  if (!verification.isActiveSeller) {
     return (
       <div className="min-h-screen bg-[#F5F5EB] flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full text-center shadow-lg border border-[#DDE7CE] space-y-4">
@@ -142,12 +142,18 @@ function SellerLayoutShell({ children }) {
             className={`w-14 h-14 rounded-full mx-auto flex items-center justify-center ${
               verification.isRejected
                 ? "bg-red-100 text-red-600"
-                : "bg-amber-100 text-amber-600"
+                : verification.isPaymentRequested
+                  ? "bg-emerald-100 text-emerald-700"
+                  : "bg-amber-100 text-amber-600"
             }`}
           >
             {verification.isRejected ? (
               <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            ) : verification.isPaymentRequested ? (
+              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             ) : (
               <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -161,19 +167,31 @@ function SellerLayoutShell({ children }) {
               ? "Seller Onboarding Required"
               : verification.isRejected
                 ? "Seller Verification Declined"
-                : "Your Profile is Under Verification by Admin"}
+                : verification.isPaymentRequested
+                  ? "Profile Verified! Complete Activation Payment"
+                  : "Your Profile is Under Verification by Admin"}
           </h2>
 
           <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
             {!verification.isOnboarded
-              ? "Please complete your seller onboarding details and payment first to access the Seller Dashboard."
+              ? "Please complete and submit your seller onboarding profile and documents first for Admin verification."
               : verification.isRejected
-                ? "Your seller verification was declined or suspended by Admin. Please contact support for assistance."
-                : "Your seller onboarding details and payment have been received. Once the Admin checks and approves your profile, your Seller Dashboard will open."}
+                ? "Your seller verification was declined or suspended by Admin. Please review your details and resubmit, or contact support."
+                : verification.isPaymentRequested
+                  ? "Admin has approved your seller application! Complete your ₹365/category activation payment now to unlock Seller Dashboard and start adding products."
+                  : "Your seller onboarding details have been submitted. Once Admin approves your profile, you can complete payment to unlock your Seller Dashboard."}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-            {verification.isOnboarded && !verification.isRejected && (
+            {verification.isPaymentRequested ? (
+              <button
+                type="button"
+                onClick={() => router.push("/onboarding?role=seller&step=5")}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer transition-colors"
+              >
+                Proceed to Payment &rarr;
+              </button>
+            ) : verification.isOnboarded && !verification.isRejected ? (
               <button
                 type="button"
                 onClick={checkVerification}
@@ -181,7 +199,7 @@ function SellerLayoutShell({ children }) {
               >
                 Refresh Status
               </button>
-            )}
+            ) : null}
             <button
               type="button"
               onClick={() => router.push("/get-started")}

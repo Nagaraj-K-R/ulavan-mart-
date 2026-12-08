@@ -128,6 +128,19 @@ export async function toggleAdminCategoryStatus(categoryId, isActive, role = "se
 }
 
 /**
+ * Resolve a Seller's custom "Other" classification request (MAP_EXISTING | CREATE_NEW | REJECT)
+ * @param {string} sellerId
+ * @param {object} payload
+ */
+export async function resolveSellerCategoryRequest(sellerId, payload = {}) {
+  const cleanId = encodeURIComponent(String(sellerId || "").trim());
+  return apiFetch(`/api/v1/admin/sellers/${cleanId}/category-request/resolve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
  * Fetch all live payment transactions joined with user info for Admin Portal
  */
 export async function getAdminPayments() {

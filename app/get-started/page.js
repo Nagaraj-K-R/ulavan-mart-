@@ -13,12 +13,6 @@ export default function GetStartedPage() {
 
   // 1. Initial status reads from local session (instant render, zero flicker)
   const [liveUser, setLiveUser] = useState(null);
-  const [verificationModal, setVerificationModal] = useState({
-    isOpen: false,
-    type: "pending", // "pending" | "rejected"
-    message: "",
-  });
-  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
 
   const syncLiveStatus = async (isMountedCheck = () => true) => {
     try {
@@ -116,7 +110,8 @@ export default function GetStartedPage() {
   const isSellerApproved = sellerVerification.isApproved;
   const isSellerPending = sellerVerification.isPending;
   const isSellerRejected = sellerVerification.isRejected;
-  const isSellerPaymentPending = !isSellerOnboarded && Boolean(sellerVerification.isPaymentPending);
+  const isSellerPaymentRequested = Boolean(sellerVerification.isPaymentRequested);
+  const isSellerActive = Boolean(sellerVerification.isActiveSeller);
 
   const isBuyerOnboarded = Boolean(activeUser?.buyerPaid);
   const isBuyerPaymentPending =
@@ -139,29 +134,15 @@ export default function GetStartedPage() {
 
       if (role === "seller") {
         if (isSellerOnboarded && !forceEdit) {
-          if (isSellerApproved) {
+          if (isSellerActive) {
             router.push("/seller/dashboard");
-          } else if (isSellerRejected) {
-            setVerificationModal({
-              isOpen: true,
-              type: "rejected",
-              message:
-                "Your seller profile verification was declined or suspended by Admin. Please contact support for assistance.",
-            });
+          } else if (isSellerPaymentRequested) {
+            router.push("/onboarding?role=seller&step=5");
           } else {
-            setVerificationModal({
-              isOpen: true,
-              type: "pending",
-              message:
-                "Your profile is under verification by Admin. Once the Admin checks and approves your details, your Seller Dashboard will open.",
-            });
+            router.push("/onboarding?role=seller&step=4");
           }
         } else {
-          router.push(
-            isSellerPaymentPending && !forceEdit
-              ? "/onboarding?role=seller&step=4"
-              : "/onboarding?role=seller&step=1"
-          );
+          router.push("/onboarding?role=seller&step=1");
         }
         return;
       }
@@ -229,24 +210,26 @@ export default function GetStartedPage() {
       isApproved: isSellerApproved,
       isPending: isSellerPending,
       isRejected: isSellerRejected,
+      isPaymentRequested: isSellerPaymentRequested,
+      isActiveSeller: isSellerActive,
       popularBadge: isSellerOnboarded
-        ? isSellerApproved
+        ? isSellerActive
           ? "Active Plan"
-          : isSellerRejected
-            ? "Verification Declined"
-            : "Under Admin Verification"
-        : isSellerPaymentPending
-          ? "Payment Pending"
-          : "Step 1 to 4 Required",
+          : isSellerPaymentRequested
+            ? "Approved • Payment Requested"
+            : isSellerRejected
+              ? "Verification Declined"
+              : "Under Admin Verification"
+        : "Step 1 to 5 Verification",
       buttonText: isSellerOnboarded
-        ? isSellerApproved
+        ? isSellerActive
           ? "Open Seller Dashboard"
-          : isSellerRejected
-            ? "Verification Declined"
-            : "Under Admin Verification"
-        : isSellerPaymentPending
-          ? "Continue Onboarding & Pay"
-          : "Complete Seller Form (4 Steps)",
+          : isSellerPaymentRequested
+            ? "Pay Membership to Activate"
+            : isSellerRejected
+              ? "Verification Declined"
+              : "Under Admin Verification"
+        : "Complete Seller Form (5 Steps)",
       buttonBg:
         isSellerOnboarded && !isSellerApproved
           ? isSellerRejected
@@ -408,7 +391,9 @@ export default function GetStartedPage() {
                           ? card.isRejected
                             ? "Verification Declined"
                             : "Under Admin Verification"
-                          : "Verified Plan Active"}
+                          : card.role === "seller" && card.isPaymentRequested
+                            ? "Payment Requested"
+                            : "Verified Plan Active"}
                       </span>
                     ) : card.popularBadge ? (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#174B35] text-white text-[10px] font-bold shadow-2xs tracking-wide shrink-0">
@@ -478,69 +463,6 @@ export default function GetStartedPage() {
           ))}
         </div>
       </main>
-
-      {/* Admin Verification Restriction Modal for Seller */}
-      {verificationModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 text-center shadow-2xl border border-gray-100 animate-in zoom-in-95 duration-150">
-            <div
-              className={`w-14 h-14 rounded-full mx-auto flex items-center justify-center mb-4 ${
-                verificationModal.type === "rejected"
-                  ? "bg-red-100 text-red-600"
-                  : "bg-amber-100 text-amber-600"
-              }`}
-            >
-              {verificationModal.type === "rejected" ? (
-                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              ) : (
-                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              )}
-            </div>
-
-            <h3 className="text-lg font-black text-gray-900 mb-2">
-              {verificationModal.type === "rejected"
-                ? "Seller Verification Declined"
-                : "Profile Under Verification by Admin"}
-            </h3>
-            <p className="text-xs sm:text-sm text-gray-600 mb-6 leading-relaxed">
-              {verificationModal.message}
-            </p>
-
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              {verificationModal.type !== "rejected" && (
-                <button
-                  type="button"
-                  disabled={isRefreshingStatus}
-                  onClick={async () => {
-                    setIsRefreshingStatus(true);
-                    const updated = await syncLiveStatus();
-                    setIsRefreshingStatus(false);
-                    const nextState = getSellerVerificationState(updated || activeUser);
-                    if (nextState.isApproved) {
-                      setVerificationModal((p) => ({ ...p, isOpen: false }));
-                      router.push("/seller/dashboard");
-                    }
-                  }}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#174B35] hover:bg-[#103A29] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer transition-colors"
-                >
-                  {isRefreshingStatus ? "Checking..." : "Refresh Status"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setVerificationModal((p) => ({ ...p, isOpen: false }))}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -18,6 +18,8 @@ import { submitApplication } from "@/services/onboardingApi";
 import {
   createRazorpayOrder,
   verifyRazorpayPayment,
+  recordRazorpayFailure,
+  reconcileRazorpayPayments,
   fetchCurrentUserProfile,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
@@ -430,6 +432,7 @@ function SellerSubscriptionContent() {
       const categorySnapshot = activeUnlockCategoryObj;
       const priceSnapshot = activeCategoryPriceRupees;
 
+      let unlockHandlerInvoked = false;
       const options = {
         key: razorpayKey,
         amount: orderData?.amount || priceSnapshot * 100,
@@ -438,6 +441,7 @@ function SellerSubscriptionContent() {
         description: `Unlock Classification (${categorySnapshot.name})`,
         image: "/images/ulavan-santhai-emblem@2x.png",
         order_id: orderId,
+        retry: { enabled: true, max_count: 4 },
         prefill: {
           name: mergedUser?.name || "",
           email: mergedUser?.email || "",
@@ -445,6 +449,7 @@ function SellerSubscriptionContent() {
         },
         theme: { color: "#0B3C26" },
         handler: async function (response) {
+          unlockHandlerInvoked = true;
           try {
             setPaymentNotice("Verifying payment signature...");
             const verifyRes = await verifyRazorpayPayment({
@@ -491,14 +496,51 @@ function SellerSubscriptionContent() {
           }
         },
         modal: {
-          ondismiss: function () {
+          ondismiss: async function () {
+            if (!unlockHandlerInvoked) {
+              const rec = await reconcileRazorpayPayments().catch(() => null);
+              if (rec?.success && (rec?.data?.reconciledCount > 0 || rec?.raw?.reconciledCount > 0)) {
+                await syncVerifiedUnlockToSession(categorySnapshot);
+                await loadSubscriptionData();
+                setUnlockResult({
+                  forParam: categorySnapshot.name,
+                  category: categorySnapshot.name,
+                  transactionId: orderId,
+                  invoiceNumber: orderId,
+                  totalAmount: priceSnapshot,
+                  paymentDate: new Date().toLocaleString("en-IN", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }),
+                });
+                setPaymentNotice(
+                  `"${categorySnapshot.name}" unlocked! You can now add products under this category.`
+                );
+              }
+            }
             setIsProcessingPayment(false);
-            setPaymentNotice("");
+            if (!unlockHandlerInvoked) setPaymentNotice("");
           },
         },
       };
 
       const rzp = new window.Razorpay(options);
+      if (typeof rzp.on === "function") {
+        rzp.on("payment.failed", function (resp) {
+          const failMsg =
+            resp?.error?.description ||
+            resp?.error?.reason ||
+            "Payment failed. Please retry or try a different payment method.";
+          recordRazorpayFailure({
+            orderId: resp?.error?.metadata?.order_id || orderId,
+            paymentId: resp?.error?.metadata?.payment_id,
+            reason: failMsg,
+          }).catch(() => {});
+          setPaymentError(failMsg);
+          setPaymentNotice("");
+          setIsProcessingPayment(false);
+        });
+      }
       rzp.open();
     } catch (err) {
       setPaymentError(err?.message || "Payment failed. Please try again.");

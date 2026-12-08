@@ -96,6 +96,19 @@ export async function verifyRazorpayPayment(verificationData) {
   });
 }
 
+export async function recordRazorpayFailure({ orderId, paymentId, reason } = {}) {
+  return apiFetch("/api/v1/payments/fail", {
+    method: "POST",
+    body: JSON.stringify({ orderId, paymentId, reason }),
+  });
+}
+
+export async function reconcileRazorpayPayments() {
+  return apiFetch("/api/v1/payments/reconcile", {
+    method: "POST",
+  });
+}
+
 /**
  * Backward-compatible helper for legacy components
  * Note: Razorpay order creation and verification are handled during checkout.

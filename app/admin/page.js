@@ -247,6 +247,15 @@ function AdminPortalContent() {
               transactions={transactions}
               onLogAction={logAdminAction}
               onNotify={showToast}
+              onCategoriesChanged={(updatedCat) => {
+                if (!updatedCat?.id) return;
+                setCategories((prev) => {
+                  const exists = prev.some((c) => c.id === updatedCat.id);
+                  return exists
+                    ? prev.map((c) => (c.id === updatedCat.id ? { ...c, ...updatedCat } : c))
+                    : [updatedCat, ...prev];
+                });
+              }}
             />
           )}
 

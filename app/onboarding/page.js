@@ -15,6 +15,7 @@ import {
   saveBuyerProfile,
   saveSellerProfile,
   fetchOnboardingDraft,
+  getApplicationStatus,
 } from "@/services/onboardingApi";
 import { fetchCurrentUserProfile } from "@/services/paymentApi";
 import { useSessionUser } from "@/services/sessionAuth";
@@ -186,6 +187,8 @@ const createInitialSellerData = () => ({
 
   // 8. Other
   otherSellerName: "",
+  otherCategoryName: "",
+  otherCategoryDescription: "",
   otherActivity: "",
   otherIsGst: "No",
   otherGstin: "",
@@ -257,6 +260,8 @@ export const getSanitizedSellerProfile = (sellerType, sellerData) => {
       return {
         ...commonLocation,
         otherSellerName: sellerData?.otherSellerName?.trim() || "",
+        otherCategoryName: sellerData?.otherCategoryName?.trim() || "",
+        otherCategoryDescription: sellerData?.otherCategoryDescription?.trim() || "",
         otherActivity: sellerData?.otherActivity?.trim() || "",
         otherIsGst: sellerData?.otherIsGst || "No",
         ...(sellerData?.otherIsGst === "Yes" ? { otherGstin: sellerData?.otherGstin?.trim() || "" } : {}),
@@ -285,16 +290,20 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const [role, setRole] = useState(roleParam === "seller" ? "seller" : "buyer");
   const isUnlockMode = role === "seller" && modeParam === "unlock" && Boolean(unlockCategoryParam);
 
-  // Stepper: normal onboarding uses 1 -> 2 -> 3 -> 4; unlock mode uses only 2 (Documents) -> 4 (Payment)
+  // Stepper: Buyer 1-4; Seller 1-5 (4 = Admin Approval, 5 = Payment); Unlock 2 & 4
   const stepParam = parseInt(searchParams.get("step") || "", 10);
   const [currentStep, setCurrentStep] = useState(
     isUnlockMode
       ? stepParam === 4
         ? 4
         : 2
-      : stepParam >= 1 && stepParam <= 4
-        ? stepParam
-        : 1
+      : roleParam === "seller"
+        ? stepParam >= 1 && stepParam <= 5
+          ? stepParam
+          : 1
+        : stepParam >= 1 && stepParam <= 4
+          ? stepParam
+          : 1
   );
   const [reviewSubStep, setReviewSubStep] = useState(1);
 
@@ -402,10 +411,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const activeBuyerOption = finalBuyerOptions.find((o) => o.value === buyerType) || null;
   const activeBuyerCategoryLabel = activeBuyerOption?.label || "";
 
-  // Seller onboarding now uses unified PostgreSQL category names directly
-  const finalSellerTypes = dynamicSellerCats
+  // Seller onboarding uses unified PostgreSQL category names + explicit "Other" option for custom requests
+  const baseDynamicSellerNames = dynamicSellerCats
     .filter((c) => c.isActive !== false && c.status !== "Inactive")
     .map((c) => c.name);
+  const finalSellerTypes = baseDynamicSellerNames.some(
+    (name) => String(name || "").trim().toLowerCase() === "other"
+  )
+    ? baseDynamicSellerNames
+    : [...baseDynamicSellerNames, "Other"];
 
   // Already purchased classifications when adding another classification from Seller Portal
   const existingPurchasedRoles = isUnlockMode
@@ -467,6 +481,17 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const [isHydratingDraft, setIsHydratingDraft] = useState(!isUnlockMode);
   const [redirectNotice, setRedirectNotice] = useState("");
   const [backendPayableAmount, setBackendPayableAmount] = useState(null);
+  const [sellerApprovalInfo, setSellerApprovalInfo] = useState({
+    onboarded: false,
+    approved: false,
+    paid: false,
+    status: "PENDING_REVIEW",
+    comments: "",
+    applicationId: "",
+    submittedAt: "",
+    categoryRequest: null,
+    refreshing: false,
+  });
 
   // Automatic reset when role switches or query changes
   const prevRoleRef = useRef(role);
@@ -475,7 +500,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     if (prevRoleRef.current !== nextRole) {
       prevRoleRef.current = nextRole;
       setRole(nextRole);
-      setCurrentStep(stepParam >= 1 && stepParam <= 4 ? stepParam : 1);
+      const maxStep = nextRole === "seller" ? 5 : 4;
+      setCurrentStep(stepParam >= 1 && stepParam <= maxStep ? stepParam : 1);
       setUploadedDocs({});
       setPreviewDoc(null);
       setFormError("");
@@ -542,8 +568,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           userRes?.success && userRes.user
             ? Boolean(userRes.user.sellerApproved)
             : Boolean(sessionObj?.sellerApproved);
+        const isOnboardedSeller =
+          userRes?.success && userRes.user
+            ? Boolean(userRes.user.sellerOnboarded)
+            : Boolean(sessionObj?.sellerOnboarded);
+        const rawSellerStatus = String(
+          userRes?.user?.sellerStatus || sessionObj?.sellerStatus || ""
+        )
+          .trim()
+          .toLowerCase();
+        const isRejectedSeller =
+          rawSellerStatus === "rejected" || rawSellerStatus === "suspended";
+
         if (role === "seller" && !isUnlockMode && isPaidSeller && modeParam !== "edit") {
           const sellerAppId = backendDraft?.applicationId || "";
+          setSellerApprovalInfo({
+            onboarded: true,
+            approved: isApprovedSeller,
+            paid: true,
+            status: userRes?.user?.sellerStatus || (isApprovedSeller ? "Approved" : "Pending Review"),
+            comments: "",
+            applicationId: sellerAppId,
+            submittedAt: "",
+            refreshing: false,
+          });
           try {
             const mergedSession = {
               ...sessionObj,
@@ -558,19 +606,63 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           } catch {
             // ignore storage errors
           }
-          setRedirectNotice(
-            isApprovedSeller
-              ? "Redirecting to Seller Dashboard..."
-              : "Redirecting to Verification Status..."
-          );
-          router.replace(
-            isApprovedSeller
-              ? "/seller/dashboard"
-              : sellerAppId
-                ? `/onboarding/status?id=${encodeURIComponent(sellerAppId)}`
-                : "/onboarding/status"
-          );
-          return;
+          if (isApprovedSeller) {
+            setRedirectNotice("Redirecting to Seller Dashboard...");
+            router.replace("/seller/dashboard");
+            return;
+          }
+          setCurrentStep(4);
+        }
+
+        if (role === "seller" && !isUnlockMode && !isPaidSeller) {
+          const sellerAppId =
+            backendDraft?.applicationId ||
+            (typeof window !== "undefined" ? sessionStorage.getItem("ulavan_latest_app_id") || "" : "");
+          const appStatusRes =
+            isOnboardedSeller && sellerAppId
+              ? await getApplicationStatus(sellerAppId).catch(() => null)
+              : null;
+          const appStatusData = appStatusRes?.data || appStatusRes?.application || null;
+
+          setSellerApprovalInfo({
+            onboarded: isOnboardedSeller,
+            approved: isApprovedSeller,
+            paid: false,
+            status:
+              appStatusData?.sellerStatus ||
+              userRes?.user?.sellerStatus ||
+              sessionObj?.sellerStatus ||
+              "Pending Review",
+            comments: appStatusData?.adminComments || "",
+            applicationId: appStatusData?.applicationId || sellerAppId || "",
+            submittedAt: appStatusData?.submissionDate || "",
+            categoryRequest: appStatusData?.categoryRequest || backendDraft?.categoryRequest || null,
+            refreshing: false,
+          });
+
+          if (modeParam !== "edit") {
+            if (isApprovedSeller) {
+              setCurrentStep(stepParam === 4 ? 4 : 5);
+            } else if (isOnboardedSeller) {
+              try {
+                const mergedSession = {
+                  ...sessionObj,
+                  ...(backendUser || {}),
+                  sellerOnboarded: true,
+                  sellerPaid: false,
+                };
+                sessionStorage.setItem("ulavan_user", JSON.stringify(mergedSession));
+                if (sellerAppId) {
+                  sessionStorage.setItem("ulavan_latest_app_id", sellerAppId);
+                }
+              } catch {
+                // ignore storage errors
+              }
+              setCurrentStep(4);
+            } else if (stepParam >= 4) {
+              setCurrentStep(1);
+            }
+          }
         }
 
         const activeUserId =
@@ -712,7 +804,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     return () => {
       active = false;
     };
-  }, [role, isUnlockMode, modeParam, router]);
+  }, [role, isUnlockMode, modeParam, stepParam, router]);
 
   const handleBuyerTypeChange = (type) => {
     if (type !== buyerType) {
@@ -795,8 +887,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         cat.requiredDocuments.forEach(addEntry);
       }
     }
+    if (selectedSet.has("other")) {
+      addEntry({ type: "ID_PROOF", required: true });
+      if (sellerData?.otherIsGst === "Yes") {
+        addEntry({ type: "GST_CERTIFICATE", required: false });
+      }
+    }
     return map;
-  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes]);
+  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes, sellerData?.otherIsGst]);
 
   const needLandProof = activeDocRulesMap.has("LAND_PROOF");
   const needFpoCert = activeDocRulesMap.has("FPO_CERTIFICATE");
@@ -855,18 +953,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const [isRazorpayModalOpen, setIsRazorpayModalOpen] = useState(false);
   const [paymentResult, setPaymentResult] = useState(null);
 
-  const steps = [
+  const buyerSteps = [
     {
       id: 1,
       title: "Profile Details",
-      subtitle:
-        role === "buyer"
-          ? `${buyerType} Form`
-          : selectedSellerTypes.length > 1
-            ? `${selectedSellerTypes.length} Roles Selected`
-            : selectedSellerTypes.length === 1
-              ? `${selectedSellerTypes[0]} Form`
-              : "Choose Seller Type",
+      subtitle: `${buyerType} Form`,
     },
     {
       id: 2,
@@ -881,10 +972,40 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     {
       id: 4,
       title: "Payment",
+      subtitle: "₹365 Membership",
+    },
+  ];
+
+  const sellerSteps = [
+    {
+      id: 1,
+      title: "Profile Details",
       subtitle:
-        role === "buyer"
-          ? "₹365 Membership"
-          : `₹${(Math.max(1, selectedSellerTypes.length) * 365).toLocaleString("en-IN")} Membership`,
+        selectedSellerTypes.length > 1
+          ? `${selectedSellerTypes.length} Roles Selected`
+          : selectedSellerTypes.length === 1
+            ? `${selectedSellerTypes[0]} Form`
+            : "Choose Seller Type",
+    },
+    {
+      id: 2,
+      title: "Document Upload",
+      subtitle: "Identity & Verification",
+    },
+    {
+      id: 3,
+      title: "Review & Submit",
+      subtitle: "Final Confirmation",
+    },
+    {
+      id: 4,
+      title: "Admin Approval",
+      subtitle: "Verification Review",
+    },
+    {
+      id: 5,
+      title: "Payment",
+      subtitle: `₹${(Math.max(1, selectedSellerTypes.length) * 365).toLocaleString("en-IN")} Membership`,
     },
   ];
 
@@ -901,7 +1022,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           subtitle: `₹${(Math.max(1, selectedSellerTypes.length) * 365).toLocaleString("en-IN")} Fee`,
         },
       ]
-    : steps;
+    : role === "seller"
+      ? sellerSteps
+      : buyerSteps;
 
   // Step 1 Validation
   const handleNextFromStep1 = () => {
@@ -988,7 +1111,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         return;
       }
       if (hasSellerRole("Other") && !sellerData.otherSellerName?.trim()) {
-        setFormError("Please enter your Enterprise Name.");
+        setFormError("Please enter your Business / Farm / Enterprise Name.");
+        return;
+      }
+      if (hasSellerRole("Other") && !sellerData.otherCategoryName?.trim()) {
+        setFormError("Please enter your Proposed Classification Name for 'Other'.");
+        return;
+      }
+      if (hasSellerRole("Other") && !sellerData.otherCategoryDescription?.trim()) {
+        setFormError("Please describe your products or agricultural activity for Admin verification.");
         return;
       }
       if (hasSellerRole("Other") && sellerData.otherIsGst === "Yes" && !sellerData.otherGstin?.trim()) {
@@ -1140,22 +1271,22 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
       const buyerProfileWithCategory = buildBuyerProfilePayload();
 
-      // 2. Persist to backend BEFORE opening payment gateway so failed/cancelled payments retain DB data
+      // 2. Persist to backend BEFORE opening payment gateway (Buyer) OR submit directly for Admin verification (Seller)
       if (!isUnlockMode) {
-        const { applicationId: prePayAppId, now: prePayNow } = createPaymentIdentifiers(role);
-        const prePayPayload = {
-          applicationId: prePayAppId,
+        const { applicationId: submitAppId, now: submitNow } = createPaymentIdentifiers(role);
+        const submitPayload = {
+          applicationId: submitAppId,
           role: role.toUpperCase(),
           subType: role === "buyer" ? buyerType : sellerTypesLabel,
           account: userAuth,
           selectedSellerTypes: role === "seller" ? resolvedSellerTypes : [sellerType],
           profile: role === "buyer" ? buyerProfileWithCategory : resolvedSellerData,
           documents: uploadedDocs,
-          status: "PAYMENT_PENDING",
-          submittedAt: prePayNow.toISOString(),
+          status: role === "seller" ? "PENDING_REVIEW" : "PAYMENT_PENDING",
+          submittedAt: submitNow.toISOString(),
         };
 
-        await Promise.allSettled([
+        const [, , appSubmitRes] = await Promise.allSettled([
           saveRole(role.toUpperCase()),
           role === "buyer"
             ? saveBuyerProfile(buyerProfileWithCategory)
@@ -1164,11 +1295,74 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 sellerType: resolvedSellerTypes[0],
                 sellerTypes: resolvedSellerTypes,
               }),
-          submitApplication(prePayPayload),
+          submitApplication(submitPayload),
         ]);
+
+        if (role === "seller") {
+          const finalAppId =
+            (appSubmitRes.status === "fulfilled" &&
+              (appSubmitRes.value?.applicationId || appSubmitRes.value?.data?.applicationId)) ||
+            submitAppId;
+
+          if (typeof window !== "undefined") {
+            try {
+              const rawUser = sessionStorage.getItem("ulavan_user");
+              const existingUser = rawUser ? JSON.parse(rawUser) : (userAuth || {});
+              const updatedSellerSession = {
+                ...existingUser,
+                role: "Seller",
+                activeRole: "seller",
+                subType: sellerTypesLabel,
+                sellerOnboarded: true,
+                sellerApproved: false,
+                sellerPaid: false,
+                sellerStatus: "PENDING_REVIEW",
+              };
+              sessionStorage.setItem("ulavan_user", JSON.stringify(updatedSellerSession));
+              sessionStorage.setItem("ulavan_latest_app_id", finalAppId);
+              const activeUserId = existingUser?.id || existingUser?.userId || "";
+              if (activeUserId) {
+                localStorage.removeItem(`ulavan_onboarding_draft_seller_${activeUserId}`);
+                sessionStorage.removeItem(`ulavan_onboarding_draft_seller_${activeUserId}`);
+              }
+            } catch {
+              // ignore storage errors
+            }
+          }
+
+          setSellerApprovalInfo({
+            onboarded: true,
+            approved: false,
+            paid: false,
+            status: "Pending Review",
+            comments: hasSellerRole("Other")
+              ? `Custom classification "${sellerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
+              : "Application submitted. Waiting for Admin verification before payment request.",
+            applicationId: finalAppId,
+            submittedAt: submitNow.toISOString(),
+            categoryRequest: hasSellerRole("Other")
+              ? {
+                  requestedName: sellerData.otherCategoryName?.trim() || "Other",
+                  description: sellerData.otherCategoryDescription?.trim() || "",
+                  status: "PENDING",
+                }
+              : null,
+            refreshing: false,
+          });
+          setIsSubmitting(false);
+          setCurrentStep(4);
+          scrollToTop();
+          router.replace("/onboarding?role=seller&step=4");
+          return;
+        }
       }
     } catch (err) {
       console.warn("Pre-payment onboarding save note:", err);
+      if (role === "seller" && !isUnlockMode) {
+        setFormError(err?.message || "Failed to submit seller onboarding. Please try again.");
+        setIsSubmitting(false);
+        return;
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -1271,7 +1465,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     const sellerTypesLabel = resolvedSellerTypes.join(", ");
     const mergedSellerTypesLabel = mergedSellerTypes.join(", ");
 
-    // 1. Submit Application Data
+    // 1. Submit Application Data (Seller already passed Admin verification before reaching Payment Step 4)
     const fullPayload = {
       applicationId,
       role: role.toUpperCase(),
@@ -1280,7 +1474,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       selectedSellerTypes: role === "seller" ? resolvedSellerTypes : [sellerType],
       profile: role === "buyer" ? buildBuyerProfilePayload() : resolvedSellerData,
       documents: uploadedDocs,
-      status: role === "seller" && !isUnlockMode ? "PENDING_REVIEW" : "active",
+      status: "active",
       submittedAt: startDate,
     };
 
@@ -1348,7 +1542,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           role: role.charAt(0).toUpperCase() + role.slice(1),
           activeRole: role,
           subType: isBuyer ? buyerType : mergedSellerTypesLabel,
-          status: !isBuyer && !isUnlockMode ? "PENDING_REVIEW" : "active",
+          status: "active",
           isPaid: true,
           // Role-specific completion flags
           buyerPaid: isBuyer ? true : Boolean(existing.buyerPaid),
@@ -1358,12 +1552,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
           sellerPaid: !isBuyer ? true : Boolean(existing.sellerPaid),
           sellerOnboarded: !isBuyer ? true : Boolean(existing.sellerOnboarded),
-          sellerStatus: !isBuyer
-            ? (isUnlockMode ? (existing.sellerStatus || "Approved") : "PENDING_REVIEW")
-            : existing.sellerStatus,
-          sellerApproved: !isBuyer
-            ? (isUnlockMode ? true : false)
-            : existing.sellerApproved,
+          sellerStatus: !isBuyer ? (existing.sellerStatus || "Approved") : existing.sellerStatus,
+          sellerApproved: !isBuyer ? true : existing.sellerApproved,
           sellerData: !isBuyer ? nextSellerProfileData : existing.sellerData,
           sellerPayment: !isBuyer ? paymentRecord : existing.sellerPayment,
 
@@ -1562,7 +1752,71 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     );
   }
 
-  if (currentStep === 4) {
+  const handleRefreshSellerApproval = async () => {
+    setSellerApprovalInfo((prev) => ({ ...prev, refreshing: true }));
+    try {
+      const appIdHint =
+        sellerApprovalInfo.applicationId ||
+        (typeof window !== "undefined" ? sessionStorage.getItem("ulavan_latest_app_id") || "" : "");
+      const [userRes, appRes] = await Promise.all([
+        fetchCurrentUserProfile().catch(() => null),
+        appIdHint ? getApplicationStatus(appIdHint).catch(() => null) : Promise.resolve(null),
+      ]);
+      const u = userRes?.success && userRes.user ? userRes.user : null;
+      const appData = appRes?.data || appRes?.application || null;
+
+      if (u && typeof window !== "undefined") {
+        try {
+          const raw = sessionStorage.getItem("ulavan_user");
+          const prevUser = raw ? JSON.parse(raw) : {};
+          sessionStorage.setItem("ulavan_user", JSON.stringify({ ...prevUser, ...u }));
+        } catch {
+          // ignore
+        }
+      }
+
+      const nextApproved = Boolean(u?.sellerApproved || appData?.sellerApproved);
+      const nextPaid = Boolean(u?.sellerPaid || appData?.sellerPaid);
+      const nextStatus =
+        appData?.sellerStatus || u?.sellerStatus || sellerApprovalInfo.status || "Pending Review";
+
+      // Also sync resolved category names if Admin mapped or approved a new category for "Other"
+      if (Array.isArray(appData?.connectedCategories) && appData.connectedCategories.length > 0) {
+        const syncedNames = appData.connectedCategories.map((c) => c.name).filter(Boolean);
+        if (syncedNames.length > 0) {
+          setSelectedSellerTypes(syncedNames);
+          setSellerType(syncedNames[0]);
+        }
+      }
+
+      setSellerApprovalInfo((prev) => ({
+        ...prev,
+        onboarded: Boolean(u?.sellerOnboarded ?? prev.onboarded),
+        approved: nextApproved,
+        paid: nextPaid,
+        status: nextStatus,
+        comments: appData?.adminComments || prev.comments,
+        applicationId: appData?.applicationId || prev.applicationId,
+        submittedAt: appData?.submissionDate || prev.submittedAt,
+        categoryRequest: appData?.categoryRequest ?? prev.categoryRequest,
+        refreshing: false,
+      }));
+
+      if (nextPaid && nextApproved) {
+        router.replace("/seller/dashboard");
+      }
+    } catch {
+      setSellerApprovalInfo((prev) => ({ ...prev, refreshing: false }));
+    }
+  };
+
+  const isPaymentStep = isUnlockMode
+    ? currentStep === 4
+    : role === "seller"
+      ? currentStep === 5
+      : currentStep === 4;
+
+  if (isPaymentStep) {
     const resolvedPayableAmount =
       !isUnlockMode && isHydratingDraft
         ? null
@@ -1594,10 +1848,25 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         }}
         userAuth={userAuth}
         onBack={() => {
+          if (role === "seller" && !isUnlockMode) {
+            setCurrentStep(4);
+            scrollToTop();
+            return;
+          }
           setCurrentStep(isUnlockMode ? 2 : 3);
           scrollToTop();
         }}
         onStepClick={(s) => {
+          if (role === "seller" && !isUnlockMode) {
+            if (s === 4) {
+              setCurrentStep(4);
+              scrollToTop();
+            } else if (s === 5 && sellerApprovalInfo.approved) {
+              setCurrentStep(5);
+              scrollToTop();
+            }
+            return;
+          }
           setCurrentStep(isUnlockMode ? (s === 4 ? 4 : 2) : s);
           if (!isUnlockMode && s === 3) setReviewSubStep(1);
           scrollToTop();
@@ -1609,6 +1878,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       />
     );
   }
+
+  const normApprovalStatus = String(sellerApprovalInfo.status || "").trim().toLowerCase();
+  const isSellerStep4Approved = Boolean(
+    sellerApprovalInfo.approved || normApprovalStatus === "approved" || normApprovalStatus === "verified"
+  );
+  const isSellerStep4Declined =
+    normApprovalStatus === "rejected" || normApprovalStatus === "suspended";
 
   const stepVisualConfigs = {
     1: {
@@ -1628,8 +1904,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     },
     4: {
       src: "/images/onboarding-step-4.png",
+      scale: "scale-[1.16]",
+      alt: "Step 4: Admin Verification",
+    },
+    5: {
+      src: "/images/onboarding-step-4.png",
       scale: "scale-[1.18]",
-      alt: "Step 4: Flourishing Tree",
+      alt: "Step 5: Flourishing Tree",
     },
   };
   const activeBackground = stepVisualConfigs[currentStep]?.src || "/images/onboarding-step-1.png";
@@ -1653,6 +1934,27 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       scrollToTop();
       return;
     }
+    if (role === "seller") {
+      const sellerNormStatus = String(sellerApprovalInfo.status || "").trim().toLowerCase();
+      const isDeclined = sellerNormStatus === "rejected" || sellerNormStatus === "suspended";
+      if (s === 5) {
+        if (sellerApprovalInfo.approved) {
+          setCurrentStep(5);
+          scrollToTop();
+        }
+        return;
+      }
+      if (s === 4) {
+        if (sellerApprovalInfo.onboarded) {
+          setCurrentStep(4);
+          scrollToTop();
+        }
+        return;
+      }
+      if (sellerApprovalInfo.onboarded && !isDeclined && modeParam !== "edit") {
+        return;
+      }
+    }
     setCurrentStep(s);
     if (s === 3) setReviewSubStep(1);
     scrollToTop();
@@ -1664,6 +1966,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     >
       <MobileRegistrationHeader
         currentStep={currentStep}
+        role={role}
         isUnlockMode={isUnlockMode}
         onStepClick={handleStepClick}
         onLogout={handleLogout}
@@ -2550,25 +2853,40 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     </div>
                   )}
 
-                  {/* Sub-form 8: Other */}
+                  {/* Sub-form 8: Other (Custom Classification Request) */}
                   {hasSellerRole("Other") && (
                     <div className="p-5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-4 animate-in fade-in">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#174B35] uppercase tracking-wider">
-                        <span>Specialized Farm Enterprise Form</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-[#174B35] uppercase tracking-wider">
+                          Custom Seller Classification Request
+                        </span>
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                          Reviewed by Admin before Payment
+                        </span>
                       </div>
+                      <p className="text-xs text-gray-600 leading-relaxed">
+                        Tell us your exact agricultural or trade classification. Admin will verify your request and either map it to an existing category or add it to the marketplace list before payment opens.
+                      </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <FormInput
-                          label="Enterprise Name"
+                          label="Proposed Classification Name"
                           required
-                          placeholder="e.g. Thanjavur Coconut Saplings Nursery"
-                          value={sellerData.otherSellerName}
-                          onChange={(e) => setSellerData((p) => ({ ...p, otherSellerName: e.target.value }))}
+                          placeholder="e.g. Apiculture / Cold-Pressed Oil Producer"
+                          value={sellerData.otherCategoryName}
+                          onChange={(e) => setSellerData((p) => ({ ...p, otherCategoryName: e.target.value }))}
                         />
                         <FormInput
-                          label="Enterprise Activity"
-                          placeholder="e.g. Grafted Fruit Saplings, Honey Apiculture, Mushrooms"
-                          value={sellerData.otherActivity}
-                          onChange={(e) => setSellerData((p) => ({ ...p, otherActivity: e.target.value }))}
+                          label="Products / Activity Description"
+                          required
+                          placeholder="e.g. Raw honey, beeswax, forest honey from own apiaries"
+                          value={sellerData.otherCategoryDescription}
+                          onChange={(e) =>
+                            setSellerData((p) => ({
+                              ...p,
+                              otherCategoryDescription: e.target.value,
+                              otherActivity: e.target.value,
+                            }))
+                          }
                         />
                       </div>
 
@@ -3154,6 +3472,27 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                         </div>
                       </div>
 
+                      {hasSellerRole("Other") && (
+                        <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 sm:col-span-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                              Proposed Custom Classification
+                            </span>
+                            <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                              Pending Admin Audit
+                            </span>
+                          </div>
+                          <p className="text-sm font-bold text-gray-900">
+                            {sellerData.otherCategoryName || "—"}
+                          </p>
+                          {sellerData.otherCategoryDescription && (
+                            <p className="text-xs text-gray-600 leading-relaxed">
+                              {sellerData.otherCategoryDescription}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       {/* Dynamic Compliance & License Details */}
                       {dynamicOnboardingFields.map((field) => {
                         const ans = sellerData.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "—");
@@ -3289,9 +3628,16 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 <button
                   type="button"
                   onClick={handleProceedToPayment}
-                  className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#174B35] px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#103A29] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174B35] sm:w-auto sm:px-6"
+                  disabled={isSubmitting}
+                  className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#174B35] px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#103A29] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174B35] sm:w-auto sm:px-6 disabled:opacity-60"
                 >
-                  <span>Proceed to Payment</span>
+                  <span>
+                    {isSubmitting
+                      ? "Submitting..."
+                      : role === "seller"
+                        ? "Submit for Verification"
+                        : "Proceed to Payment"}
+                  </span>
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                   </svg>
@@ -3308,6 +3654,229 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 </button>
               </div>
             </div>
+          )}
+
+          {/* ======================================================== */}
+          {/* STEP 4: ADMIN APPROVAL (SELLER VERIFICATION-FIRST FLOW)  */}
+          {/* ======================================================== */}
+          {currentStep === 4 && role === "seller" && !isUnlockMode && (
+              <div className="space-y-6 animate-in fade-in duration-200">
+                {/* Stage Header matching Steps 1-3 */}
+                <div className="flex items-start gap-3.5">
+                  <div className="w-11 h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                    {isSellerStep4Approved ? (
+                      <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
+                      </svg>
+                    ) : isSellerStep4Declined ? (
+                      <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    ) : (
+                      <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                      </svg>
+                    )}
+                  </div>
+                  <div>
+                    <h2 className="text-2xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight">
+                      {isSellerStep4Approved
+                        ? "Admin Approval Complete!"
+                        : isSellerStep4Declined
+                          ? "Verification Declined"
+                          : "Admin Approval"}
+                    </h2>
+                    <p className="text-xs sm:text-sm font-medium text-gray-600 mt-1">
+                      {isSellerStep4Approved
+                        ? "Your profile and documents have been verified. Complete final payment (Stage 5) to activate your Seller Dashboard."
+                        : isSellerStep4Declined
+                          ? "Your submission was not approved by Admin. No payment was collected — edit and resubmit your details below."
+                          : "Your onboarding details are under Admin verification. Once approved, Stage 5 Payment will unlock."}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Status Banner Card */}
+                <div
+                  className={`rounded-3xl p-5 border shadow-2xs space-y-4 ${
+                    isSellerStep4Approved
+                      ? "bg-[#EDF7EE] border-[#CBE5D0]"
+                      : isSellerStep4Declined
+                        ? "bg-red-50 border-red-200"
+                        : "bg-white border-gray-200/80"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                      Verification Decision
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                        isSellerStep4Approved
+                          ? "bg-[#174B35] text-white"
+                          : isSellerStep4Declined
+                            ? "bg-red-600 text-white"
+                            : "bg-amber-100 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      <span>
+                        {isSellerStep4Approved
+                          ? "Approved · Payment Requested"
+                          : isSellerStep4Declined
+                            ? sellerApprovalInfo.status
+                            : "Pending Admin Review"}
+                      </span>
+                    </span>
+                  </div>
+
+                  {/* Summary Fields Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3.5 rounded-2xl bg-white/90 border border-gray-200/80">
+                      <span className="text-[11px] font-medium text-gray-400 block">Business / Enterprise</span>
+                      <span className="font-bold text-gray-900 mt-0.5 block">
+                        {sellerData.businessName || userAuth?.name || "Registered Cultivator"}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-white/90 border border-gray-200/80">
+                      <span className="text-[11px] font-medium text-gray-400 block">Selected Classification(s)</span>
+                      <span className="font-bold text-[#174B35] mt-0.5 block">
+                        {(selectedSellerTypes.length > 0 ? selectedSellerTypes : [sellerType || "Seller"]).join(", ")}
+                      </span>
+                    </div>
+                  </div>
+
+                  {sellerApprovalInfo.categoryRequest && (
+                    <div className="p-3.5 rounded-2xl bg-white/90 border border-emerald-200/80 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                          Custom Classification Request
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            sellerApprovalInfo.categoryRequest.status === "REJECTED"
+                              ? "bg-red-100 text-red-700"
+                              : sellerApprovalInfo.categoryRequest.status === "PENDING"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-[#174B35]"
+                          }`}
+                        >
+                          {sellerApprovalInfo.categoryRequest.status === "MAPPED_EXISTING"
+                            ? `Mapped to ${sellerApprovalInfo.categoryRequest.resolvedCategoryName || "Existing Category"}`
+                            : sellerApprovalInfo.categoryRequest.status === "APPROVED_NEW"
+                              ? `Added New Category: ${sellerApprovalInfo.categoryRequest.resolvedCategoryName || ""}`
+                              : sellerApprovalInfo.categoryRequest.status === "REJECTED"
+                                ? "Declined"
+                                : "Awaiting Admin Classification Review"}
+                        </span>
+                      </div>
+                      <p className="font-semibold text-gray-900">
+                        Requested: {sellerApprovalInfo.categoryRequest.requestedName}
+                      </p>
+                      {sellerApprovalInfo.categoryRequest.description && (
+                        <p className="text-gray-600">{sellerApprovalInfo.categoryRequest.description}</p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3.5 rounded-2xl bg-white/90 border border-gray-200/80">
+                      <span className="text-[11px] font-medium text-gray-400 block">Application Reference</span>
+                      <span className="font-mono font-bold text-gray-800 mt-0.5 block">
+                        {sellerApprovalInfo.applicationId || "Submitted"}
+                      </span>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-white/90 border border-gray-200/80">
+                      <span className="text-[11px] font-medium text-gray-400 block">Membership Fee (Stage 5)</span>
+                      <span className="font-bold text-gray-900 mt-0.5 block">
+                        ₹{resolvedSellerPayable || Math.max(1, selectedSellerTypes.length) * 365}{" "}
+                        <span className="text-gray-500 font-medium">
+                          {isSellerStep4Approved ? "(Ready to Pay)" : "(After Approval)"}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Admin Remarks Box */}
+                  <div className="p-3.5 rounded-2xl bg-white/90 border border-gray-200/80 text-xs">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block mb-1">
+                      Admin Verification Remarks
+                    </span>
+                    <p className="text-gray-700 leading-relaxed">
+                      {sellerApprovalInfo.comments ||
+                        (isSellerStep4Approved
+                          ? "Admin verified your profile and documents. Click Proceed to Payment below to activate your Seller account."
+                          : isSellerStep4Declined
+                            ? "Please check your submitted details and documents, update any missing fields, and resubmit."
+                            : "Our verification officer is reviewing your onboarding details and certificates. Click Refresh Status to check updates.")}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Action Bar matching Steps 1-3 */}
+                <div className="flex flex-col items-center gap-2 border-t border-gray-200/80 pt-4 sm:flex-row-reverse sm:justify-between sm:gap-4 sm:pt-6">
+                  {isSellerStep4Approved ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentStep(5);
+                        scrollToTop();
+                      }}
+                      className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#174B35] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#103A29] sm:w-auto sm:px-6"
+                    >
+                      <span>Proceed to Payment (Stage 5)</span>
+                      <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                      </svg>
+                    </button>
+                  ) : isSellerStep4Declined ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentStep(1);
+                        scrollToTop();
+                        router.replace("/onboarding?role=seller&step=1&mode=edit");
+                      }}
+                      className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#174B35] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#103A29] sm:w-auto sm:px-6"
+                    >
+                      <span>Edit &amp; Resubmit Application</span>
+                      <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                      </svg>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={sellerApprovalInfo.refreshing}
+                      onClick={handleRefreshSellerApproval}
+                      className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#174B35] px-5 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#103A29] disabled:opacity-60 sm:w-auto sm:px-6"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        className={`size-4 shrink-0 ${sellerApprovalInfo.refreshing ? "animate-spin" : ""}`}
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                      </svg>
+                      <span>
+                        {sellerApprovalInfo.refreshing ? "Checking Status..." : "Refresh Approval Status"}
+                      </span>
+                    </button>
+                  )}
+
+                  <Link
+                    href="/get-started"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] sm:border sm:border-gray-200 sm:bg-white"
+                  >
+                    <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10 5-7 7 7 7M3 12h18" />
+                    </svg>
+                    <span>Back to Role Switcher</span>
+                  </Link>
+                </div>
+              </div>
           )}
 
         </main>
