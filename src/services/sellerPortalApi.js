@@ -1,6 +1,9 @@
-import { Platform } from 'react-native';
+  import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getBaseUrl } from '../config/api';
 import { fetchLiveUser, getSessionCache } from './authService';
+
+const SELLER_DOCS_CACHE_PREFIX = '@ulavan_seller_uploaded_docs_v1_';
 
 export const SELLER_CATEGORIES_LIST = [];
 
@@ -444,22 +447,11 @@ export function buildSellerProfileSummary(
       {},
     gstin: dashProfile.gstin || sessionSellerData.gstin || '',
     fssaiNumber: dashProfile.fssaiNumber || sessionSellerData.fssaiNumber || '',
-    documents:
-      (Array.isArray(dashProfile.documents) && dashProfile.documents.length > 0)
-        ? dashProfile.documents
-        : (Array.isArray(dashboardData?.documents) && dashboardData.documents.length > 0)
-          ? dashboardData.documents
-          : (Array.isArray(user?.documents) && user.documents.length > 0)
-            ? user.documents
-            : (Array.isArray(user?.sellerData?.documents) && user.sellerData.documents.length > 0)
-              ? user.sellerData.documents
-              : (dashProfile.documents && typeof dashProfile.documents === 'object')
-                ? dashProfile.documents
-                : (dashboardData?.documents && typeof dashboardData.documents === 'object')
-                  ? dashboardData.documents
-                  : (user?.sellerData?.documents && typeof user.sellerData.documents === 'object')
-                    ? user.sellerData.documents
-                    : [],
+    documents: (() => {
+      return mergeDocumentCollections(
+        ...extractAllDocSources(dashProfile, dashboardData, user)
+      );
+    })(),
     categories:
       (Array.isArray(categoryDetails.crops) && categoryDetails.crops.length > 0)
         ? categoryDetails.crops
@@ -478,6 +470,12 @@ export function buildSellerProfileSummary(
       ? formatShortDate(new Date(dashProfile.createdAt))
       : 'Active',
     useAsBuyerToo: Boolean(user?.buyerOnboarded || user?.buyerPaid || user?.useAsBuyerToo),
+    showPhoneToBuyers:
+      user?.showPhoneToBuyers !== undefined
+        ? Boolean(user.showPhoneToBuyers)
+        : dashProfile?.showPhoneToBuyers !== undefined
+          ? Boolean(dashProfile.showPhoneToBuyers)
+          : true,
     emailVerified: user?.isVerified !== false,
     mobileVerified: Boolean(user?.mobileVerified),
     notificationChannels: user?.notificationChannels || {
@@ -505,16 +503,532 @@ export function buildSellerProfileSummary(
   };
 }
 
-export async function fetchSellerDashboard(token, user) {
-  const sellerId = user?.id || user?.userId;
-  const [liveUserRes, dashRes] = await Promise.all([
-    token ? fetchLiveUser(token) : Promise.resolve(null),
-    apiRequest('/api/v1/seller/dashboard', { token, sellerId }),
-  ]);
+export function resolveDocumentUri(rawUri) {
+  const clean = String(rawUri || '').trim();
+  if (!clean) return '';
+  if (/^(https?:|file:|content:|data:|blob:)/i.test(clean)) return clean;
+  if (clean.startsWith('/')) return `${getBaseUrl()}${clean}`;
+  if (/^(uploads|documents|media|files|storage)\//i.test(clean)) {
+    return `${getBaseUrl()}/${clean}`;
+  }
+  return clean;
+}
+
+export function normalizeDocumentRecord(item, entryKey = '') {
+  if (!item) return null;
+  const keyStr = String(entryKey || '').trim();
+
+  if (typeof item === 'string') {
+    const clean = item.trim();
+    if (!clean) return null;
+    const isUrlOrPath = /^(https?:|file:|content:|data:|blob:|\/)/i.test(clean);
+    const resolved = isUrlOrPath ? resolveDocumentUri(clean) : '';
+    return {
+      documentId: isUrlOrPath ? '' : clean,
+      url: resolved,
+      uri: resolved,
+      fileName: keyStr || (isUrlOrPath ? clean.split('/').pop() : 'Uploaded document') || clean,
+      documentType: keyStr ? keyStr.toUpperCase() : '',
+      title: keyStr || '',
+      mimeType: /\.pdf(\?|$)/i.test(clean) ? 'application/pdf' : '',
+      fileSize: 0,
+    };
+  }
+
+  if (typeof item !== 'object') return null;
+  const src =
+    item.document && typeof item.document === 'object'
+      ? { ...item.document, ...item }
+      : item;
+
+  const documentId = String(
+    src.documentId || src.docId || src.id || src._id || ''
+  ).trim();
+  const rawRemote =
+    src.url ||
+    src.fileUrl ||
+    src.downloadUrl ||
+    src.documentUrl ||
+    src.filePath ||
+    src.path ||
+    '';
+  const rawLocal = src.uri || '';
+  const url = resolveDocumentUri(rawRemote || rawLocal);
+  const uri = resolveDocumentUri(rawLocal || rawRemote);
+  const title = String(src.title || src.label || src.name || keyStr || '').trim();
+  const fileName = String(
+    src.fileName ||
+      src.originalName ||
+      src.file_name ||
+      src.name ||
+      src.title ||
+      keyStr ||
+      src.documentType ||
+      'Uploaded document'
+  ).trim();
+  const documentType = String(
+    src.documentType || src.type || src.code || src.docType || keyStr || ''
+  )
+    .trim()
+    .toUpperCase();
+  const mimeType = String(
+    src.mimeType || src.mimetype || src.contentType || ''
+  ).trim();
+  const fileSize = Number(src.fileSize || src.size || 0) || 0;
+
+  if (!documentId && !url && !uri) return null;
 
   return {
-    liveUser: liveUserRes?.success ? liveUserRes.data : null,
-    dashboard: dashRes?.success ? dashRes.data : null,
+    documentId: documentId || url || uri,
+    url,
+    uri,
+    fileName,
+    documentType,
+    title: title || fileName,
+    mimeType,
+    fileSize,
+  };
+}
+
+export function extractDocSourcesFromObj(obj) {
+  if (!obj || typeof obj !== 'object') return [];
+  return [
+    obj.documents,
+    obj.verificationDocuments,
+    obj.uploadedDocuments,
+    obj.kycDocuments,
+    obj.files,
+    obj.documentIds,
+    obj.onboardingDetails?.verificationDocuments,
+    obj.onboardingDetails?.documents,
+    obj.onboardingDetails?.files,
+    obj.sellerProfile?.documents,
+    obj.sellerData?.documents,
+    obj.sellerData?.verificationDocuments,
+    obj.sellerData?.files,
+    obj.application?.documents,
+    obj.application?.profile?.documents,
+    obj.onboarding?.documents,
+    obj.verification?.documents,
+    ...(Array.isArray(obj.applications)
+      ? obj.applications.map((a) => a?.documents).filter(Boolean)
+      : []),
+  ].filter(Boolean);
+}
+
+function extractAllDocSources(dashProfile, dashboardData, user) {
+  return [
+    ...extractDocSourcesFromObj(dashProfile),
+    ...extractDocSourcesFromObj(dashboardData),
+    ...extractDocSourcesFromObj(dashboardData?.seller),
+    ...extractDocSourcesFromObj(dashboardData?.rawProfile),
+    ...extractDocSourcesFromObj(user),
+  ];
+}
+
+export function normalizeDocumentCollection(rawDocs) {
+  if (!rawDocs) return [];
+  let parsed = rawDocs;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        parsed = rawDocs;
+      }
+    }
+  }
+  const entries = Array.isArray(parsed)
+    ? parsed.map((item) => [null, item])
+    : parsed && typeof parsed === 'object'
+      ? Object.entries(parsed)
+      : typeof parsed === 'string' && parsed.trim()
+        ? [[null, parsed.trim()]]
+        : [];
+  const out = [];
+  for (const [k, v] of entries) {
+    const rec = normalizeDocumentRecord(v, k);
+    if (rec) out.push(rec);
+  }
+  return out;
+}
+
+function mergeDocRecordPair(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const preferHttp = (u1, u2) =>
+    (u1 && /^https?:/i.test(u1) ? u1 : '') ||
+    (u2 && /^https?:/i.test(u2) ? u2 : '') ||
+    u1 ||
+    u2 ||
+    '';
+  const isGenericName = (n) =>
+    !n ||
+    n === 'Uploaded document' ||
+    n === a.documentId ||
+    n === b.documentId;
+  return {
+    documentId: a.documentId || b.documentId || '',
+    url: preferHttp(a.url, b.url),
+    uri: a.uri || b.uri || preferHttp(a.url, b.url),
+    fileName: (!isGenericName(b.fileName) ? b.fileName : !isGenericName(a.fileName) ? a.fileName : b.fileName || a.fileName),
+    documentType: a.documentType || b.documentType || '',
+    title: (!isGenericName(b.title) ? b.title : !isGenericName(a.title) ? a.title : b.title || a.title),
+    mimeType: a.mimeType || b.mimeType || '',
+    fileSize: a.fileSize || b.fileSize || 0,
+  };
+}
+
+export function mergeDocumentCollections(...sources) {
+  const byKey = new Map();
+  for (const src of sources) {
+    for (const rec of normalizeDocumentCollection(src)) {
+      const idNorm =
+        rec.documentId && !/^(https?:|file:|content:|data:|blob:|\/)/i.test(rec.documentId)
+          ? `id:${rec.documentId.toLowerCase()}`
+          : '';
+      const typeNorm = rec.documentType ? `type:${rec.documentType.toLowerCase()}` : '';
+      const urlNorm = rec.url ? `url:${rec.url.toLowerCase()}` : '';
+      let existingKey = null;
+      for (const candidate of [idNorm, urlNorm, typeNorm]) {
+        if (!candidate) continue;
+        for (const [mapKey, mapVal] of byKey.entries()) {
+          if (
+            (idNorm && mapVal.documentId && `id:${mapVal.documentId.toLowerCase()}` === idNorm) ||
+            (urlNorm && mapVal.url && `url:${mapVal.url.toLowerCase()}` === urlNorm) ||
+            (typeNorm &&
+              mapVal.documentType &&
+              `type:${mapVal.documentType.toLowerCase()}` === typeNorm &&
+              (!idNorm || !mapVal.documentId || mapVal.documentId === rec.documentId))
+          ) {
+            existingKey = mapKey;
+            break;
+          }
+        }
+        if (existingKey) break;
+      }
+      const key = existingKey || idNorm || urlNorm || typeNorm || `idx:${byKey.size}`;
+      byKey.set(key, mergeDocRecordPair(byKey.get(key), rec));
+    }
+  }
+  return Array.from(byKey.values());
+}
+
+const DOC_ALIAS_GROUPS = [
+  { canonical: 'LAND_PROOF', tokens: ['land', 'patta', 'chitta', 'ownership', 'adhangal'] },
+  { canonical: 'GST_CERTIFICATE', tokens: ['gst', 'gstin', 'reg06', 'reg 06'] },
+  { canonical: 'FSSAI_LICENSE', tokens: ['fssai', 'fassi', 'food safety'] },
+  { canonical: 'ORGANIC_CERTIFICATE', tokens: ['organic', 'npop', 'pgs'] },
+  { canonical: 'FPO_CERTIFICATE', tokens: ['fpo', 'board authorization', 'incorporation'] },
+  { canonical: 'ID_PROOF', tokens: ['id_proof', 'id proof', 'pan card', 'aadhaar', 'identity'] },
+];
+
+function cleanDocMatchText(val) {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+function resolveCanonicalDocGroup(text) {
+  const norm = cleanDocMatchText(text);
+  if (!norm) return '';
+  for (const grp of DOC_ALIAS_GROUPS) {
+    if (grp.canonical.toLowerCase().replace(/_/g, ' ') === norm) return grp.canonical;
+    if (grp.tokens.some((tok) => norm.includes(tok))) return grp.canonical;
+  }
+  return '';
+}
+
+export function matchUploadedDocForRequirement(reqCode, reqTitle, docsList = []) {
+  const normCode = cleanDocMatchText(reqCode);
+  const normTitle = cleanDocMatchText(reqTitle);
+  const reqGroup = resolveCanonicalDocGroup(`${reqCode || ''} ${reqTitle || ''}`);
+
+  for (const rec of docsList) {
+    const recType = cleanDocMatchText(rec.documentType);
+    const recTitle = cleanDocMatchText(rec.title);
+    const recFile = cleanDocMatchText(rec.fileName);
+    if (normCode && recType && recType === normCode) return rec;
+    if (normTitle && (recTitle === normTitle || recType === normTitle)) return rec;
+    if (reqGroup) {
+      const recGroup = resolveCanonicalDocGroup(`${rec.documentType || ''} ${rec.title || ''} ${rec.fileName || ''}`);
+      if (recGroup && recGroup === reqGroup) return rec;
+    }
+    if (normTitle && recFile && recFile.includes(normTitle)) return rec;
+  }
+  return null;
+}
+
+function getSellerDocsStorageKeys(userOrProfile) {
+  const candidates = [
+    userOrProfile?.id,
+    userOrProfile?.userId,
+    userOrProfile?.sellerId,
+    userOrProfile?.email,
+  ]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set(candidates)).map((k) => `${SELLER_DOCS_CACHE_PREFIX}${k}`);
+}
+
+export async function saveSellerUploadedDocsCache(docsInput, userOrProfile, { merge = true } = {}) {
+  const keys = getSellerDocsStorageKeys(userOrProfile || getSessionCache()?.user);
+  if (keys.length === 0) return;
+  const incoming = normalizeDocumentCollection(docsInput);
+  if (incoming.length === 0 && merge) return;
+  const existing = merge ? await loadSellerUploadedDocsCache(userOrProfile) : [];
+  const merged = merge ? mergeDocumentCollections(existing, incoming) : incoming;
+  const serialized = JSON.stringify(merged);
+  await Promise.all(keys.map((k) => AsyncStorage.setItem(k, serialized).catch(() => {})));
+}
+
+export async function loadSellerUploadedDocsCache(userOrProfile) {
+  const keys = getSellerDocsStorageKeys(userOrProfile || getSessionCache()?.user);
+  if (keys.length === 0) return [];
+  const results = await Promise.all(
+    keys.map((k) => AsyncStorage.getItem(k).catch(() => null))
+  );
+  const parsed = [];
+  for (const raw of results) {
+    if (!raw) continue;
+    try {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data) || (data && typeof data === 'object')) {
+        parsed.push(data);
+      }
+    } catch {
+      // Ignore corrupt cache entries
+    }
+  }
+  return parsed.length > 0 ? mergeDocumentCollections(...parsed) : [];
+}
+
+export async function fetchDocumentRecordById(documentId, token) {
+  const cleanId = String(documentId || '').trim();
+  if (!cleanId || /^(https?:|file:|content:|data:|blob:|DOC_)/i.test(cleanId)) {
+    return null;
+  }
+  const activeToken = token || getSessionCache()?.token || '';
+  const encoded = encodeURIComponent(cleanId);
+  const candidateUrls = [
+    `${getBaseUrl()}/api/v1/documents/${encoded}`,
+    `${getBaseUrl()}/api/v1/documents/${encoded}/file`,
+    `${getBaseUrl()}/api/v1/documents/${encoded}/download`,
+    `${getBaseUrl()}/api/v1/documents/view/${encoded}`,
+    `${getBaseUrl()}/api/documents/${encoded}`,
+  ];
+  for (const url of candidateUrls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+          Accept: 'application/json, image/*, application/pdf',
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const json = await res.json().catch(() => null);
+        const raw = json?.data || json?.document || json?.file || json;
+        if (raw && typeof raw === 'object') {
+          const norm = normalizeDocumentRecord({ documentId: cleanId, ...raw });
+          if (norm) return norm;
+        }
+        return normalizeDocumentRecord({ documentId: cleanId, url });
+      }
+      if (ct.startsWith('image/') || ct.includes('pdf') || ct.includes('octet-stream')) {
+        return {
+          documentId: cleanId,
+          url,
+          uri: url,
+          fileName: ct.includes('pdf') ? `document_${cleanId}.pdf` : `document_${cleanId}.jpg`,
+          documentType: '',
+          title: '',
+          mimeType: ct,
+          fileSize: 0,
+        };
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+async function fetchFirstNonEmptyDocsEndpoint(paths, opts, extractArray) {
+  let firstSuccess = null;
+  for (const p of paths) {
+    const res = await apiRequest(p, opts);
+    if (res.success && res.data) {
+      if (!firstSuccess) firstSuccess = res;
+      const items = extractArray(res.data);
+      if (items.length > 0) return res;
+    }
+  }
+  return firstSuccess;
+}
+
+function extractDocsArrayFromRes(data) {
+  if (!data) return [];
+  if (Array.isArray(data)) return data;
+  return data.documents || data.files || data.items || [];
+}
+
+function extractAppsArrayFromRes(data) {
+  if (!data) return [];
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data.applications)) return data.applications;
+  if (Array.isArray(data.items)) return data.items;
+  if (data.application) return [data.application];
+  return [data];
+}
+
+export async function fetchLatestSellerDocs(
+  token,
+  user,
+  { sellerProfileObj = null, baseDash = null, liveUser = null, preloadedCache = null } = {}
+) {
+  const sellerId = user?.id || user?.userId;
+  const cachedDocs = preloadedCache !== null ? preloadedCache : await loadSellerUploadedDocsCache(user);
+
+  let extraDocsRes = null;
+  let extraAppsRes = null;
+  let fallbackProfileObj = sellerProfileObj;
+  if (token) {
+    const docPaths = [
+      '/api/v1/documents',
+      '/api/v1/documents/my',
+      '/api/v1/documents/seller',
+      '/api/v1/seller/documents',
+      '/api/v1/onboarding/documents',
+      ...(sellerId
+        ? [
+            `/api/v1/documents?sellerId=${encodeURIComponent(sellerId)}`,
+            `/api/v1/documents?userId=${encodeURIComponent(sellerId)}`,
+          ]
+        : []),
+    ];
+    const appPaths = [
+      '/api/v1/applications/my',
+      '/api/v1/applications/me',
+      '/api/v1/applications',
+      '/api/v1/onboarding/application',
+      '/api/v1/onboarding/seller-profile',
+      '/api/v1/seller/application',
+      '/api/v1/onboarding/status',
+      ...(sellerId ? [`/api/v1/applications?sellerId=${encodeURIComponent(sellerId)}`] : []),
+    ];
+    const tasks = [
+      fetchFirstNonEmptyDocsEndpoint(
+        docPaths,
+        { token, sellerId, timeoutMs: 4500 },
+        extractDocsArrayFromRes
+      ),
+      fetchFirstNonEmptyDocsEndpoint(
+        appPaths,
+        { token, sellerId, timeoutMs: 4500 },
+        (d) =>
+          extractAppsArrayFromRes(d).filter((a) =>
+            extractDocSourcesFromObj(a).some((s) => normalizeDocumentCollection(s).length > 0)
+          )
+      ),
+    ];
+    if (!fallbackProfileObj) {
+      tasks.push(
+        apiRequest('/api/v1/seller/profile', { token, sellerId, timeoutMs: 5000 })
+      );
+    }
+    const [docsRes, appsRes, profRes] = await Promise.all(tasks);
+    extraDocsRes = docsRes;
+    extraAppsRes = appsRes;
+    if (!fallbackProfileObj && profRes?.success && profRes.data) {
+      fallbackProfileObj = profRes.data.profile || profRes.data;
+    }
+  }
+
+  const extraDocItems = extractDocsArrayFromRes(extraDocsRes?.data);
+  const appsList = extractAppsArrayFromRes(extraAppsRes?.data);
+  const sellerAppDocs = appsList
+    .filter((a) => !a?.role || String(a.role).toUpperCase() === 'SELLER')
+    .flatMap((a) =>
+      extractDocSourcesFromObj(a).flatMap((src) => normalizeDocumentCollection(src))
+    );
+
+  let mergedDocs = mergeDocumentCollections(
+    ...extractAllDocSources(fallbackProfileObj, baseDash, liveUser),
+    ...extractDocSourcesFromObj(user),
+    extraDocItems,
+    sellerAppDocs,
+    cachedDocs
+  );
+
+  const needsLookup = mergedDocs.filter(
+    (d) =>
+      d.documentId &&
+      !/^DOC_/i.test(d.documentId) &&
+      (!d.url || !d.documentType || !d.fileName || d.fileName === 'Uploaded document')
+  );
+  if (token && needsLookup.length > 0) {
+    const resolvedById = await Promise.all(
+      needsLookup.slice(0, 8).map((d) => fetchDocumentRecordById(d.documentId, token))
+    );
+    mergedDocs = mergeDocumentCollections(mergedDocs, resolvedById.filter(Boolean));
+  }
+
+  if (mergedDocs.length > 0) {
+    saveSellerUploadedDocsCache(mergedDocs, liveUser || user).catch(() => {});
+  }
+  return mergedDocs;
+}
+
+export async function fetchSellerDashboard(token, user) {
+  const sellerId = user?.id || user?.userId;
+  const [liveUserRes, dashRes, sellerProfileRes, cachedDocs] = await Promise.all([
+    token ? fetchLiveUser(token) : Promise.resolve(null),
+    apiRequest('/api/v1/seller/dashboard', { token, sellerId }),
+    token
+      ? apiRequest('/api/v1/seller/profile', { token, sellerId, timeoutMs: 6500 })
+      : Promise.resolve(null),
+    loadSellerUploadedDocsCache(user),
+  ]);
+
+  const liveUser = liveUserRes?.success ? liveUserRes.data : null;
+  const baseDash = dashRes?.success && dashRes.data ? dashRes.data : null;
+  const sellerProfileObj =
+    sellerProfileRes?.success && sellerProfileRes.data
+      ? sellerProfileRes.data.profile || sellerProfileRes.data
+      : null;
+
+  const mergedDocs = await fetchLatestSellerDocs(token, user, {
+    sellerProfileObj,
+    baseDash,
+    liveUser,
+    preloadedCache: cachedDocs,
+  });
+
+  const enrichedDashboard =
+    baseDash || sellerProfileObj || mergedDocs.length > 0
+      ? {
+          ...(baseDash || {}),
+          profile: {
+            ...(sellerProfileObj || {}),
+            ...(baseDash?.profile || {}),
+            ...(mergedDocs.length > 0 ? { documents: mergedDocs } : {}),
+          },
+        }
+      : null;
+
+  return {
+    liveUser,
+    dashboard: enrichedDashboard,
     dashboardError: dashRes?.success ? null : dashRes?.error,
     status: dashRes?.status,
   };
@@ -884,6 +1398,9 @@ export async function updateSellerProfileOnBackend(updates, existingUser, token)
     documents: Array.isArray(updates.documents) ? updates.documents : undefined,
     gstin: derivedGstin,
     fssaiNumber: derivedFssai,
+    useAsBuyerToo: updates.useAsBuyerToo,
+    showPhoneToBuyers: updates.showPhoneToBuyers,
+    notificationChannels: updates.notificationChannels,
   };
 
   const putRes = await apiRequest('/api/v1/seller/profile', {

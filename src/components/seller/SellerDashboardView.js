@@ -35,7 +35,7 @@ function buildRealAnalyticsSeries({
       const end = start + MS_PER_DAY - 1;
       const d = new Date(start);
       buckets.push({
-        label: WEEKDAYS[d.getDay()],
+        label: offset === 0 ? 'Today' : WEEKDAYS[d.getDay()],
         start,
         end,
         views: 0,
@@ -131,6 +131,7 @@ function PerformanceChartCard({
   products = [],
   enquiries = [],
   dashboardData = null,
+  liveCount = 0,
 }) {
   const [range, setRange] = useState('7D');
   const [selectedIdx, setSelectedIdx] = useState(null);
@@ -177,18 +178,8 @@ function PerformanceChartCard({
 
   return (
     <View style={s.card}>
-      <View style={s.cardHeadWrap}>
-        <View>
-          <Text style={s.kicker}>ANALYTICS OVERVIEW</Text>
-          <View style={s.chartTitleRow}>
-            <Text style={s.sectionTitle}>Storefront Performance</Text>
-            <View style={s.readyBadge}>
-              <Text style={s.readyBadgeText}>
-                ↗ {totalProducts > 0 || totalEnquiries > 0 || totalViews > 0 ? 'Live' : 'Ready'}
-              </Text>
-            </View>
-          </View>
-        </View>
+      <View style={s.activityHeadWrap}>
+        <Text style={s.sectionTitle}>Storefront Activity</Text>
 
         <View style={s.rangeSwitch}>
           {['7D', '30D', '12M'].map((key) => {
@@ -211,29 +202,28 @@ function PerformanceChartCard({
         </View>
       </View>
 
-      {/* Summary Stats */}
-      <View style={s.summaryStatsRow}>
-        <View style={s.statItem}>
-          <View style={[s.statIconBox, { backgroundColor: SELLER_CREAM }]}>
-            <SellerIcon name="eye" color={SELLER_DARK_GREEN} size={15} />
-          </View>
-          <View>
-            <Text style={s.statLabel}>Listing Views</Text>
-            <Text style={s.statNum}>{totalViews}</Text>
-          </View>
-        </View>
-
-        <View style={s.verticalDivider} />
-
-        <View style={s.statItem}>
-          <View style={[s.statIconBox, { backgroundColor: 'rgba(197, 243, 64, 0.45)' }]}>
-            <SellerIcon name="mail" color={SELLER_DARK_GREEN} size={15} />
-          </View>
-          <View>
-            <Text style={s.statLabel}>Direct Enquiries</Text>
-            <Text style={s.statNum}>{totalEnquiries}</Text>
-          </View>
-        </View>
+      {/* Summary Stats in one horizontal row */}
+      <View style={s.activityStatsRow}>
+        {[
+          { key: 'listings', label: 'Total Listings', value: totalProducts },
+          { key: 'published', label: 'Published Live', value: liveCount },
+          { key: 'enquiries', label: 'Buyer Enquiries', value: totalEnquiries },
+        ].map((stat, idx) => (
+          <React.Fragment key={stat.key}>
+            {idx > 0 && <View style={s.verticalDivider} />}
+            <View style={s.activityStatCell}>
+              <Text
+                style={s.statLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+              >
+                {stat.label}
+              </Text>
+              <Text style={s.statNum}>{stat.value}</Text>
+            </View>
+          </React.Fragment>
+        ))}
       </View>
 
       {/* Chart Area */}
@@ -273,11 +263,11 @@ function PerformanceChartCard({
               style={{
                 position: 'absolute',
                 left: midX - len / 2,
-                top: midY - 1.25,
+                top: midY - 1,
                 width: len,
-                height: 2.5,
+                height: 2,
                 borderRadius: 2,
-                backgroundColor: SELLER_DARK_GREEN,
+                backgroundColor: '#2E7D32',
                 transform: [{ rotate: `${angle}deg` }],
               }}
             />
@@ -304,11 +294,11 @@ function PerformanceChartCard({
               <View
                 style={{
                   position: 'absolute',
-                  top: pt.y - (isSel ? 5.5 : 3.5),
-                  width: isSel ? 11 : 7,
-                  height: isSel ? 11 : 7,
-                  borderRadius: 6,
-                  backgroundColor: isSel ? SELLER_LIME : SELLER_DARK_GREEN,
+                  top: pt.y - (isSel ? 5 : 3),
+                  width: isSel ? 10 : 6,
+                  height: isSel ? 10 : 6,
+                  borderRadius: 5,
+                  backgroundColor: isSel ? SELLER_LIME : '#2E7D32',
                   borderWidth: isSel ? 2 : 0,
                   borderColor: SELLER_DARK_GREEN,
                 }}
@@ -342,21 +332,6 @@ function PerformanceChartCard({
           <Text style={s.tooltipText}>
             {points[selectedIdx].label}: {points[selectedIdx].views} views ·{' '}
             {points[selectedIdx].enq} enquiries · {points[selectedIdx].listings} listings
-          </Text>
-        </View>
-      )}
-
-      {(totalProducts === 0 || (totalViews === 0 && totalEnquiries === 0)) && (
-        <View style={s.chartNoteBox}>
-          <Text style={s.chartNoteLeft}>
-            {totalProducts === 0
-              ? 'Analytics update live once your first product is published.'
-              : 'Live data synced — buyer views and enquiries will appear here.'}
-          </Text>
-          <Text style={s.chartNoteRight}>
-            {totalProducts === 0
-              ? '0 live listings'
-              : `${totalProducts} listing${totalProducts === 1 ? '' : 's'}`}
           </Text>
         </View>
       )}
@@ -520,10 +495,10 @@ export default function SellerDashboardView({
           </Text>
         </TouchableOpacity>
 
-        {/* Subscription */}
+        {/* Billing & Plans */}
         <TouchableOpacity
           style={s.kpiCard}
-          onPress={() => onNavigate('subscription')}
+          onPress={() => onNavigate('billing')}
           activeOpacity={0.85}
         >
           <View style={s.kpiTop}>
@@ -534,7 +509,7 @@ export default function SellerDashboardView({
               <Text style={s.kpiArrowText}>↗</Text>
             </View>
           </View>
-          <Text style={s.kpiLabel}>Subscription</Text>
+          <Text style={s.kpiLabel}>Billing &amp; Plans</Text>
           <View style={s.kpiStatusPill}>
             <Text style={s.kpiStatusText}>
               ✓ {subStatus}
@@ -590,11 +565,12 @@ export default function SellerDashboardView({
         </TouchableOpacity>
       </View>
 
-      {/* Storefront Performance Analytics Chart */}
+      {/* Storefront Activity Chart */}
       <PerformanceChartCard
         products={products}
         enquiries={enquiries}
         dashboardData={dashboardData}
+        liveCount={liveCount}
       />
 
       {/* Catalog Pipeline */}
@@ -1018,57 +994,47 @@ const s = StyleSheet.create({
     color: SELLER_DARK_GREEN,
     marginTop: 2,
   },
-  cardHeadWrap: { gap: 12 },
-  chartTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 },
-  readyBadge: {
-    backgroundColor: SELLER_LIME,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  readyBadgeText: { fontSize: 11, fontWeight: '800', color: SELLER_DARK_GREEN },
+  activityHeadWrap: { gap: 14 },
   rangeSwitch: {
     flexDirection: 'row',
     alignSelf: 'flex-start',
-    backgroundColor: SELLER_CREAM,
-    borderRadius: 12,
+    backgroundColor: '#F3F7EC',
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(11, 60, 38, 0.1)',
+    borderColor: '#E1EAD3',
     padding: 4,
-    gap: 4,
+    gap: 2,
   },
-  rangeBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 9 },
-  rangeBtnActive: { backgroundColor: SELLER_DARK_GREEN },
-  rangeText: { fontSize: 12, fontWeight: '700', color: '#4E6D45' },
-  rangeTextActive: { color: '#FFFFFF' },
+  rangeBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999 },
+  rangeBtnActive: { backgroundColor: SELLER_LIME },
+  rangeText: { fontSize: 12.5, fontWeight: '600', color: '#2F4D37' },
+  rangeTextActive: { color: SELLER_DARK_GREEN, fontWeight: '800' },
 
-  summaryStatsRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
-  statItem: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  statIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+  activityStatsRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  statLabel: { fontSize: 11.5, fontWeight: '600', color: '#54754B' },
-  statNum: { fontSize: 20, fontWeight: '900', color: SELLER_DARK_GREEN },
-  verticalDivider: { width: 1, height: 32, backgroundColor: '#E5E5D8' },
+  activityStatCell: { flex: 1, minWidth: 0, gap: 2 },
+  statLabel: { fontSize: 11.5, fontWeight: '500', color: '#526458' },
+  statNum: { fontSize: 21, fontWeight: '800', color: SELLER_DARK_GREEN },
+  verticalDivider: { width: 1, height: 34, backgroundColor: '#EAECE1' },
 
-  chartCanvas: { height: 112, position: 'relative', width: '100%' },
+  chartCanvas: { height: 112, position: 'relative', width: '100%', marginTop: 4 },
   gridLine: {
     position: 'absolute',
     height: 1,
     borderTopWidth: 1,
     borderStyle: 'dashed',
-    borderColor: '#ECE8DF',
+    borderColor: '#F0EFE6',
   },
   xAxisRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: 8,
   },
-  xAxisText: { fontSize: 10.5, fontWeight: '600', color: '#54754B' },
+  xAxisText: { fontSize: 10, fontWeight: '600', color: '#526458' },
   tooltipBar: {
     backgroundColor: '#EAF5EC',
     borderRadius: 10,
@@ -1076,20 +1042,6 @@ const s = StyleSheet.create({
     paddingVertical: 6,
   },
   tooltipText: { fontSize: 11.5, fontWeight: '700', color: SELLER_DARK_GREEN, textAlign: 'center' },
-  chartNoteBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: SELLER_CREAM,
-    borderWidth: 1,
-    borderColor: 'rgba(11, 60, 38, 0.1)',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  chartNoteLeft: { flex: 1, fontSize: 11.5, fontWeight: '500', color: SELLER_DARK_GREEN, lineHeight: 16 },
-  chartNoteRight: { fontSize: 11.5, fontWeight: '800', color: SELLER_DARK_GREEN },
 
   pipelineHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   manageAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },

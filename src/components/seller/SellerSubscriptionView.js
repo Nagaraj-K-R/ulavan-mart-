@@ -9,10 +9,11 @@ import {
 } from 'react-native';
 import BuyerCheckout from '../BuyerCheckout';
 import DocumentUploader from '../DocumentUploader';
-import { StatusPill } from './SellerUiKit';
+import { SellerIcon, StatusPill } from './SellerUiKit';
 import { resolveSellerVerificationDocuments } from '../../services/categorySyncService';
 import {
   createSellerPlanOrder,
+  saveSellerUploadedDocsCache,
   verifySellerPlanPayment,
 } from '../../services/sellerPortalApi';
 
@@ -282,6 +283,7 @@ export default function SellerSubscriptionView({
     setProcessing(false);
     if (verified.success) {
       const unlockedName = selectedUnlockCategory;
+      await saveSellerUploadedDocsCache(unlockDocs, profile).catch(() => {});
       setSelectedUnlockCategory(null);
       setUnlockDocs({});
       setNotice(`✓ "${unlockedName}" unlocked and active on your account!`);
@@ -699,23 +701,23 @@ export default function SellerSubscriptionView({
       {/* Claimed Categories & Active Plans */}
       {unlockedList.length > 0 && (
         <View style={s.card}>
-          <View style={s.cardHead}>
-            <View style={{ flex: 1, minWidth: 180 }}>
-              <Text style={s.cardTitle}>Claimed Categories &amp; Active Plans</Text>
-              <Text style={s.helperNote}>
-                Categories you have already unlocked and their annual validity status
-              </Text>
+          <View style={s.claimedCardHead}>
+            <Text style={s.cardTitle}>Claimed Categories &amp; Active Plans</Text>
+            <Text style={s.helperNote}>
+              Categories you have already unlocked and their annual validity status
+            </Text>
+            <View style={s.claimedStatusPill}>
+              <Text style={s.claimedStatusText}>{sub.status || 'Active'}</Text>
             </View>
-            <StatusPill status={sub.status} compact />
           </View>
 
-          <View style={{ gap: 10 }}>
+          <View style={{ gap: 12 }}>
             {unlockedList.map((catName) => (
               <View key={catName} style={s.claimedPlanCard}>
-                <View style={s.rowBetween}>
-                  <View style={{ flex: 1 }}>
+                <View style={s.claimedPlanTopRow}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={s.claimTitle}>{catName}</Text>
-                    <Text style={s.claimDocNote}>
+                    <Text style={s.claimedSubMeta}>
                       Verified Seller Annual Membership · ₹365 / year
                     </Text>
                   </View>
@@ -738,12 +740,16 @@ export default function SellerSubscriptionView({
                 </View>
 
                 {onAddProductForCategory && (
-                  <TouchableOpacity
-                    style={s.addProdCatBtn}
-                    onPress={() => onAddProductForCategory(catName)}
-                  >
-                    <Text style={s.addProdCatBtnText}>+ Add Product</Text>
-                  </TouchableOpacity>
+                  <View style={s.claimedActionRow}>
+                    <TouchableOpacity
+                      style={s.addProdCatBtn}
+                      onPress={() => onAddProductForCategory(catName)}
+                      activeOpacity={0.8}
+                    >
+                      <SellerIcon name="box" color="#1D6A35" size={14} />
+                      <Text style={s.addProdCatBtnText}>Add Product</Text>
+                    </TouchableOpacity>
+                  </View>
                 )}
               </View>
             ))}
@@ -1365,40 +1371,83 @@ const s = StyleSheet.create({
     paddingVertical: 8,
   },
   claimNewBtnText: { fontSize: 12, fontWeight: '800', color: '#0B3C26' },
-  claimedPlanCard: {
-    borderWidth: 1,
-    borderColor: '#E5E2DA',
-    borderRadius: 14,
-    backgroundColor: '#FAF9F5',
-    padding: 12,
-    gap: 10,
+  claimedCardHead: {
+    gap: 6,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF1EC',
   },
-  activePlanBadge: {
+  claimedStatusPill: {
+    alignSelf: 'flex-start',
+    marginTop: 2,
     backgroundColor: '#EAF5EC',
+    borderWidth: 1,
+    borderColor: '#C5E3CD',
     borderRadius: 999,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 3,
   },
-  activePlanBadgeText: { fontSize: 11, fontWeight: '800', color: '#1D7446' },
+  claimedStatusText: { fontSize: 11.5, fontWeight: '700', color: '#1D7446' },
+  claimedPlanCard: {
+    borderWidth: 1,
+    borderColor: '#E5E8DC',
+    borderRadius: 16,
+    backgroundColor: '#F8FAF4',
+    padding: 15,
+    gap: 12,
+  },
+  claimedPlanTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  claimedSubMeta: {
+    fontSize: 12,
+    color: '#526458',
+    lineHeight: 17,
+    marginTop: 3,
+    fontWeight: '500',
+  },
+  activePlanBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#ECF9C4',
+    borderWidth: 1,
+    borderColor: '#B8DE6F',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  activePlanBadgeText: { fontSize: 11.5, fontWeight: '700', color: '#0B3C26' },
   claimedDatesRow: { flexDirection: 'row', gap: 10 },
   claimedDateBox: {
     flex: 1,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#ECE9E0',
-    borderRadius: 10,
-    padding: 8,
+    borderColor: '#EAECE1',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 3,
+  },
+  claimedActionRow: {
+    borderTopWidth: 1,
+    borderTopColor: '#E8ECE2',
+    paddingTop: 12,
+    alignItems: 'flex-end',
   },
   addProdCatBtn: {
-    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     backgroundColor: '#ECF9C4',
     borderWidth: 1,
-    borderColor: '#C5E37A',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    borderColor: '#B8DE6F',
+    borderRadius: 999,
+    paddingHorizontal: 15,
+    paddingVertical: 8,
   },
-  addProdCatBtnText: { fontSize: 12, fontWeight: '800', color: '#0B3C26' },
+  addProdCatBtnText: { fontSize: 12.5, fontWeight: '700', color: '#0B3C26' },
   kpiRow: { gap: 12 },
   kpiCard: {
     backgroundColor: '#FFFFFF',

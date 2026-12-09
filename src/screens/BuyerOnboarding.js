@@ -17,6 +17,7 @@ import {
   resolveSellerVerificationDocuments,
 } from '../services/categorySyncService';
 import { sellerPlan } from '../services/sellerOnboarding';
+import { saveSellerUploadedDocsCache } from '../services/sellerPortalApi';
 
 const STEP_ICONS = [
   require('../../assets/images/onboarding-step-1.png'),
@@ -948,7 +949,11 @@ export default function BuyerOnboarding({
       farmerFarmName: cleanBusinessName,
       otherSellerName: cleanBusinessName,
       businessName: cleanBusinessName,
-      onboardingDetails,
+      onboardingDetails: {
+        ...onboardingDetails,
+        ...(Object.keys(files).length > 0 ? { verificationDocuments: files } : {}),
+      },
+      ...(Object.keys(files).length > 0 ? { verificationDocuments: Object.values(files) } : {}),
       ...fieldValues,
       ...answers,
     };
@@ -959,6 +964,9 @@ export default function BuyerOnboarding({
       try {
         const uploadedDocsList = Object.values(files).map((file) => file.documentId).filter(Boolean);
         if (isSeller) {
+          if (Object.keys(files).length > 0) {
+            saveSellerUploadedDocsCache(files, user).catch(() => {});
+          }
           const sellerPayload = {
             ...buildSellerDataPayload(),
             subType: sellerTypes.join(', '),
@@ -1054,6 +1062,15 @@ export default function BuyerOnboarding({
       const sellerApproved =
         syncedLiveUser?.sellerApproved === true ||
         ['approved', 'active'].includes(sellerNorm);
+      const uploadedDocsRecords = Object.values(files).filter(Boolean);
+      const mergedDocsList =
+        uploadedDocsRecords.length > 0
+          ? uploadedDocsRecords
+          : Array.isArray(baseUser?.documents) && baseUser.documents.length > 0
+            ? baseUser.documents
+            : Array.isArray(baseUser?.sellerData?.documents)
+              ? baseUser.sellerData.documents
+              : [];
       return {
         ...baseUser,
         sellerOnboarded: true,
@@ -1061,11 +1078,13 @@ export default function BuyerOnboarding({
         sellerApproved,
         sellerStatus: syncedLiveUser?.sellerStatus || (sellerApproved ? 'Approved' : 'Pending Review'),
         latestPayment: proof,
+        ...(mergedDocsList.length > 0 ? { documents: mergedDocsList } : {}),
         sellerTypes: Array.from(new Set([...(Array.isArray(syncedLiveUser?.sellerTypes) ? syncedLiveUser.sellerTypes : []), ...existingUnlockedCategories, ...sellerTypes])),
         unlockedCategories: Array.from(new Set([...(Array.isArray(syncedLiveUser?.unlockedCategories) ? syncedLiveUser.unlockedCategories : []), ...existingUnlockedCategories, ...sellerTypes])),
         sellerData: {
           ...(baseUser?.sellerData || {}),
           ...buildSellerDataPayload(),
+          ...(mergedDocsList.length > 0 ? { documents: mergedDocsList } : {}),
         },
       };
     }
@@ -1118,6 +1137,9 @@ export default function BuyerOnboarding({
         console.warn('Payment verify notice:', err.message);
       }
       const nextCompletion = buildCompletionPayload(proof, latestLive);
+      if (isSeller && Object.keys(files).length > 0) {
+        await saveSellerUploadedDocsCache(files, nextCompletion).catch(() => {});
+      }
       if (cache?.user) {
         cache.user = { ...cache.user, ...nextCompletion };
       }
