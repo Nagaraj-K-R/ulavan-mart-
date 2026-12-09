@@ -61,6 +61,17 @@ function TrashIcon() {
   );
 }
 
+function CameraIcon({ color = '#174B35' }) {
+  return (
+    <View style={ic.cameraWrap}>
+      <View style={[ic.cameraBump, { borderColor: color }]} />
+      <View style={[ic.cameraBody, { borderColor: color }]}>
+        <View style={[ic.cameraLens, { borderColor: color }]} />
+      </View>
+    </View>
+  );
+}
+
 /**
  * Reusable 3-state Document Uploader for both Buyer & Seller onboarding:
  * 1. Empty dashed dropzone
@@ -105,6 +116,92 @@ export default function DocumentUploader({
     }).start();
   };
 
+  const processAndUploadFile = async (file) => {
+    const fileName = file.name || `document_${Date.now()}.jpg`;
+    const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+    const fileMime = (file.mimeType || '').toLowerCase();
+    const isAllowedByExt = ALLOWED_EXTENSIONS.includes(ext);
+    const isAllowedByMime = ALLOWED_MIME_TYPES.has(fileMime);
+
+    if (!isAllowedByExt && !isAllowedByMime) {
+      setError(`Invalid format (.${ext || fileMime || 'unknown'}). Only PDF, JPG, JPEG, PNG, and WEBP are allowed.`);
+      return;
+    }
+
+    if (file.size != null && file.size > MAX_SIZE_BYTES) {
+      setError(`File size (${formatFileSize(file.size)}) exceeds 5 MB limit.`);
+      return;
+    }
+
+    setIsUploading(true);
+    onUploadStart?.(documentType);
+    progressAnim.setValue(10);
+    setUploadProgress(20);
+    animateProgressTo(20);
+
+    timerRef.current = setInterval(() => {
+      setUploadProgress((prev) => {
+        if (prev >= 90) {
+          if (timerRef.current) clearInterval(timerRef.current);
+          return 90;
+        }
+        const next = Math.min(90, prev + 25);
+        animateProgressTo(next);
+        return next;
+      });
+    }, 150);
+
+    const minAnimationDelay = new Promise((resolve) => setTimeout(resolve, 650));
+
+    let uploadResult;
+    if (token) {
+      const [apiRes] = await Promise.all([
+        uploadDocumentProof(file, documentType, token, (realPct) => {
+          if (!mountedRef.current) return;
+          setUploadProgress((prev) => {
+            const next = Math.max(prev, realPct);
+            animateProgressTo(next);
+            return next;
+          });
+        }),
+        minAnimationDelay,
+      ]);
+      uploadResult = apiRes;
+    } else {
+      await minAnimationDelay;
+      const generatedId = `DOC_${Math.floor(100000 + Math.random() * 900000)}`;
+      uploadResult = {
+        documentId: generatedId,
+        url: file.uri || '',
+        fileName,
+        documentType,
+      };
+    }
+
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (!mountedRef.current) return;
+
+    setUploadProgress(100);
+    animateProgressTo(100);
+
+    setTimeout(() => {
+      if (!mountedRef.current) return;
+      setIsUploading(false);
+      setUploadProgress(0);
+      progressAnim.setValue(0);
+      onUploadEnd?.(documentType);
+      onUploadSuccess?.({
+        documentId: uploadResult.documentId,
+        documentType,
+        fileName: uploadResult.fileName || fileName,
+        fileSize: file.size || 0,
+        uri: file.uri || '',
+        url: uploadResult.url || file.uri || '',
+        mimeType: file.mimeType || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
+      });
+    }, 280);
+  };
+
   const handlePickAndUpload = async () => {
     if (isUploading || disabled) return;
     setError('');
@@ -122,90 +219,7 @@ export default function DocumentUploader({
         return;
       }
 
-      const file = choice.assets[0];
-      const fileName = file.name || `document_${Date.now()}.jpg`;
-      const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
-      const fileMime = (file.mimeType || '').toLowerCase();
-      const isAllowedByExt = ALLOWED_EXTENSIONS.includes(ext);
-      const isAllowedByMime = ALLOWED_MIME_TYPES.has(fileMime);
-
-      if (!isAllowedByExt && !isAllowedByMime) {
-        setError(`Invalid format (.${ext || fileMime || 'unknown'}). Only PDF, JPG, JPEG, PNG, and WEBP are allowed.`);
-        return;
-      }
-
-      if (file.size != null && file.size > MAX_SIZE_BYTES) {
-        setError(`File size (${formatFileSize(file.size)}) exceeds 5 MB limit.`);
-        return;
-      }
-
-      setIsUploading(true);
-      onUploadStart?.(documentType);
-      progressAnim.setValue(10);
-      setUploadProgress(20);
-      animateProgressTo(20);
-
-      timerRef.current = setInterval(() => {
-        setUploadProgress((prev) => {
-          if (prev >= 90) {
-            if (timerRef.current) clearInterval(timerRef.current);
-            return 90;
-          }
-          const next = Math.min(90, prev + 25);
-          animateProgressTo(next);
-          return next;
-        });
-      }, 150);
-
-      const minAnimationDelay = new Promise((resolve) => setTimeout(resolve, 650));
-
-      let uploadResult;
-      if (token) {
-        const [apiRes] = await Promise.all([
-          uploadDocumentProof(file, documentType, token, (realPct) => {
-            if (!mountedRef.current) return;
-            setUploadProgress((prev) => {
-              const next = Math.max(prev, realPct);
-              animateProgressTo(next);
-              return next;
-            });
-          }),
-          minAnimationDelay,
-        ]);
-        uploadResult = apiRes;
-      } else {
-        await minAnimationDelay;
-        const generatedId = `DOC_${Math.floor(100000 + Math.random() * 900000)}`;
-        uploadResult = {
-          documentId: generatedId,
-          url: file.uri || '',
-          fileName,
-          documentType,
-        };
-      }
-
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (!mountedRef.current) return;
-
-      setUploadProgress(100);
-      animateProgressTo(100);
-
-      setTimeout(() => {
-        if (!mountedRef.current) return;
-        setIsUploading(false);
-        setUploadProgress(0);
-        progressAnim.setValue(0);
-        onUploadEnd?.(documentType);
-        onUploadSuccess?.({
-          documentId: uploadResult.documentId,
-          documentType,
-          fileName: uploadResult.fileName || fileName,
-          fileSize: file.size || 0,
-          uri: file.uri || '',
-          url: uploadResult.url || file.uri || '',
-          mimeType: file.mimeType || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
-        });
-      }, 280);
+      await processAndUploadFile(choice.assets[0]);
     } catch (err) {
       if (timerRef.current) clearInterval(timerRef.current);
       if (!mountedRef.current) return;
@@ -214,6 +228,47 @@ export default function DocumentUploader({
       progressAnim.setValue(0);
       onUploadEnd?.(documentType);
       setError(err?.message || 'Failed to upload document. Please try again.');
+    }
+  };
+
+  const handleCapturePhoto = async () => {
+    if (isUploading || disabled) return;
+    setError('');
+
+    try {
+      const ImagePicker = require('expo-image-picker');
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm?.granted) {
+        setError('Camera permission is required to capture a document photo.');
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+        allowsEditing: false,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      const file = {
+        uri: asset.uri,
+        name: asset.fileName || `camera_${documentType || 'doc'}_${Date.now()}.jpg`,
+        mimeType: asset.mimeType || 'image/jpeg',
+        size: asset.fileSize ?? null,
+      };
+      await processAndUploadFile(file);
+    } catch (err) {
+      if (timerRef.current) clearInterval(timerRef.current);
+      if (!mountedRef.current) return;
+      setIsUploading(false);
+      setUploadProgress(0);
+      progressAnim.setValue(0);
+      onUploadEnd?.(documentType);
+      setError(err?.message || 'Failed to capture photo. Please try again.');
     }
   };
 
@@ -319,22 +374,44 @@ export default function DocumentUploader({
         </View>
       ) : (
         /* State 3: Empty Dropzone */
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Upload ${title}`}
-          disabled={disabled}
-          onPress={handlePickAndUpload}
-          style={({ pressed }) => [
-            s.dropzone,
-            pressed && s.dropzonePressed,
-          ]}
-        >
-          <View style={s.uploadCircle}>
-            <UploadCloudIcon />
+        <View style={s.dropzone}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Upload ${title}`}
+            disabled={disabled}
+            onPress={handlePickAndUpload}
+            style={({ pressed }) => [
+              s.dropzoneTapArea,
+              pressed && s.dropzoneTapPressed,
+            ]}
+          >
+            <View style={s.uploadCircle}>
+              <UploadCloudIcon />
+            </View>
+            <Text style={s.dropTitle}>Click to upload document</Text>
+            <Text style={s.dropSub}>Allowed: PDF, JPG, JPEG, PNG (Max 5 MB)</Text>
+          </Pressable>
+
+          <View style={s.orRow}>
+            <View style={s.orLine} />
+            <Text style={s.orText}>OR</Text>
+            <View style={s.orLine} />
           </View>
-          <Text style={s.dropTitle}>Click to upload document</Text>
-          <Text style={s.dropSub}>Allowed: PDF, JPG, JPEG, PNG (Max 5 MB)</Text>
-        </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Take photo for ${title}`}
+            disabled={disabled}
+            onPress={handleCapturePhoto}
+            style={({ pressed }) => [
+              s.cameraBtn,
+              pressed && s.cameraBtnPressed,
+            ]}
+          >
+            <CameraIcon color="#174B35" />
+            <Text style={s.cameraBtnText}>Take Photo with Camera</Text>
+          </Pressable>
+        </View>
       )}
 
       {Boolean(error) && (
@@ -446,8 +523,8 @@ const s = StyleSheet.create({
   /* Empty Dropzone (Image 3) */
   dropzone: {
     marginTop: 16,
-    paddingVertical: 24,
-    paddingHorizontal: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 14,
     borderRadius: 14,
     borderWidth: 2,
     borderStyle: 'dashed',
@@ -456,9 +533,53 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dropzonePressed: {
-    borderColor: '#10B981',
+  dropzoneTapArea: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  dropzoneTapPressed: {
     backgroundColor: '#ECFDF5',
+  },
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    marginVertical: 12,
+    gap: 10,
+  },
+  orLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E5E7EB',
+  },
+  orText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#9CA3AF',
+    letterSpacing: 0.6,
+  },
+  cameraBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  cameraBtnPressed: {
+    backgroundColor: '#D1FAE5',
+  },
+  cameraBtnText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#174B35',
   },
   uploadCircle: {
     width: 48,
@@ -811,5 +932,37 @@ const ic = StyleSheet.create({
     height: 6,
     backgroundColor: '#DC2626',
     borderRadius: 1,
+  },
+
+  /* Geometric Camera */
+  cameraWrap: {
+    width: 20,
+    height: 17,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  cameraBump: {
+    width: 8,
+    height: 3.5,
+    borderTopWidth: 1.8,
+    borderLeftWidth: 1.8,
+    borderRightWidth: 1.8,
+    borderTopLeftRadius: 2.5,
+    borderTopRightRadius: 2.5,
+    marginBottom: -1,
+  },
+  cameraBody: {
+    width: 18,
+    height: 12.5,
+    borderWidth: 1.8,
+    borderRadius: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cameraLens: {
+    width: 6.5,
+    height: 6.5,
+    borderRadius: 3.5,
+    borderWidth: 1.6,
   },
 });

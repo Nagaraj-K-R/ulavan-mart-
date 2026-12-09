@@ -13,7 +13,9 @@ import {
   DEFAULT_BUYER_CLASSIFICATIONS,
   DEFAULT_SELLER_CLASSIFICATIONS,
   fetchLiveClassifications,
+  findClassificationObject,
   getSelectedComplianceQuestions,
+  resolveBuyerVerificationDocuments,
   resolveSellerVerificationDocuments,
 } from '../services/categorySyncService';
 import { sellerPlan } from '../services/sellerOnboarding';
@@ -217,42 +219,19 @@ function getClassificationReviewRows({
   const rows = [];
 
   if (!isSeller) {
-    const bt = profile.buyerType;
-    if (bt === 'Individual') {
-      rows.push({ label: 'Account Category', value: 'Individual Direct Consumer', icon: 'user' });
-    } else if (bt === 'Business') {
-      rows.push({ label: 'Enterprise Name', value: fieldValues.businessName || '—', icon: 'building' });
-      rows.push({
-        label: 'GST Status',
-        value:
-          fieldValues.businessIsGst === 'Yes' && fieldValues.businessGstin
-            ? fieldValues.businessGstin
-            : 'Unregistered',
-        icon: 'shield',
-      });
-    } else if (bt === 'Manufacturer') {
-      rows.push({
-        label: 'Company & Sector',
-        value: [fieldValues.mfgCompanyName, fieldValues.mfgCategory].filter(Boolean).join(' • ') || '—',
-        icon: 'building',
-      });
-    } else if (bt === 'Reseller') {
-      rows.push({
-        label: 'Mandi Shop / Stall',
-        value: [fieldValues.resellerShopName, fieldValues.resellerType].filter(Boolean).join(' • ') || '—',
-        icon: 'building',
-      });
-    } else {
-      rows.push({
-        label: 'Organization',
-        value: [fieldValues.otherOrgName, fieldValues.otherCategory].filter(Boolean).join(' • ') || '—',
-        icon: 'building',
-      });
-      rows.push({
-        label: 'Buying Purpose',
-        value: fieldValues.otherPurpose || '—',
-        icon: 'doc',
-      });
+    if (businessName) {
+      rows.push({ label: 'Business / Organization / Shop Name', value: businessName, icon: 'building' });
+    }
+    for (const q of complianceQuestions) {
+      const val = String(answers[q.answerKey] || '').trim();
+      const followUp = String(answers[`${q.answerKey}_followUp`] || '').trim();
+      if (val) {
+        rows.push({
+          label: q.question,
+          value: val === 'Yes' && followUp ? `${val} (${followUp})` : val,
+          icon: 'doc',
+        });
+      }
     }
   } else {
     const activeRoles = sellerTypes.length > 0 ? sellerTypes : (profile.sellerType ? [profile.sellerType] : []);
@@ -387,6 +366,14 @@ export default function BuyerOnboarding({
           }
         } else {
           setLiveBuyerCategories(result.allCategories);
+          if (Array.isArray(result.activeCategories) && result.activeCategories.length > 0) {
+            setProfile((prev) => {
+              const match = findClassificationObject(prev.buyerType, result.activeCategories);
+              if (match) return prev;
+              const first = result.activeCategories[0];
+              return { ...prev, buyerType: first.code || first.name || 'Individual' };
+            });
+          }
         }
         setCategorySyncSource(result.source || 'default');
       }
@@ -587,12 +574,20 @@ export default function BuyerOnboarding({
   }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, approvalInfo, receipt]);
 
   const isUploadingAny = Object.keys(uploadingDocs).length > 0;
-  const activeBuyerCategoryNames = liveBuyerCategories
-    .filter((c) => c.status !== 'Inactive')
-    .map((c) => c.code || c.name);
-  const dynamicBuyerOptions =
-    activeBuyerCategoryNames.length > 0 ? activeBuyerCategoryNames : types;
-  const selectedRoles = isSeller ? sellerTypes : [profile.buyerType];
+  const activeBuyerCategories = liveBuyerCategories.filter((c) => c && c.status !== 'Inactive');
+  const selectedBuyerCategoryObj = !isSeller
+    ? findClassificationObject(profile.buyerType, activeBuyerCategories) || activeBuyerCategories[0] || null
+    : null;
+  const selectedBuyerDisplayLabel = selectedBuyerCategoryObj
+    ? selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code
+    : profile.buyerType;
+  const showBuyerBusinessNameField =
+    !isSeller &&
+    Boolean(selectedBuyerCategoryObj && selectedBuyerCategoryObj.requiresBusinessName !== false);
+  const dynamicBuyerOptions = activeBuyerCategories.length > 0
+    ? activeBuyerCategories.map((c) => c.code || c.name)
+    : types;
+  const selectedRoles = isSeller ? sellerTypes : [selectedBuyerDisplayLabel || profile.buyerType];
   const roleOptions = isSeller
     ? liveSellerCategories
         .filter((c) => c.status !== 'Inactive')
@@ -600,37 +595,29 @@ export default function BuyerOnboarding({
     : dynamicBuyerOptions;
   const complianceQuestions = isSeller
     ? getSelectedComplianceQuestions(sellerTypes, liveSellerCategories)
-    : [];
-  const activeRoleForms = !isSeller
-    ? selectedRoles
-        .map(role => ({ role, config: buyerClassifications[role] }))
-        .filter(entry => entry.config)
-    : [];
-  const activeFormsList = activeRoleForms.map(entry => entry.config);
-  const visibleFields = activeFormsList.flatMap(f =>
-    (f.fields || []).filter(field => !field.when || answers[field.when] === 'Yes')
-  );
-  const fieldValues = Object.fromEntries(visibleFields.map(field => [
-    field.key, answers[field.key]?.trim() || (field.radio ? 'No' : ''),
-  ]));
-  const selectedField = visibleFields.find(field => field.key === selector);
+    : selectedBuyerCategoryObj
+      ? getSelectedComplianceQuestions(
+          [selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code],
+          activeBuyerCategories
+        )
+      : [];
+  const activeRoleForms = [];
+  const activeFormsList = [];
+  const visibleFields = [];
+  const fieldValues = {};
+  const selectedComplianceSelect = !isSeller
+    ? complianceQuestions.find((q) => q.answerKey === selector)
+    : null;
+  const selectedField = selectedComplianceSelect
+    ? { label: selectedComplianceSelect.question, options: selectedComplianceSelect.options }
+    : null;
   const options = selectedField?.options || (selector === 'district' ? districts : roleOptions);
-  const isIndividualBuyer = !isSeller && profile.buyerType === 'Individual';
-  const hasBuyerGst =
-    !isSeller &&
-    (answers.businessIsGst === 'Yes' || answers.mfgIsGst === 'Yes');
-  const buyerProofs = isIndividualBuyer
-    ? individualBuyerProofs
-    : hasBuyerGst
-      ? [
-          ...proofs,
-          [
-            'GST Registration Certificate (Form REG-06)',
-            'Upload valid GST registration certificate for your business.',
-            'GST_CERTIFICATE',
-          ],
-        ]
-      : proofs;
+  const buyerProofs = !isSeller
+    ? resolveBuyerVerificationDocuments({
+        buyerType: selectedBuyerCategoryObj?.name || selectedBuyerCategoryObj?.code || profile.buyerType,
+        categories: liveBuyerCategories,
+      })
+    : [];
 
   const activeProofs = isSeller
     ? resolveSellerVerificationDocuments({
@@ -639,6 +626,7 @@ export default function BuyerOnboarding({
         answers,
       })
     : buyerProofs;
+  const hasAnyRequiredDoc = activeProofs.some(([, , , isDocReq = true]) => isDocReq !== false);
   const existingUnlockedCategories = isUnlockMode
     ? (Array.isArray(user?.unlockedCategories)
         ? user.unlockedCategories
@@ -665,14 +653,28 @@ export default function BuyerOnboarding({
   const totalAmount = roleCount * 365;
   const planName = isSeller ? sellerPlan.name : titles[4];
   const classification = isSeller ? 'Seller Classification' : 'Buyer Classification';
-  const heading = isSeller ? ['Seller profile', 'Required Verification Documents', titles[2], 'Admin Approval', planName] : titles;
-  const descriptions = isSeller ? [
-    subtitles[0],
-    'Upload required verification proofs (PDF, JPG, PNG up to 5 MB).',
-    subtitles[2],
-    subtitles[3],
-    'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
-  ] : subtitles;
+  const buyerDocHeading =
+    activeProofs.length === 0
+      ? 'Verification Documents (Not Required)'
+      : hasAnyRequiredDoc
+        ? 'Required Verification Documents'
+        : 'Verification Documents (Optional)';
+  const buyerDocDesc =
+    activeProofs.length === 0
+      ? `No verification documents are required for ${selectedBuyerDisplayLabel || profile.buyerType}. You can review and continue.`
+      : `Upload verification proofs configured for your selected classification (${selectedBuyerDisplayLabel || profile.buyerType}). Allowed formats: PDF, JPG, PNG up to 5MB.`;
+  const heading = isSeller
+    ? ['Seller profile', 'Required Verification Documents', titles[2], 'Admin Approval', planName]
+    : [titles[0], buyerDocHeading, titles[2], titles[3], titles[4]];
+  const descriptions = isSeller
+    ? [
+        subtitles[0],
+        'Upload required verification proofs (PDF, JPG, PNG up to 5 MB).',
+        subtitles[2],
+        subtitles[3],
+        'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
+      ]
+    : [subtitles[0], buyerDocDesc, subtitles[2], subtitles[3], subtitles[4]];
 
   function go(next) {
     setError('');
@@ -781,7 +783,28 @@ export default function BuyerOnboarding({
         }
       }
     } else {
-      if (String(profile.buyerType || '').trim().toLowerCase() === 'other') {
+      if (!selectedBuyerCategoryObj && !profile.buyerType) {
+        return setError('Please select an active Buyer Classification.');
+      }
+      if (showBuyerBusinessNameField && !String(answers.businessName || '').trim()) {
+        return setError('Please enter your Business / Organization / Shop Name.');
+      }
+      for (const q of complianceQuestions) {
+        const val = String(answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '')).trim();
+        if (q.required && !val) {
+          return setError(`Please fill in required field: ${q.question}.`);
+        }
+        if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
+          const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
+          if (q.required && !followVal) {
+            return setError(`Please provide ${q.followUpLabel || 'the follow-up detail'}.`);
+          }
+        }
+      }
+      if (
+        String(profile.buyerType || '').trim().toLowerCase() === 'other' &&
+        complianceQuestions.length === 0
+      ) {
         if (!String(answers.otherCategoryName || answers.otherCategory || '').trim()) {
           return setError("Please enter your Proposed Buyer Classification Name for 'Other'.");
         }
@@ -792,26 +815,30 @@ export default function BuyerOnboarding({
           return setError('Please enter a valid 15-character GSTIN.');
         }
       }
-      for (const roleForm of activeFormsList) {
-        const roleFields = (roleForm.fields || []).filter(field => !field.when || answers[field.when] === 'Yes');
-        for (const field of roleFields) {
-          const value = fieldValues[field.key];
-          if ((field === roleForm.fields[0] || field.when) && !value) return setError('Enter your ' + field.label + '.');
-          if (field.key.endsWith('Gstin') && !/^[0-9A-Z]{15}$/i.test(value)) return setError('Enter a 15-character GSTIN.');
-          if (field.key.endsWith('FssaiNumber') && !/^\d{14}$/.test(value)) return setError('Enter a 14-digit FSSAI license number.');
-        }
-      }
     }
     if (!profile.district) return setError('Select your operating district.');
     if (profile.pinCode && !/^[1-9][0-9]{5}$/.test(profile.pinCode)) return setError('Enter a valid six-digit PIN code.');
     if (activeToken) {
+      const buyerOnboardingDetails = { ...answers };
+      for (const q of complianceQuestions) {
+        if (q.key && answers[q.answerKey] !== undefined) {
+          buyerOnboardingDetails[q.key] = answers[q.answerKey];
+        }
+        if (q.followUpKey && answers[`${q.answerKey}_followUp`] !== undefined) {
+          buyerOnboardingDetails[q.followUpKey] = answers[`${q.answerKey}_followUp`];
+        }
+      }
       const draftPayload = isSeller
         ? buildSellerDataPayload()
         : {
             ...profile,
-            ...fieldValues,
             ...answers,
+            businessName: showBuyerBusinessNameField
+              ? String(answers.businessName || '').trim() || profile.name
+              : profile.name,
             buyerTypes: [profile.buyerType || 'Individual'],
+            ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+            onboardingDetails: buyerOnboardingDetails,
             complianceAnswers: answers,
           };
       post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => {});
@@ -856,11 +883,24 @@ export default function BuyerOnboarding({
         });
       } else {
         const { sellerType, ...buyerProfile } = profile;
+        const buyerOnboardingDetails = { ...answers };
+        for (const q of complianceQuestions) {
+          if (q.key && answers[q.answerKey] !== undefined) {
+            buyerOnboardingDetails[q.key] = answers[q.answerKey];
+          }
+          if (q.followUpKey && answers[`${q.answerKey}_followUp`] !== undefined) {
+            buyerOnboardingDetails[q.followUpKey] = answers[`${q.answerKey}_followUp`];
+          }
+        }
         const buyerPayload = {
           ...buyerProfile,
-          ...fieldValues,
           ...answers,
+          businessName: showBuyerBusinessNameField
+            ? String(answers.businessName || '').trim() || user?.name || profile.name
+            : user?.name || profile.name,
           buyerTypes: [profile.buyerType || 'Individual'],
+          ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+          onboardingDetails: buyerOnboardingDetails,
           complianceAnswers: answers,
           userName: user?.name || profile.name,
           documents: uploadedDocsList,
@@ -1369,44 +1409,128 @@ export default function BuyerOnboarding({
                 />
               ) : (
                 <>
-                  <Field
-                    label={classification}
-                    value={profile.buyerType}
-                    required
-                    select={() => setSelector('buyerType')}
-                  />
-
-                  {activeRoleForms.map(({ role, config }) => {
-                    const panelFields = (config.fields || []).filter(field => !field.when || answers[field.when] === 'Yes');
-                    return (
-                      <View key={role} style={s.farmPanel}>
-                        <Text style={s.farmHeading}>{config.heading}</Text>
-                        {panelFields.map(field => field.radio ? (
-                          <View style={s.field} key={field.key}>
-                            <Text style={s.label}>{field.label}</Text>
-                            <View style={s.radioRow}>
-                              {['Yes', 'No'].map(option => (
-                                <Pressable key={option} accessibilityRole="radio"
-                                  accessibilityLabel={field.label + ' ' + option}
-                                  accessibilityState={{ checked: fieldValues[field.key] === option }}
-                                  style={s.radioOption} onPress={() => editAnswer(field.key, option)}>
-                                  <Text style={s.radioMark}>{fieldValues[field.key] === option ? '◉' : '○'}</Text>
-                                  <Text style={s.value}>{option}</Text>
-                                </Pressable>
-                              ))}
-                            </View>
-                          </View>
-                        ) : (
-                          <Field key={field.key} label={field.label} value={answers[field.key] || ''}
-                            required={field === config.fields[0] || !!field.when} placeholder={field.placeholder}
-                            select={field.options ? () => setSelector(field.key) : undefined}
-                            onChangeText={value => editAnswer(field.key, value)} />
-                        ))}
+                  <View style={s.field}>
+                    <View style={s.buyerClassHeaderRow}>
+                      <Text style={[s.label, { marginBottom: 0 }]}>
+                        {classification}
+                        <Text style={{ color: '#dc2838' }}> *</Text>
+                      </Text>
+                      <View style={s.buyerTypesBadge}>
+                        <Text style={s.buyerTypesBadgeText}>
+                          {activeBuyerCategories.length} types available
+                        </Text>
                       </View>
-                    );
-                  })}
+                    </View>
+                    <Pressable
+                      style={[s.input, s.row]}
+                      accessibilityRole="button"
+                      accessibilityLabel={classification}
+                      onPress={() => {
+                        syncAdminCategories();
+                        setSelector('buyerType');
+                      }}
+                    >
+                      <Text style={s.value} numberOfLines={1}>
+                        {selectedBuyerDisplayLabel || 'Select Buyer Classification'}
+                      </Text>
+                      <Text style={s.chevron}>⌄</Text>
+                    </Pressable>
+                    {Boolean(selectedBuyerDisplayLabel) && (
+                      <View style={s.buyerActiveMetaRow}>
+                        <View style={s.buyerSelectedChip}>
+                          <Text style={s.buyerSelectedChipText}>✓ {selectedBuyerDisplayLabel}</Text>
+                        </View>
+                        {Boolean(selectedBuyerCategoryObj?.description) && (
+                          <Text style={s.buyerDescText}>{selectedBuyerCategoryObj.description}</Text>
+                        )}
+                      </View>
+                    )}
+                  </View>
 
-                  {String(profile.buyerType || '').trim().toLowerCase() === 'other' && (
+                  {showBuyerBusinessNameField && (
+                    <Field
+                      label="Business / Organization / Shop Name"
+                      required
+                      value={answers.businessName || ''}
+                      placeholder={`e.g. Kongu ${selectedBuyerDisplayLabel} / Sri Murugan Traders`}
+                      onChangeText={(v) => editAnswer('businessName', v)}
+                    />
+                  )}
+
+                  {complianceQuestions.length > 0 && (
+                    <View style={s.farmPanel}>
+                      <View style={[s.row, { alignItems: 'flex-start', marginBottom: 12 }]}>
+                        <Text style={[s.farmHeading, { flex: 1, flexShrink: 1, marginBottom: 0 }]}>
+                          {selectedBuyerDisplayLabel} Details
+                        </Text>
+                        <Text style={[s.pill, { fontSize: 10.5, flexShrink: 0 }]}>Category Requirements</Text>
+                      </View>
+                      {complianceQuestions.map((q) => {
+                        const val = answers[q.answerKey] ?? (q.type === 'Yes / No' ? 'No' : '');
+                        const followUpVal = answers[`${q.answerKey}_followUp`] || '';
+                        if (q.type === 'Yes / No') {
+                          return (
+                            <View key={q.answerKey} style={s.field}>
+                              <Text style={s.label}>
+                                {q.question}
+                                {q.required && <Text style={{ color: '#dc2838' }}> *</Text>}
+                              </Text>
+                              <View style={s.radioRow}>
+                                {['Yes', 'No'].map((option) => (
+                                  <Pressable
+                                    key={option}
+                                    accessibilityRole="radio"
+                                    accessibilityLabel={`${q.question} ${option}`}
+                                    accessibilityState={{ checked: val === option }}
+                                    style={s.radioOption}
+                                    onPress={() => editAnswer(q.answerKey, option)}
+                                  >
+                                    <Text style={s.radioMark}>{val === option ? '◉' : '○'}</Text>
+                                    <Text style={s.value}>{option}</Text>
+                                  </Pressable>
+                                ))}
+                              </View>
+                              {val === 'Yes' && Boolean(q.followUpKey || q.followUpLabel) && (
+                                <View style={{ marginTop: 8 }}>
+                                  <Field
+                                    label={q.followUpLabel || 'License / Registration Number'}
+                                    required={q.required}
+                                    placeholder={`Enter ${q.followUpLabel || 'number'}`}
+                                    value={followUpVal}
+                                    onChangeText={(v) => editAnswer(`${q.answerKey}_followUp`, v)}
+                                  />
+                                </View>
+                              )}
+                            </View>
+                          );
+                        }
+                        if (q.type === 'Select') {
+                          return (
+                            <Field
+                              key={q.answerKey}
+                              label={q.question}
+                              required={q.required}
+                              value={val}
+                              select={() => setSelector(q.answerKey)}
+                            />
+                          );
+                        }
+                        return (
+                          <Field
+                            key={q.answerKey}
+                            label={q.question}
+                            required={q.required}
+                            placeholder={`Enter ${q.question}`}
+                            value={val}
+                            onChangeText={(v) => editAnswer(q.answerKey, v)}
+                          />
+                        );
+                      })}
+                    </View>
+                  )}
+
+                  {String(profile.buyerType || '').trim().toLowerCase() === 'other' &&
+                    complianceQuestions.length === 0 && (
                     <View style={s.farmPanel}>
                       <View style={s.row}>
                         <Text style={s.farmHeading}>Custom Buyer Classification Request</Text>
@@ -1584,7 +1708,11 @@ export default function BuyerOnboarding({
                   profile,
                   sellerTypes,
                   fieldValues,
-                  businessName: sellerBusinessName,
+                  businessName: isSeller
+                    ? sellerBusinessName
+                    : showBuyerBusinessNameField
+                      ? answers.businessName || ''
+                      : '',
                   complianceQuestions,
                   answers,
                 }).map((row, index) => (
@@ -1594,7 +1722,7 @@ export default function BuyerOnboarding({
 
               <View style={s.card}>
                 <Text style={s.cardTitle}>
-                  Verification Documents {isSeller ? '· Required' : '· Optional'}
+                  Verification Documents {isSeller || hasAnyRequiredDoc ? '· Required' : '· Optional'}
                 </Text>
                 {Object.keys(files).length ? (
                   Object.entries(files).map(([key, file]) => (
@@ -1910,19 +2038,52 @@ export default function BuyerOnboarding({
               {selectedField?.label || (selector === 'district' ? 'Select Operating District' : classification)}
             </Text>
             <ScrollView style={{ maxHeight: 350 }}>
-              {options.map(option => (
-                <Pressable
-                  key={option}
-                  style={s.option}
-                  onPress={() => {
-                    if (selectedField) editAnswer(selector, option);
-                    else edit(selector, option);
-                    setSelector(null);
-                  }}
-                >
-                  <Text style={s.value}>{option}</Text>
-                </Pressable>
-              ))}
+              {selector === 'buyerType' ? (
+                activeBuyerCategories.map((cat, idx) => {
+                  const optLabel = cat.name || cat.code;
+                  const optVal = cat.name || cat.code;
+                  const isSel = selectedBuyerCategoryObj
+                    ? (selectedBuyerCategoryObj.id && cat.id
+                        ? String(selectedBuyerCategoryObj.id) === String(cat.id)
+                        : String(selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code || '').trim().toLowerCase() ===
+                          String(optLabel || '').trim().toLowerCase())
+                    : String(profile.buyerType || '').trim().toLowerCase() ===
+                      String(optVal || '').trim().toLowerCase();
+                  return (
+                    <Pressable
+                      key={cat.id || `${optLabel}_${idx}`}
+                      style={[s.option, isSel && { backgroundColor: '#ECFDF5', borderRadius: 10, paddingHorizontal: 10 }]}
+                      onPress={() => {
+                        edit('buyerType', optVal);
+                        setSelector(null);
+                      }}
+                    >
+                      <Text style={[s.value, isSel && { color: green, fontWeight: '700' }]}>
+                        {optLabel}
+                      </Text>
+                      {Boolean(cat.description) && (
+                        <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                          {cat.description}
+                        </Text>
+                      )}
+                    </Pressable>
+                  );
+                })
+              ) : (
+                options.map(option => (
+                  <Pressable
+                    key={option}
+                    style={s.option}
+                    onPress={() => {
+                      if (selectedField) editAnswer(selector, option);
+                      else edit(selector, option);
+                      setSelector(null);
+                    }}
+                  >
+                    <Text style={s.value}>{option}</Text>
+                  </Pressable>
+                ))
+              )}
             </ScrollView>
             <Action secondary onPress={() => setSelector(null)}>Cancel</Action>
           </View>
@@ -2591,6 +2752,46 @@ const s = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  buyerClassHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  buyerTypesBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  buyerTypesBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  buyerActiveMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
+  buyerSelectedChip: {
+    backgroundColor: green,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  buyerSelectedChipText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  buyerDescText: {
+    fontSize: 12,
+    color: '#64748B',
+    flexShrink: 1,
   },
 });
 

@@ -14,10 +14,10 @@ export function resolveRoleApproval(user, role = 'seller') {
     const isSuspended = normStatus === 'suspended';
     const onboarded = Boolean(
       user?.sellerPaid ||
-        user?.sellerApproved === true ||
-        ['approved', 'active'].includes(normStatus) ||
-        isRejected ||
-        isSuspended
+      user?.sellerApproved === true ||
+      ['approved', 'active'].includes(normStatus) ||
+      isRejected ||
+      isSuspended
     );
     const approved =
       onboarded &&
@@ -88,11 +88,11 @@ export function resolveRoleApproval(user, role = 'seller') {
   const isSuspended = normStatus === 'suspended';
   const onboarded = Boolean(
     user?.buyerOnboarded ||
-      user?.buyerPaid ||
-      user?.buyerApproved === true ||
-      ['approved', 'active', 'pending review', 'pending_review'].includes(normStatus) ||
-      isRejected ||
-      isSuspended
+    user?.buyerPaid ||
+    user?.buyerApproved === true ||
+    ['approved', 'active', 'pending review', 'pending_review'].includes(normStatus) ||
+    isRejected ||
+    isSuspended
   );
 
   const approved =
@@ -134,7 +134,7 @@ export function resolveRoleApproval(user, role = 'seller') {
     isSuspended,
     status,
     badgeText: !onboarded
-      ? 'Step 1 to 4 Required'
+      ? 'Step 1 to 5 Required'
       : approved
         ? 'Verified Plan Active'
         : rawStatus || 'Pending Review',
