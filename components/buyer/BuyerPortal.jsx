@@ -1,19 +1,30 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import "@/components/buyer/buyer.css";
 import { initBuyerRuntime } from "@/components/buyer/buyerRuntime";
+import HandshakeLoader from "@/components/ui/HandshakeLoader";
 
 export default function BuyerPortal({ initialPage = "home", initialProductId = null }) {
   const router = useRouter();
+  const [hydrating, setHydrating] = useState(true);
 
   useEffect(() => {
+    const onHydrated = () => setHydrating(false);
+    window.addEventListener("buyer:hydrated", onHydrated);
+    if (window.__BUYER_ALREADY_HYDRATED__) {
+      queueMicrotask(onHydrated);
+    }
     initBuyerRuntime(initialPage, initialProductId, (path) => router.push(path));
+    return () => {
+      window.removeEventListener("buyer:hydrated", onHydrated);
+    };
   }, [initialPage, initialProductId, router]);
 
   return (
     <>
+      {hydrating && <HandshakeLoader fullscreen />}
       <header id="hd"></header>
       <main>
         <div id="v"></div>

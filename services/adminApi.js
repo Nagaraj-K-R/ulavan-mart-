@@ -140,6 +140,34 @@ export async function resolveSellerCategoryRequest(sellerId, payload = {}) {
   });
 }
 
+export async function updateBuyerStatus(buyerId, payload = {}) {
+  const cleanId = encodeURIComponent(String(buyerId || "").trim());
+  return apiFetch(`/api/v1/admin/buyers/${cleanId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resolveBuyerCategoryRequest(buyerId, payload = {}) {
+  const cleanId = encodeURIComponent(String(buyerId || "").trim());
+  return apiFetch(`/api/v1/admin/buyers/${cleanId}/category-request/resolve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getAdminProducts() {
+  return apiFetch("/api/v1/admin/products", { method: "GET" });
+}
+
+export async function updateAdminProductStatus(productId, { status, adminComments, reason } = {}) {
+  const cleanId = encodeURIComponent(String(productId || "").trim());
+  return apiFetch(`/api/v1/admin/products/${cleanId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status, adminComments, reason }),
+  });
+}
+
 /**
  * Fetch all live payment transactions joined with user info for Admin Portal
  */

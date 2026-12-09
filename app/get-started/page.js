@@ -183,12 +183,12 @@ export default function GetStartedPage() {
         ? "Active Plan"
         : isBuyerPaymentPending
           ? "Payment Pending"
-          : "Step 1 to 4 Required",
+          : "Step 1 to 5 Required",
       buttonText: isBuyerOnboarded
         ? "Explore Marketplace"
         : isBuyerPaymentPending
           ? "Continue Onboarding & Pay"
-          : "Complete Buyer Form (4 Steps)",
+          : "Complete Buyer Form (5 Steps)",
       buttonBg: "bg-[#174B35] hover:bg-[#103A29] text-white",
       borderAccent: "hover:border-[#174B35]",
     },

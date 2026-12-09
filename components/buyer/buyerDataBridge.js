@@ -8,6 +8,8 @@ import {
   toggleBuyerSavedProduct,
   fetchBuyerProfile,
   updateBuyerProfile,
+  fetchProductReviews,
+  submitProductReview,
 } from "@/services/buyerApi";
 import {
   createEnquiry,
@@ -158,6 +160,74 @@ export function createBuyerBackendBridge(navigate) {
     }
   };
 
+  const renewMonthlyPlan = async ({ buyerUser, onSuccess, onError }) => {
+    try {
+      const orderRes = await createRazorpayOrder({ planId: "BUYER_ANNUAL" });
+      const orderData = orderRes?.data || orderRes?.raw?.data || orderRes;
+      const orderId = orderData?.orderId || orderData?.id;
+
+      if (!orderRes?.success || !orderId) {
+        throw new Error(orderRes?.error || "Unable to create Razorpay order for ₹365 monthly renewal.");
+      }
+
+      const razorpayKey =
+        orderData?.keyId ||
+        orderData?.key ||
+        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      const isLoaded = razorpayKey ? await loadRazorpayScript() : false;
+
+      if (!isLoaded || !razorpayKey || typeof window === "undefined" || !window.Razorpay) {
+        throw new Error("Razorpay checkout could not be loaded. Check your connection and try again.");
+      }
+
+      const options = {
+        key: razorpayKey,
+        amount: orderData?.amount || 36500,
+        currency: orderData?.currency || "INR",
+        name: "Ulavan Santhai",
+        description: "Buyer Annual Plan Renewal (1 Year · 10 Sellers)",
+        image: "/images/ulavan-santhai-emblem@2x.png",
+        order_id: orderId,
+        prefill: {
+          name: buyerUser?.name || "",
+          email: buyerUser?.email || "",
+          contact: buyerUser?.mobile || "",
+        },
+        theme: { color: "#0B3C26" },
+        handler: async function (response) {
+          try {
+            const verifyRes = await verifyRazorpayPayment({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              paymentMethod: response.method || "RAZORPAY_ONLINE",
+            });
+            if (!verifyRes?.success) {
+              throw new Error(verifyRes?.error || "Payment verification failed.");
+            }
+            if (onSuccess) {
+              await onSuccess({
+                transactionId: response.razorpay_payment_id || verifyRes?.data?.paymentId || orderId,
+              });
+            }
+          } catch (verifyErr) {
+            if (onError) onError(verifyErr?.message || "Payment verification failed.");
+          }
+        },
+        modal: {
+          ondismiss: function () {
+            if (onError) onError("");
+          },
+        },
+      };
+
+      const rzp = new window.Razorpay(options);
+      rzp.open();
+    } catch (err) {
+      if (onError) onError(err?.message || "Payment initialization failed.");
+    }
+  };
+
   const logout = () => {
     if (typeof window !== "undefined") {
       sessionStorage.clear();
@@ -202,7 +272,10 @@ export function createBuyerBackendBridge(navigate) {
     refreshEnquiries: getBuyerEnquiries,
     updateProfile: updateBuyerProfile,
     upgradeSellerSlots,
+    renewMonthlyPlan,
     logout,
     openSellerPortal,
+    fetchReviews: fetchProductReviews,
+    submitReview: submitProductReview,
   };
 }

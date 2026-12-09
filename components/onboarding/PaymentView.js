@@ -38,7 +38,7 @@ export default function PaymentView({
   onFinalizePayment: externalFinalizePayment,
   paymentResult: externalPaymentResult,
   isProcessingExternal = false,
-  backgroundImage = "/images/onboarding-step-4.png",
+  backgroundImage = "/images/onboarding-step-5.png",
 }) {
   const router = useRouter();
   const [activeRole, setActiveRole] = useState(role);
@@ -280,22 +280,15 @@ export default function PaymentView({
         { id: 2, title: "Document Upload" },
         { id: 4, title: "Payment" },
       ]
-    : !isBuyer
-      ? [
-          { id: 1, title: "Profile Details" },
-          { id: 2, title: "Document Upload" },
-          { id: 3, title: "Review & Submit" },
-          { id: 4, title: "Admin Approval" },
-          { id: 5, title: "Payment" },
-        ]
-      : [
-          { id: 1, title: "Profile Details" },
-          { id: 2, title: "Document Upload" },
-          { id: 3, title: "Review & Submit" },
-          { id: 4, title: "Payment" },
-        ];
+    : [
+        { id: 1, title: "Profile Details" },
+        { id: 2, title: "Document Upload" },
+        { id: 3, title: "Review & Submit" },
+        { id: 4, title: "Admin Approval" },
+        { id: 5, title: "Payment" },
+      ];
 
-  const paymentStepNum = isUnlockMode ? 2 : !isBuyer ? 5 : 4;
+  const paymentStepNum = isUnlockMode ? 2 : 5;
 
   const handleStepClick = (s) => {
     if (onStepClick) {

@@ -14,7 +14,52 @@ import {
   calculateAdminStats,
 } from "@/data/adminPortalData";
 import { getSellerCategories, getBuyerCategories } from "@/services/categoryStorage";
-import { getAdminBuyers, getAdminSellers, getAdminPayments } from "@/services/adminApi";
+import { getAdminBuyers, getAdminSellers, getAdminPayments, getAdminProducts } from "@/services/adminApi";
+
+function mapDbProductToAdminUi(p) {
+  const rawSt = String(p.status || "SUBMITTED").toUpperCase();
+  const statusMap = {
+    DRAFT: "Draft",
+    SUBMITTED: "Submitted",
+    UNDER_REVIEW: "Under Review",
+    APPROVED: "Approved",
+    PUBLISHED: "Published",
+    REJECTED: "Rejected",
+    INACTIVE: "Inactive",
+  };
+  const certs = Array.isArray(p.certifications) ? p.certifications : [];
+  const certNames = certs.map((c) => c?.certificationName || c?.name).filter(Boolean);
+  const moqQty = p.moq?.quantity;
+  const moqUnit = p.moq?.unit || "kg";
+  return {
+    id: p.id,
+    title: p.name || "Untitled Product",
+    seller: p.sellerName || "Verified Seller",
+    sellerId: p.sellerId,
+    sellerEmail: p.sellerEmail || "",
+    sellerMobile: p.sellerMobile || "",
+    category: p.category || "Agricultural Products",
+    subcategory: p.subcategory || "",
+    productType: p.productType || "",
+    variety: p.dynamicFields?.variety || p.productType || "Standard",
+    grade: p.dynamicFields?.qualityGrade || "Standard",
+    price: p.specifications?.price || p.moq?.price || "Price on Request",
+    moq: moqQty ? `${moqQty} ${moqUnit}` : "—",
+    availability: p.moq?.availability || "Available",
+    location: p.originLocation?.placeOfOrigin || p.sellerDistrict || "Tamil Nadu",
+    district: p.sellerDistrict || "Tamil Nadu",
+    description: p.description || "",
+    images: Array.isArray(p.images) ? p.images : [],
+    originLocation: p.originLocation || {},
+    processing: p.processing || {},
+    specifications: Array.isArray(p.specifications) ? p.specifications : [],
+    dynamicFields: p.dynamicFields || {},
+    certificationsList: certs,
+    certifications: certNames.length > 0 ? certNames.join(", ") : "None submitted",
+    status: statusMap[rawSt] || "Submitted",
+    createdAt: p.createdAt,
+  };
+}
 
 import DashboardTab from "@/components/admin/tabs/DashboardTab";
 import SellersTab from "@/components/admin/tabs/SellersTab";
@@ -24,6 +69,7 @@ import CategoriesTab from "@/components/admin/tabs/CategoriesTab";
 import SubscriptionsTab from "@/components/admin/tabs/SubscriptionsTab";
 import PaymentsTab from "@/components/admin/tabs/PaymentsTab";
 import ContentTab from "@/components/admin/tabs/ContentTab";
+import HeroBannersTab from "@/components/admin/tabs/HeroBannersTab";
 import ReportsTab from "@/components/admin/tabs/ReportsTab";
 import AuditLogTab from "@/components/admin/tabs/AuditLogTab";
 import SettingsTab from "@/components/admin/tabs/SettingsTab";
@@ -41,82 +87,83 @@ function AdminPortalContent() {
   const [products, setProducts] = useState(INITIAL_ADMIN_PRODUCTS);
   const [transactions, setTransactions] = useState(INITIAL_ADMIN_TRANSACTIONS);
   const [auditLogs, setAuditLogs] = useState(INITIAL_ADMIN_AUDIT_LOGS);
-  const [categories, setCategories] = useState(() => [
-    ...getSellerCategories(),
-    ...getBuyerCategories(),
-  ]);
+  const [categories, setCategories] = useState([]);
   const [isLoadedFromStorage, setIsLoadedFromStorage] = useState(false);
 
   // Restore existing records from localStorage safely on client mount (filter out old dummy data)
   useEffect(() => {
     if (typeof window !== "undefined") {
-      try {
-        const storedProducts = localStorage.getItem("ulavan_admin_products");
-        if (storedProducts) {
-          const parsed = JSON.parse(storedProducts);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = parsed.filter(
-              (p) =>
-                !["PRD-1001", "PRD-1002", "PRD-1003", "PRD-1004"].includes(p?.id) &&
-                p?.seller !== "Kongu Natural Organic Farmers Collective" &&
-                p?.seller !== "Cauvery Delta Direct Paddy Cultivators"
-            );
-            setProducts(cleaned);
+      Promise.resolve().then(() => {
+        setCategories([...getSellerCategories(), ...getBuyerCategories()]);
+        try {
+          const storedProducts = localStorage.getItem("ulavan_admin_products");
+          if (storedProducts) {
+            const parsed = JSON.parse(storedProducts);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const cleaned = parsed.filter(
+                (p) =>
+                  !["PRD-1001", "PRD-1002", "PRD-1003", "PRD-1004"].includes(p?.id) &&
+                  p?.seller !== "Kongu Natural Organic Farmers Collective" &&
+                  p?.seller !== "Cauvery Delta Direct Paddy Cultivators"
+              );
+              setProducts(cleaned);
+            }
           }
-        }
-        const storedSellers = localStorage.getItem("ulavan_admin_sellers");
-        if (storedSellers) {
-          const parsed = JSON.parse(storedSellers);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = parsed.filter(
-              (s) =>
-                !["SEL-001", "SEL-002", "SEL-003", "SEL-004"].includes(s?.id) &&
-                s?.businessName !== "Kongu Natural Organic Farmers Collective"
-            );
-            setSellers(cleaned);
+          const storedSellers = localStorage.getItem("ulavan_admin_sellers");
+          if (storedSellers) {
+            const parsed = JSON.parse(storedSellers);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const cleaned = parsed.filter(
+                (s) =>
+                  !["SEL-001", "SEL-002", "SEL-003", "SEL-004"].includes(s?.id) &&
+                  s?.businessName !== "Kongu Natural Organic Farmers Collective"
+              );
+              setSellers(cleaned);
+            }
           }
-        }
-        const storedBuyers = localStorage.getItem("ulavan_admin_buyers");
-        if (storedBuyers) {
-          const parsed = JSON.parse(storedBuyers);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = parsed.filter(
-              (b) =>
-                !["BUY-001", "BUY-002", "BUY-003"].includes(b?.id) &&
-                b?.name !== "Koyambedu Wholesale Agro Traders Association"
-            );
-            setBuyers(cleaned);
+          const storedBuyers = localStorage.getItem("ulavan_admin_buyers");
+          if (storedBuyers) {
+            const parsed = JSON.parse(storedBuyers);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const cleaned = parsed.filter(
+                (b) =>
+                  !["BUY-001", "BUY-002", "BUY-003"].includes(b?.id) &&
+                  b?.name !== "Koyambedu Wholesale Agro Traders Association"
+              );
+              setBuyers(cleaned);
+            }
           }
+          const storedLogs = localStorage.getItem("ulavan_admin_audit_logs");
+          if (storedLogs) {
+            const parsed = JSON.parse(storedLogs);
+            if (Array.isArray(parsed)) setAuditLogs(parsed);
+          }
+          const storedTxns = localStorage.getItem("ulavan_admin_transactions");
+          if (storedTxns) {
+            const parsed = JSON.parse(storedTxns);
+            if (Array.isArray(parsed)) setTransactions(parsed);
+          }
+        } catch (err) {
+          console.error("Error reading admin records from localStorage:", err);
+        } finally {
+          setIsLoadedFromStorage(true);
         }
-        const storedLogs = localStorage.getItem("ulavan_admin_audit_logs");
-        if (storedLogs) {
-          const parsed = JSON.parse(storedLogs);
-          if (Array.isArray(parsed)) setAuditLogs(parsed);
-        }
-        const storedTxns = localStorage.getItem("ulavan_admin_transactions");
-        if (storedTxns) {
-          const parsed = JSON.parse(storedTxns);
-          if (Array.isArray(parsed)) setTransactions(parsed);
-        }
-      } catch (err) {
-        console.error("Error reading admin records from localStorage:", err);
-      } finally {
-        setIsLoadedFromStorage(true);
-      }
+      });
     }
   }, []);
 
-  // Fetch live buyers, sellers, and payments strictly from backend DB tables joined with users
+  // Fetch live buyers, sellers, products, and payments strictly from backend DB tables joined with users
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!["dashboard", "buyers", "sellers", "payments", "reports"].includes(activeTab)) return;
+    if (!["dashboard", "buyers", "sellers", "products", "payments", "reports"].includes(activeTab)) return;
 
     (async () => {
       try {
-        const [buyersRes, sellersRes, paymentsRes] = await Promise.all([
+        const [buyersRes, sellersRes, paymentsRes, productsRes] = await Promise.all([
           getAdminBuyers(),
           getAdminSellers(),
           getAdminPayments(),
+          getAdminProducts(),
         ]);
 
         if (buyersRes?.success && Array.isArray(buyersRes.data)) {
@@ -139,8 +186,20 @@ function AdminPortalContent() {
             localStorage.setItem("ulavan_admin_transactions", JSON.stringify(paymentsRes.data));
           } catch (e) {}
         }
+
+        const rawProds =
+          productsRes?.raw?.products ||
+          productsRes?.data?.products ||
+          (Array.isArray(productsRes?.data) ? productsRes.data : null);
+        if (productsRes?.success && Array.isArray(rawProds)) {
+          const mappedProds = rawProds.map(mapDbProductToAdminUi);
+          setProducts(mappedProds);
+          try {
+            localStorage.setItem("ulavan_admin_products", JSON.stringify(mappedProds));
+          } catch (e) {}
+        }
       } catch (err) {
-        console.error("Failed to load live buyers/sellers/payments from backend:", err);
+        console.error("Failed to load live buyers/sellers/products/payments from backend:", err);
       }
     })();
   }, [activeTab]);
@@ -300,6 +359,10 @@ function AdminPortalContent() {
 
           {activeTab === "content" && (
             <ContentTab onNotify={showToast} />
+          )}
+
+          {activeTab === "heroBanners" && (
+            <HeroBannersTab onNotify={showToast} />
           )}
 
           {activeTab === "reports" && (

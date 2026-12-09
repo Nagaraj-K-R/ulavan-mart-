@@ -22,7 +22,7 @@ export default function EnquiryDetail({
             {enquiry.buyerName}
           </h2>
           <p className="text-xs text-[#4E6D45] mt-0.5">
-            Buyer type: {enquiry.buyerType}
+            Buyer type: {enquiry.buyerType} · Thread ID: {enquiry.id}
           </p>
         </div>
         <div className="shrink-0">
@@ -138,9 +138,15 @@ export default function EnquiryDetail({
         </label>
         <textarea
           rows={4}
-          placeholder="Write your reply to the Buyer"
+          placeholder="Write your reply to the Buyer (Press Enter to send, Shift+Enter for new line)"
           value={replyText}
           onChange={(e) => onReplyChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              onSendResponse();
+            }
+          }}
           className="w-full p-3 bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] placeholder:text-[#7A877E] focus:outline-none focus:border-[#2D8A3E] leading-relaxed"
         />
 

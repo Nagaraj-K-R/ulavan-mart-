@@ -3,6 +3,8 @@ import { apiFetch } from "./apiConfig";
 export async function fetchMarketplaceProducts(filters = {}) {
   const params = new URLSearchParams();
   if (filters.category) params.set("category", filters.category);
+  if (filters.subcategory) params.set("subcategory", filters.subcategory);
+  if (filters.location) params.set("location", filters.location);
   if (filters.search) params.set("search", filters.search);
   if (filters.availability) params.set("availability", filters.availability);
   const qs = params.toString();
@@ -55,5 +57,18 @@ export async function updateBuyerProfile(profileFields) {
   return apiFetch("/api/v1/buyer/profile", {
     method: "PUT",
     body: JSON.stringify(profileFields),
+  });
+}
+
+export async function fetchProductReviews(productId) {
+  return apiFetch(`/api/v1/marketplace/products/${encodeURIComponent(productId)}/reviews`, {
+    method: "GET",
+  });
+}
+
+export async function submitProductReview(productId, { rating, comment }) {
+  return apiFetch(`/api/v1/marketplace/products/${encodeURIComponent(productId)}/reviews`, {
+    method: "POST",
+    body: JSON.stringify({ rating, comment }),
   });
 }

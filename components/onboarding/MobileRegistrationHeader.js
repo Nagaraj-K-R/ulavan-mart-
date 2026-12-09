@@ -1,7 +1,7 @@
 import { LogOut } from "lucide-react";
 import BrandLogo from "@/components/ui/BrandLogo";
 
-const buyerStages = ["Profile", "Documents", "Review", "Payment"];
+const buyerStages = ["Profile", "Documents", "Review", "Approval", "Payment"];
 const sellerStages = ["Profile", "Documents", "Review", "Approval", "Payment"];
 const unlockStages = ["Documents", "Payment"];
 
@@ -37,7 +37,7 @@ export default function MobileRegistrationHeader({
         <nav
           aria-label="Registration steps"
           className={`mt-1 grid gap-1.5 ${
-            isUnlockMode ? "grid-cols-2" : role === "seller" ? "grid-cols-5" : "grid-cols-4"
+            isUnlockMode ? "grid-cols-2" : "grid-cols-5"
           }`}
         >
           {stages.map((stage, index) => {

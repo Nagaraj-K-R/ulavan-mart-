@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Search, Filter, Users, Eye, X, Phone, MapPin, CreditCard, Building2, AlertCircle } from "lucide-react";
+import { Search, Filter, Users, Eye, X, Phone, MapPin, CreditCard, Building2, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { updateBuyerStatus, resolveBuyerCategoryRequest } from "@/services/adminApi";
 
 export const TAMIL_NADU_DISTRICTS = [
   "Coimbatore",
@@ -63,6 +64,71 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
       buyer.status?.toLowerCase() === statusFilter.toLowerCase();
     return matchesSearch && matchesStatus;
   });
+
+  const handleApproveBuyer = async (id, name) => {
+    const res = await updateBuyerStatus(id, { status: "Approved" }).catch(() => null);
+    if (res?.success) {
+      setBuyers((prev) => prev.map((b) => (b.id === id ? { ...b, status: "Approved" } : b)));
+      if (fullViewBuyer?.id === id) setFullViewBuyer((p) => ({ ...p, status: "Approved" }));
+      if (onLogAction) onLogAction("Buyer Approved", `Approved "${name || id}" for payment.`);
+      if (onNotify) onNotify(`Buyer "${name || id}" approved for payment.`);
+    } else if (onNotify) {
+      onNotify(res?.error || "Failed to approve buyer.");
+    }
+  };
+
+  const handleRejectBuyer = async (id, name) => {
+    const res = await updateBuyerStatus(id, { status: "Rejected" }).catch(() => null);
+    if (res?.success) {
+      setBuyers((prev) => prev.map((b) => (b.id === id ? { ...b, status: "Rejected" } : b)));
+      if (fullViewBuyer?.id === id) setFullViewBuyer((p) => ({ ...p, status: "Rejected" }));
+      if (onLogAction) onLogAction("Buyer Rejected", `Rejected "${name || id}".`);
+      if (onNotify) onNotify(`Buyer "${name || id}" rejected.`);
+    } else if (onNotify) {
+      onNotify(res?.error || "Failed to reject buyer.");
+    }
+  };
+
+  const handleResolveBuyerOther = async (buyer, action) => {
+    const reqName =
+      buyer.categoryRequest?.requestedName ||
+      buyer.otherCategoryRequest?.requestedName ||
+      buyer.businessName ||
+      "Custom Buyer Classification";
+    const res = await resolveBuyerCategoryRequest(buyer.id, {
+      action,
+      requestId: buyer.categoryRequest?.id,
+      categoryName: reqName,
+      description: buyer.categoryRequest?.description || buyer.otherCategoryRequest?.description || "",
+    }).catch(() => null);
+    if (res?.success) {
+      const nextStatus = action === "REJECT" ? "Rejected" : "Approved";
+      const nextReqStatus = action === "REJECT" ? "REJECTED" : "APPROVED_NEW";
+      setBuyers((prev) =>
+        prev.map((b) =>
+          b.id === buyer.id
+            ? {
+                ...b,
+                status: nextStatus,
+                buyerType: res.data?.category?.name || b.buyerType,
+                categoryRequest: b.categoryRequest ? { ...b.categoryRequest, status: nextReqStatus } : null,
+              }
+            : b
+        )
+      );
+      if (fullViewBuyer?.id === buyer.id) {
+        setFullViewBuyer((p) => ({
+          ...p,
+          status: nextStatus,
+          buyerType: res.data?.category?.name || p.buyerType,
+          categoryRequest: p.categoryRequest ? { ...p.categoryRequest, status: nextReqStatus } : null,
+        }));
+      }
+      if (onNotify) onNotify(res.message || `Buyer custom request ${nextStatus.toLowerCase()}.`);
+    } else if (onNotify) {
+      onNotify(res?.error || "Failed to resolve buyer classification request.");
+    }
+  };
 
   const handleToggleStatus = (id) => {
     let updatedName = "";
@@ -215,6 +281,28 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
+
+                            {/* Approve / Reject Quick Actions */}
+                            {buyer.status !== "Approved" && buyer.status !== "Active" && (
+                              <button
+                                type="button"
+                                title="Approve Buyer for Payment"
+                                onClick={() => handleApproveBuyer(buyer.id, buyer.name)}
+                                className="p-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white transition-all shadow-2xs cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {buyer.status !== "Rejected" && (
+                              <button
+                                type="button"
+                                title="Reject Buyer"
+                                onClick={() => handleRejectBuyer(buyer.id, buyer.name)}
+                                className="p-1.5 rounded-xl bg-white border border-gray-200 text-gray-500 hover:text-red-700 hover:bg-red-50 hover:border-red-200 transition-all shadow-2xs cursor-pointer"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                              </button>
+                            )}
 
                             {/* Suspend / Activate Icon */}
                             <button
@@ -402,8 +490,70 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
               );
             })()}
 
+            {/* Custom "Other" Classification Request Section */}
+            {(fullViewBuyer.categoryRequest || fullViewBuyer.otherCategoryRequest || String(fullViewBuyer.buyerType || "").toLowerCase() === "other") && (
+              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-bold text-amber-900 uppercase tracking-wider text-[11px]">
+                    Custom &quot;Other&quot; Buyer Classification Request
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white border border-amber-300 text-amber-800">
+                    {fullViewBuyer.categoryRequest?.status || "PENDING"}
+                  </span>
+                </div>
+                <div className="text-gray-800">
+                  <strong>Proposed Name:</strong>{" "}
+                  {fullViewBuyer.categoryRequest?.requestedName ||
+                    fullViewBuyer.otherCategoryRequest?.requestedName ||
+                    "—"}
+                </div>
+                {(fullViewBuyer.categoryRequest?.description || fullViewBuyer.otherCategoryRequest?.description) && (
+                  <div className="text-gray-700">
+                    <strong>Description:</strong>{" "}
+                    {fullViewBuyer.categoryRequest?.description || fullViewBuyer.otherCategoryRequest?.description}
+                  </div>
+                )}
+                {(!fullViewBuyer.categoryRequest?.status || fullViewBuyer.categoryRequest.status === "PENDING") && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleResolveBuyerOther(fullViewBuyer, "CREATE_NEW")}
+                      className="px-3 py-1.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold cursor-pointer"
+                    >
+                      Approve &amp; Create New Category
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleResolveBuyerOther(fullViewBuyer, "REJECT")}
+                      className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer"
+                    >
+                      Decline Request
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Administrative Action Bar inside the Full Card */}
             <div className="pt-4 border-t border-gray-100 flex items-center justify-end gap-2 text-xs">
+              {fullViewBuyer.status !== "Approved" && fullViewBuyer.status !== "Active" && (
+                <button
+                  type="button"
+                  onClick={() => handleApproveBuyer(fullViewBuyer.id, fullViewBuyer.name)}
+                  className="px-4 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold cursor-pointer"
+                >
+                  Approve for Payment
+                </button>
+              )}
+              {fullViewBuyer.status !== "Rejected" && (
+                <button
+                  type="button"
+                  onClick={() => handleRejectBuyer(fullViewBuyer.id, fullViewBuyer.name)}
+                  className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer"
+                >
+                  Reject
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

@@ -246,94 +246,113 @@ export async function getSellerProductById(productId) {
  * @param {object} formData - Form state from AddProduct page
  * @param {boolean} isDraft - If true, saves as 'DRAFT', else 'SUBMITTED'
  */
+async function buildProductPayload(formData, statusValue = null) {
+  const uploadedImages = [];
+  if (Array.isArray(formData.images)) {
+    for (const img of formData.images) {
+      if (img.file instanceof File) {
+        const uploadRes = await uploadProductImage(img.file);
+        if (!uploadRes.success || !uploadRes.url) {
+          throw new Error(uploadRes.error || `Failed to upload image: ${img.name || img.file.name}`);
+        }
+        uploadedImages.push({
+          id: uploadRes.data?.id || img.id,
+          url: uploadRes.url,
+          fileName: img.name || img.file.name,
+          isPrimary: Boolean(img.isPrimary),
+        });
+      } else if (img.url) {
+        uploadedImages.push(img);
+      }
+    }
+  }
+
+  if (uploadedImages.length > 0 && !uploadedImages.some((i) => i.isPrimary)) {
+    uploadedImages[0].isPrimary = true;
+  }
+
+  const uploadedCertifications = [];
+  if (Array.isArray(formData.certifications)) {
+    for (const cert of formData.certifications) {
+      let docUrl = cert.documentUrl || null;
+      if (cert.documentFile instanceof File) {
+        const uploadRes = await uploadProductCertificate(cert.documentFile);
+        if (!uploadRes.success || !uploadRes.url) {
+          throw new Error(uploadRes.error || `Failed to upload certificate: ${cert.name || cert.documentFile.name}`);
+        }
+        docUrl = uploadRes.url;
+      }
+
+      if (cert.name || cert.number || docUrl) {
+        uploadedCertifications.push({
+          id: cert.id,
+          certificationName: cert.name,
+          certificationNumber: cert.number,
+          issuingAuthority: cert.authority,
+          validFrom: cert.validFrom,
+          validUntil: cert.validUntil,
+          documentUrl: docUrl,
+        });
+      }
+    }
+  }
+
+  const { sellerId: activeSellerId } = getClientSession();
+  const originLocation = {};
+  if (formData.placeOfOrigin?.trim()) originLocation.placeOfOrigin = formData.placeOfOrigin.trim();
+  if (formData.productionLocation?.trim()) originLocation.productionLocation = formData.productionLocation.trim();
+
+  const moq = {
+    unit: formData.moqUnit || "kg",
+    availability: formData.availability || "Available",
+  };
+  if (formData.moqQty) moq.quantity = Number(formData.moqQty);
+
+  const processing = {};
+  if (formData.packagingDetails?.trim()) processing.packagingDetails = formData.packagingDetails.trim();
+
+  const dyn = {
+    ...(formData.dynamicFields && typeof formData.dynamicFields === "object" ? formData.dynamicFields : {}),
+  };
+  if (formData.variety?.toString().trim()) dyn.variety = formData.variety.toString().trim();
+  if (formData.qualityGrade?.toString().trim()) dyn.qualityGrade = formData.qualityGrade.toString().trim();
+  if (formData.size?.toString().trim()) dyn.size = formData.size.toString().trim();
+  if (Array.isArray(formData.otherAttributes) && formData.otherAttributes.length > 0) {
+    dyn.otherAttributes = formData.otherAttributes;
+  }
+
+  const payload = {
+    sellerId: formData.sellerId || activeSellerId || undefined,
+    name: formData.productName?.trim() || formData.name?.trim() || "",
+    categoryId: formData.categoryId || null,
+    category: formData.productCategory || formData.category || "",
+    dynamicFields: dyn,
+    subcategory: formData.productSubcategory || formData.subcategory || null,
+    productType: formData.productType?.trim() || null,
+    variety: (formData.variety ?? dyn.variety ?? "").toString().trim() || null,
+    qualityGrade: (formData.qualityGrade ?? dyn.qualityGrade ?? "").toString().trim() || null,
+    size: (formData.size ?? dyn.size ?? "").toString().trim() || null,
+    description: formData.productDescription?.trim() || formData.description?.trim() || "",
+    images: uploadedImages,
+    originLocation,
+    moq,
+    processing,
+    specifications: Array.isArray(formData.specifications)
+      ? formData.specifications.filter((s) => s.name?.trim() && s.value?.trim())
+      : [],
+    otherAttributes: Array.isArray(formData.otherAttributes) ? formData.otherAttributes : [],
+    certifications: uploadedCertifications,
+  };
+
+  if (statusValue) {
+    payload.status = statusValue;
+  }
+  return payload;
+}
+
 export async function createSellerProduct(formData, isDraft = false) {
   try {
-    // 1. Upload any pending image files
-    const uploadedImages = [];
-    if (Array.isArray(formData.images)) {
-      for (const img of formData.images) {
-        if (img.file instanceof File) {
-          const uploadRes = await uploadProductImage(img.file);
-          if (uploadRes.success && uploadRes.url) {
-            uploadedImages.push({
-              id: uploadRes.data?.id || img.id,
-              url: uploadRes.url,
-              fileName: img.name || img.file.name,
-              isPrimary: Boolean(img.isPrimary),
-            });
-          }
-        } else if (img.url) {
-          uploadedImages.push(img);
-        }
-      }
-    }
-
-    // Ensure at least one image is marked primary
-    if (uploadedImages.length > 0 && !uploadedImages.some((i) => i.isPrimary)) {
-      uploadedImages[0].isPrimary = true;
-    }
-
-    // 2. Upload any pending certificate files
-    const uploadedCertifications = [];
-    if (Array.isArray(formData.certifications)) {
-      for (const cert of formData.certifications) {
-        let docUrl = cert.documentUrl || null;
-        if (cert.documentFile instanceof File) {
-          const uploadRes = await uploadProductCertificate(cert.documentFile);
-          if (uploadRes.success && uploadRes.url) {
-            docUrl = uploadRes.url;
-          }
-        }
-
-        if (cert.name || cert.number || docUrl) {
-          uploadedCertifications.push({
-            id: cert.id,
-            certificationName: cert.name,
-            certificationNumber: cert.number,
-            issuingAuthority: cert.authority,
-            validFrom: cert.validFrom,
-            validUntil: cert.validUntil,
-            documentUrl: docUrl,
-          });
-        }
-      }
-    }
-
-    // 3. Assemble clean backend payload (omit null placeholder keys)
-    const { sellerId: activeSellerId } = getClientSession();
-    const originLocation = {};
-    if (formData.placeOfOrigin?.trim()) originLocation.placeOfOrigin = formData.placeOfOrigin.trim();
-    if (formData.productionLocation?.trim()) originLocation.productionLocation = formData.productionLocation.trim();
-
-    const moq = {
-      unit: formData.moqUnit || "kg",
-      availability: formData.availability || "Available",
-    };
-    if (formData.moqQty) moq.quantity = Number(formData.moqQty);
-
-    const processing = {};
-    if (formData.packagingDetails?.trim()) processing.packagingDetails = formData.packagingDetails.trim();
-
-    const payload = {
-      status: isDraft ? "DRAFT" : "SUBMITTED",
-      sellerId: formData.sellerId || activeSellerId || undefined,
-      name: formData.productName?.trim() || formData.name?.trim() || "",
-      categoryId: formData.categoryId || null,
-      category: formData.productCategory || formData.category || "",
-      dynamicFields: formData.dynamicFields || {},
-      subcategory: formData.productSubcategory || formData.subcategory || null,
-      productType: formData.productType?.trim() || null,
-      description: formData.productDescription?.trim() || formData.description?.trim() || "",
-      images: uploadedImages,
-      originLocation,
-      moq,
-      processing,
-      specifications: Array.isArray(formData.specifications)
-        ? formData.specifications.filter((s) => s.name?.trim() && s.value?.trim())
-        : [],
-      certifications: uploadedCertifications,
-    };
-
+    const payload = await buildProductPayload(formData, isDraft ? "DRAFT" : "SUBMITTED");
     return await apiFetch("/api/v1/seller/products", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -351,10 +370,19 @@ export async function createSellerProduct(formData, isDraft = false) {
  * Update an existing product on backend
  */
 export async function updateSellerProduct(productId, formData) {
-  return apiFetch(`/api/v1/seller/products/${encodeURIComponent(productId)}`, {
-    method: "PUT",
-    body: JSON.stringify(formData),
-  });
+  try {
+    const payload = await buildProductPayload(formData);
+    return await apiFetch(`/api/v1/seller/products/${encodeURIComponent(productId)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    console.error("[updateSellerProduct Error]", err);
+    return {
+      success: false,
+      error: err.message || "Failed to update product listing.",
+    };
+  }
 }
 
 /**

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { getSellerCategories } from "@/services/categoryStorage";
 import { DEFAULT_CORE_CATEGORIES } from "@/data/adminPortalData";
+import { updateAdminProductStatus } from "@/services/adminApi";
 
 export const TAMIL_NADU_DISTRICTS = [
   "Coimbatore",
@@ -72,9 +73,10 @@ export const TAMIL_NADU_DISTRICTS = [
 
 export const PRODUCT_STATUS_TABS = [
   "All",
-  "Published",
-  "Approved",
+  "Submitted",
   "Under Review",
+  "Approved",
+  "Published",
   "Draft",
   "Rejected",
   "Inactive",
@@ -166,7 +168,14 @@ export default function ProductsTab({
     return matchesSearch && matchesTab;
   });
 
-  const handleUpdateStatus = (id, newStatus) => {
+  const handleUpdateStatus = async (id, newStatus) => {
+    const backendStatus = String(newStatus || "").trim().toUpperCase().replace(/\s+/g, "_");
+    const res = await updateAdminProductStatus(id, { status: backendStatus }).catch(() => null);
+    if (res && res.success === false) {
+      if (onNotify) onNotify(res.error || "Failed to update product status in database.");
+      return;
+    }
+
     let title = "";
     if (setProducts) {
       setProducts((prev) =>
@@ -696,33 +705,103 @@ export default function ProductsTab({
               </div>
             </div>
 
+            {/* Uploaded Product Images Gallery */}
+            {Array.isArray(fullViewProduct.images) && fullViewProduct.images.length > 0 && (
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
+                  Uploaded Product Images ({fullViewProduct.images.length})
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {fullViewProduct.images.map((imgObj, idx) => (
+                    <a
+                      key={imgObj?.url || idx}
+                      href={imgObj?.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block rounded-xl overflow-hidden border border-gray-200 bg-gray-50 aspect-square hover:border-[#174B35] transition-colors"
+                    >
+                      <img
+                        src={imgObj?.url}
+                        alt={`${fullViewProduct.title} ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Seller Description */}
+            {fullViewProduct.description && (
+              <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 text-xs space-y-1">
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">
+                  Product Description
+                </span>
+                <p className="text-gray-800 leading-relaxed whitespace-pre-wrap">
+                  {fullViewProduct.description}
+                </p>
+              </div>
+            )}
+
             {/* Detailed Technical Specifications Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Variety</span>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Category / Type</span>
                 <span className="font-extrabold text-gray-900 block mt-1">
-                  {fullViewProduct.variety || "Local Native Heritage"}
+                  {fullViewProduct.category}
+                  {fullViewProduct.subcategory ? ` • ${fullViewProduct.subcategory}` : ""}
                 </span>
               </div>
               <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Quality Grade</span>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Variety / Grade</span>
                 <span className="font-extrabold text-[#174B35] block mt-1">
-                  {fullViewProduct.grade}
+                  {fullViewProduct.variety || "Standard"} · {fullViewProduct.grade}
                 </span>
               </div>
               <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Lot Packaging</span>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Origin &amp; Location</span>
                 <span className="font-extrabold text-gray-900 block mt-1">
-                  Jute Bags / Food Grade
+                  {fullViewProduct.originLocation?.placeOfOrigin || fullViewProduct.location || "—"}
                 </span>
               </div>
               <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Moisture Ratio</span>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block">Availability</span>
                 <span className="font-extrabold text-gray-900 block mt-1">
-                  &lt; 12% Sun-dried
+                  {fullViewProduct.availability || "Available"}
                 </span>
               </div>
             </div>
+
+            {/* Dynamic Category Fields & Processing Details */}
+            {((fullViewProduct.dynamicFields && Object.keys(fullViewProduct.dynamicFields).length > 0) ||
+              (fullViewProduct.processing && Object.keys(fullViewProduct.processing).length > 0) ||
+              (Array.isArray(fullViewProduct.specifications) && fullViewProduct.specifications.length > 0)) && (
+              <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200/80 space-y-2 text-xs">
+                <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">
+                  Submitted Specifications &amp; Category Attributes
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {Object.entries(fullViewProduct.dynamicFields || {}).map(([k, v]) => (
+                    <div key={k} className="bg-white px-3 py-2 rounded-xl border border-gray-100">
+                      <span className="text-[10px] text-gray-400 uppercase block">{k.replace(/([A-Z])/g, " $1")}</span>
+                      <span className="font-bold text-gray-800">{String(v)}</span>
+                    </div>
+                  ))}
+                  {Object.entries(fullViewProduct.processing || {}).map(([k, v]) => (
+                    <div key={k} className="bg-white px-3 py-2 rounded-xl border border-gray-100">
+                      <span className="text-[10px] text-gray-400 uppercase block">{k.replace(/([A-Z])/g, " $1")}</span>
+                      <span className="font-bold text-gray-800">{String(v)}</span>
+                    </div>
+                  ))}
+                  {(Array.isArray(fullViewProduct.specifications) ? fullViewProduct.specifications : []).map((sp, i) => (
+                    <div key={i} className="bg-white px-3 py-2 rounded-xl border border-gray-100">
+                      <span className="text-[10px] text-gray-400 uppercase block">{sp.name || "Specification"}</span>
+                      <span className="font-bold text-gray-800">{sp.value || "—"}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Certifications & Quality Compliance Section */}
             <div className="p-4 rounded-2xl bg-[#E8F0E3]/70 border border-[#729B59]/40 space-y-2 text-xs">
@@ -732,14 +811,39 @@ export default function ProductsTab({
                   <span>Accreditation &amp; Certifications</span>
                 </span>
                 <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-[#729B59]/40">
-                  Government Verified
+                  Admin Review
                 </span>
               </div>
-              <p className="font-bold text-gray-900">
-                {fullViewProduct.certifications}
-              </p>
+              {Array.isArray(fullViewProduct.certificationsList) && fullViewProduct.certificationsList.length > 0 ? (
+                <div className="space-y-1.5">
+                  {fullViewProduct.certificationsList.map((c, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-[#DDE7CE]">
+                      <div>
+                        <span className="font-bold text-gray-900 block">{c.certificationName || c.name || "Certificate"}</span>
+                        <span className="text-[11px] text-gray-500">
+                          {c.certificateNumber ? `No: ${c.certificateNumber}` : ""} {c.issuingAuthority ? `· ${c.issuingAuthority}` : ""}
+                        </span>
+                      </div>
+                      {c.documentUrl && (
+                        <a
+                          href={c.documentUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-bold text-[#174B35] underline shrink-0"
+                        >
+                          View Doc ↗
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="font-bold text-gray-900">
+                  {fullViewProduct.certifications}
+                </p>
+              )}
               <p className="text-[11px] text-gray-600 leading-relaxed">
-                Physical land documents (Patta/Chitta) and agricultural certification verified manually by Platform Administration. 0% middleman brokerage guarantee.
+                Approve &amp; Publish this listing to make it visible to Buyers on Web and Mobile App.
               </p>
             </div>
 
@@ -779,7 +883,7 @@ export default function ProductsTab({
                     className="flex-1 sm:flex-initial px-5 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
-                    <span>Publish Listing</span>
+                    <span>Allow &amp; Publish to Buyers</span>
                   </button>
                 )}
 
