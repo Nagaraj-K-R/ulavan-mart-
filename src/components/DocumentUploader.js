@@ -406,9 +406,9 @@ const s = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 18,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   headerRow: {
     flexDirection: 'row',
@@ -417,7 +417,7 @@ const s = StyleSheet.create({
     gap: 8,
   },
   title: {
-    fontSize: 17,
+    fontSize: 15.5,
     fontWeight: '800',
     color: '#111827',
   },
@@ -437,7 +437,7 @@ const s = StyleSheet.create({
     color: '#4B5563',
   },
   description: {
-    fontSize: 13.5,
+    fontSize: 13,
     color: '#6B7280',
     lineHeight: 19,
     marginTop: 5,
@@ -472,12 +472,12 @@ const s = StyleSheet.create({
     marginBottom: 10,
   },
   dropTitle: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '700',
     color: '#1F2937',
   },
   dropSub: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: '#6B7280',
     textAlign: 'center',
     marginTop: 4,
@@ -556,7 +556,7 @@ const s = StyleSheet.create({
     minWidth: 0,
   },
   fileName: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: '#111827',
   },

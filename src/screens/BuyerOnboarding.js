@@ -56,9 +56,9 @@ const benefits = [
 const titles = ['Buyer profile', 'Verification Documents', 'Review & Submit', 'Admin Approval', 'Buyer Verified Plan'];
 const subtitles = [
   'Choose your type, then enter your details.',
-  'Upload verification documents for your selected classification. Allowed formats: PDF, JPG, PNG up to 5 MB.',
+  'Upload required verification documents (PDF, JPG, PNG up to 5 MB).',
   'Verify your tailored profile details before submitting for Admin verification.',
-  'Your onboarding details are reviewed by Admin before payment opens.',
+  'Your onboarding details are under Admin verification. Once approved, Stage 5 Payment will unlock.',
   'Full 1-year verified access to connect directly with certified agricultural producers.'
 ];
 const green = '#174B35';
@@ -297,7 +297,8 @@ export default function BuyerOnboarding({
   onLogout,
   onComplete,
 }) {
-  const [step, setStep] = useState(0);
+  const initialOnboarded = !isUnlockMode && Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded);
+  const [step, setStep] = useState(initialOnboarded ? 3 : 0);
   const [approvalInfo, setApprovalInfo] = useState({
     onboarded: Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded),
     approved: Boolean(isSeller ? user?.sellerApproved : user?.buyerApproved),
@@ -353,7 +354,6 @@ export default function BuyerOnboarding({
   const [receipt, setReceipt] = useState(null);
   const [verifiedLiveUser, setVerifiedLiveUser] = useState(null);
   const [hydratingDraft, setHydratingDraft] = useState(true);
-  const [resumeNotice, setResumeNotice] = useState('');
   const draftHydratedRef = useRef(false);
   const lock = useRef(false);
   const scroller = useRef(null);
@@ -523,16 +523,36 @@ export default function BuyerOnboarding({
             setCertified(Boolean(localDraft.certified));
           }
 
+          const remoteOnboarded = Boolean(isSeller ? remoteUser?.sellerOnboarded : remoteUser?.buyerOnboarded);
+          const remoteApproved = Boolean(isSeller ? remoteUser?.sellerApproved : remoteUser?.buyerApproved);
+          const remoteStatus = (isSeller ? remoteUser?.sellerStatus : remoteUser?.buyerStatus) || '';
+          const draftApproval = localDraft?.approvalInfo && typeof localDraft.approvalInfo === 'object'
+            ? localDraft.approvalInfo
+            : null;
+          const isOnboarded = !isUnlockMode && Boolean(draftApproval?.onboarded || remoteOnboarded || (isSeller ? user?.sellerOnboarded : user?.buyerOnboarded));
+
+          if (draftApproval || remoteOnboarded) {
+            setApprovalInfo((prev) => ({
+              ...prev,
+              ...(draftApproval || {}),
+              onboarded: isOnboarded || prev.onboarded,
+              approved: Boolean(remoteApproved || draftApproval?.approved || prev.approved),
+              status: remoteStatus || draftApproval?.status || prev.status || 'Pending Review',
+              refreshing: false,
+            }));
+          }
+
           const savedStep = Number(localDraft?.step || 0);
-          if (savedStep >= 2) {
-            // Land on Review (Step 3) so user verifies all filled data before Payment
+          if (isOnboarded || savedStep >= 3) {
+            if (savedStep === 4 && (remoteApproved || draftApproval?.approved)) {
+              setStep(4);
+            } else {
+              setStep(3);
+            }
+          } else if (savedStep === 2) {
             setStep(2);
-            setResumeNotice('Saved details restored from server. Please review before paying.');
           } else if (savedStep === 1) {
             setStep(1);
-            setResumeNotice('Saved details restored. Continue your document upload.');
-          } else if (hasRemoteData || restoredBiz) {
-            setResumeNotice('Previous details loaded from server. Please verify.');
           }
         }
       } finally {
@@ -560,10 +580,11 @@ export default function BuyerOnboarding({
       answers,
       files,
       certified,
+      approvalInfo,
       updatedAt: Date.now(),
     };
     AsyncStorage.setItem(draftStorageKey, JSON.stringify(payload)).catch(() => {});
-  }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, receipt]);
+  }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, approvalInfo, receipt]);
 
   const isUploadingAny = Object.keys(uploadingDocs).length > 0;
   const activeBuyerCategoryNames = liveBuyerCategories
@@ -647,7 +668,7 @@ export default function BuyerOnboarding({
   const heading = isSeller ? ['Seller profile', 'Required Verification Documents', titles[2], 'Admin Approval', planName] : titles;
   const descriptions = isSeller ? [
     subtitles[0],
-    `Upload verification proofs required for your selected classification${sellerTypes.length > 1 ? 's' : ''} (${sellerTypes.length > 0 ? sellerTypes.join(', ') : 'Selected Category'}). Allowed formats: PDF, JPG, PNG up to 5 MB.`,
+    'Upload required verification proofs (PDF, JPG, PNG up to 5 MB).',
     subtitles[2],
     subtitles[3],
     'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
@@ -861,7 +882,7 @@ export default function BuyerOnboarding({
         ? sellerTypes.some((t) => String(t).trim().toLowerCase() === 'other')
         : String(profile.buyerType || '').trim().toLowerCase() === 'other';
 
-      setApprovalInfo({
+      const nextApprovalInfo = {
         onboarded: true,
         approved: false,
         status: 'Pending Review',
@@ -877,7 +898,33 @@ export default function BuyerOnboarding({
             }
           : null,
         refreshing: false,
-      });
+      };
+      setApprovalInfo(nextApprovalInfo);
+
+      const cache = getSessionCache();
+      if (cache?.user) {
+        cache.user = {
+          ...cache.user,
+          ...(isSeller
+            ? { sellerOnboarded: true, sellerApproved: false, sellerStatus: 'Pending Review' }
+            : { buyerOnboarded: true, buyerApproved: false, buyerStatus: 'Pending Review' }),
+        };
+      }
+      AsyncStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          step: 3,
+          profile,
+          sellerBusinessName,
+          sellerTypes,
+          answers,
+          files,
+          certified,
+          approvalInfo: nextApprovalInfo,
+          updatedAt: Date.now(),
+        })
+      ).catch(() => {});
+
       go(3);
     });
   }
@@ -1155,103 +1202,105 @@ export default function BuyerOnboarding({
 
   return (
     <View style={s.screen}>
-      <ScrollView
-        ref={scroller}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 88 }}
-      >
-        {/* Top Header */}
-        <View style={s.header}>
-          <View style={s.row}>
-            <BrandLogo style={{ width: 148, height: 46 }} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {onChangeRole && (
-                <Pressable
-                  accessibilityRole="button"
-                  style={s.headerPillBtn}
-                  onPress={onChangeRole}
-                >
-                  <Text style={s.headerPillText}>⌂ Home</Text>
-                </Pressable>
-              )}
-              {onLogout && (
-                <Pressable
-                  accessibilityRole="button"
-                  style={s.headerPillBtn}
-                  onPress={onLogout}
-                >
-                  <Text style={s.headerPillText}>↪ Logout</Text>
-                </Pressable>
-              )}
-            </View>
-          </View>
-          <View style={s.row}>
-            <Text style={s.headerTitle}>Create your account</Text>
-            <Text style={s.muted}>Step {step + 1} of 5</Text>
-          </View>
-          {/* 5 Step Navigation Tabs (clickable with validation guard) */}
-          <View style={s.tabs}>
-            {steps.map((name, i) => (
+      {/* Sticky Top Header */}
+      <View style={s.header}>
+        <View style={s.row}>
+          <BrandLogo style={{ width: 148, height: 46 }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {onChangeRole && (
               <Pressable
-                key={name}
-                style={s.tab}
-                onPress={() => {
-                  if (busy || receipt || i === step) return;
-                  const normStatus = String(approvalInfo.status || '').trim().toLowerCase();
-                  const isDeclined = normStatus === 'rejected' || normStatus === 'suspended';
-                  if (i === 4) {
-                    if (approvalInfo.approved) go(4);
-                    return;
-                  }
-                  if (i === 3) {
-                    if (approvalInfo.onboarded) go(3);
-                    return;
-                  }
-                  if (approvalInfo.onboarded && !isDeclined && i < 3) {
-                    return;
-                  }
-                  if (i < step) {
-                    go(i);
-                  } else if (step === 0) {
-                    if (i === 1) continueProfile();
-                    else setError('Please complete Profile Details and Document Upload first.');
-                  } else if (step === 1 && i === 2) {
-                    continueDocuments();
-                  } else if (step === 2 && i === 3) {
-                    proceed();
-                  }
-                }}
+                accessibilityRole="button"
+                style={s.headerPillBtn}
+                onPress={onChangeRole}
               >
-                <View style={[s.track, i <= step && { backgroundColor: green }]} />
-                <Text style={[s.tabText, i === step && s.selected]}>{name}</Text>
+                <Text style={s.headerPillText}>⌂ Home</Text>
               </Pressable>
-            ))}
+            )}
+            {onLogout && (
+              <Pressable
+                accessibilityRole="button"
+                style={s.headerPillBtn}
+                onPress={onLogout}
+              >
+                <Text style={s.headerPillText}>↪ Logout</Text>
+              </Pressable>
+            )}
           </View>
         </View>
+        <View style={s.row}>
+          <Text style={s.headerTitle}>Create your account</Text>
+          <Text style={s.muted}>Step {step + 1} of 5</Text>
+        </View>
+        {/* 5 Step Navigation Tabs (clickable with validation guard) */}
+        <View style={s.tabs}>
+          {steps.map((name, i) => (
+            <Pressable
+              key={name}
+              style={s.tab}
+              onPress={() => {
+                if (busy || receipt || i === step) return;
+                const normStatus = String(approvalInfo.status || '').trim().toLowerCase();
+                const isDeclined = normStatus === 'rejected' || normStatus === 'suspended';
+                if (i === 4) {
+                  if (approvalInfo.approved) go(4);
+                  return;
+                }
+                if (i === 3) {
+                  if (approvalInfo.onboarded) go(3);
+                  return;
+                }
+                if (approvalInfo.onboarded && !isDeclined && i < 3) {
+                  return;
+                }
+                if (i < step) {
+                  go(i);
+                } else if (step === 0) {
+                  if (i === 1) continueProfile();
+                  else setError('Please complete Profile Details and Document Upload first.');
+                } else if (step === 1 && i === 2) {
+                  continueDocuments();
+                } else if (step === 2 && i === 3) {
+                  proceed();
+                }
+              }}
+            >
+              <View style={[s.track, i <= step && { backgroundColor: green }]} />
+              <Text style={[s.tabText, i === step && s.selected]}>{name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
 
+      <ScrollView
+        ref={scroller}
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 104 }}
+      >
         {/* Content Body */}
         <View style={s.content} key={step}>
-          {hydratingDraft && (
-            <View style={s.syncBanner}>
-              <ActivityIndicator size="small" color={green} />
-              <Text style={s.syncBannerText}>
-                Loading your saved details from server before payment...
-              </Text>
-            </View>
-          )}
-          {!hydratingDraft && !!resumeNotice && !receipt && (
-            <View style={s.syncBanner}>
-              <Text style={s.syncBannerText}>✓ {resumeNotice}</Text>
-            </View>
-          )}
           {/* Heading Section */}
           <View style={s.intro}>
             <View style={s.icon}>
-              <Image source={STEP_ICONS[step]} style={s.stepHeaderIcon} resizeMode="contain" />
+              {step === 3 ? (
+                <View style={{ transform: [{ scale: 1.35 }] }}>
+                  <ReviewIcon name="shield" color="#FFFFFF" />
+                </View>
+              ) : (
+                <Image source={STEP_ICONS[step]} style={s.stepHeaderIcon} resizeMode="contain" />
+              )}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{heading[step]}</Text>
-              <Text style={s.subtitle}>{descriptions[step]}</Text>
+              <Text style={s.subtitle}>
+                {step === 3
+                  ? (approvalInfo.approved || ['approved', 'verified'].includes(String(approvalInfo.status || '').trim().toLowerCase()))
+                    ? `Your ${isSeller ? 'Seller' : 'Buyer'} profile and documents have been verified. Proceed to Stage 5 Payment to activate.`
+                    : ['rejected', 'suspended'].includes(String(approvalInfo.status || '').trim().toLowerCase())
+                      ? 'Your submission was not approved by Admin. Edit and resubmit your details.'
+                      : descriptions[step]
+                  : descriptions[step]}
+              </Text>
             </View>
           </View>
 
@@ -1582,45 +1631,100 @@ export default function BuyerOnboarding({
             const normSt = String(approvalInfo.status || '').trim().toLowerCase();
             const isApproved = Boolean(approvalInfo.approved || normSt === 'approved' || normSt === 'verified');
             const isDeclined = normSt === 'rejected' || normSt === 'suspended';
+            const businessDisplayName = isSeller
+              ? (sellerBusinessName || fieldValues.otherSellerName || fieldValues.farmerFarmName || user?.sellerData?.businessName || profile.name || '—')
+              : (fieldValues.businessName || profile.name || user?.name || '—');
+            const classificationDisplay = isSeller
+              ? (sellerTypes.join(', ') || 'Seller')
+              : (profile.buyerType || 'Buyer');
+            const remarksText = approvalInfo.comments || 'Application submitted. Waiting for Admin verification before payment request.';
+
             return (
-              <View style={s.card}>
-                <View style={s.row}>
-                  <Text style={s.cardTitle}>
-                    {isApproved ? 'Admin Approval Complete!' : isDeclined ? 'Verification Declined' : 'Pending Admin Review'}
-                  </Text>
-                  <Text style={s.pill}>
-                    {isApproved ? 'Approved' : isDeclined ? approvalInfo.status : 'Pending'}
-                  </Text>
+              <>
+                <View style={s.card}>
+                  <Text style={s.approvalSectionLabel}>VERIFICATION DECISION</Text>
+                  <View
+                    style={[
+                      s.approvalStatusPill,
+                      isApproved
+                        ? s.approvalStatusPillApproved
+                        : isDeclined
+                          ? s.approvalStatusPillDeclined
+                          : s.approvalStatusPillPending,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        s.approvalStatusDot,
+                        {
+                          backgroundColor: isApproved
+                            ? '#16A34A'
+                            : isDeclined
+                              ? '#DC2626'
+                              : '#D97706',
+                        },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        s.approvalStatusText,
+                        isApproved
+                          ? s.approvalStatusTextApproved
+                          : isDeclined
+                            ? s.approvalStatusTextDeclined
+                            : s.approvalStatusTextPending,
+                      ]}
+                    >
+                      {isApproved
+                        ? 'Admin Approved'
+                        : isDeclined
+                          ? (approvalInfo.status || 'Verification Declined')
+                          : 'Pending Admin Review'}
+                    </Text>
+                  </View>
+
+                  <Detail label="Business / Enterprise" value={businessDisplayName} />
+
+                  <View style={s.detail}>
+                    <View style={s.detailTextCol}>
+                      <Text style={s.detailLabel}>Selected Classification(s)</Text>
+                      <Text style={[s.detailValue, { color: green }]}>{classificationDisplay}</Text>
+                    </View>
+                  </View>
+
+                  {approvalInfo.applicationId ? (
+                    <Detail label="Application Reference" value={approvalInfo.applicationId} />
+                  ) : null}
+
+                  <View style={s.detail}>
+                    <View style={s.detailTextCol}>
+                      <Text style={s.detailLabel}>Membership Fee (Stage 5)</Text>
+                      <Text style={s.detailValue}>
+                        ₹{totalAmount}{' '}
+                        <Text style={s.approvalFeeSub}>(After Approval)</Text>
+                      </Text>
+                    </View>
+                  </View>
+
+                  {approvalInfo.categoryRequest && (
+                    <Detail
+                      label="Custom Request"
+                      value={`${approvalInfo.categoryRequest.requestedName} (${approvalInfo.categoryRequest.status || 'PENDING'})`}
+                    />
+                  )}
+
+                  <View style={s.detail}>
+                    <View style={s.detailTextCol}>
+                      <Text style={s.approvalRemarksLabel}>ADMIN VERIFICATION REMARKS</Text>
+                      <Text style={s.approvalRemarksValue}>{remarksText}</Text>
+                    </View>
+                  </View>
                 </View>
-                <Text style={s.subtitle}>
-                  {isApproved
-                    ? `Your ${isSeller ? 'Seller' : 'Buyer'} profile and documents have been verified. Proceed to Step 5 Payment to activate.`
-                    : isDeclined
-                      ? 'Your submission was not approved by Admin. Edit and resubmit your details.'
-                      : 'Your onboarding details are under Admin verification. Once approved, Step 5 Payment will unlock.'}
-                </Text>
 
-                <Detail
-                  label="Classification"
-                  value={isSeller ? (sellerTypes.join(', ') || 'Seller') : (profile.buyerType || 'Buyer')}
-                />
-                {approvalInfo.applicationId ? (
-                  <Detail label="Application Reference" value={approvalInfo.applicationId} />
-                ) : null}
-                {approvalInfo.categoryRequest && (
-                  <Detail
-                    label="Custom Request"
-                    value={`${approvalInfo.categoryRequest.requestedName} (${approvalInfo.categoryRequest.status || 'PENDING'})`}
-                  />
-                )}
-                {approvalInfo.comments ? (
-                  <Detail label="Admin Remarks" value={approvalInfo.comments} />
-                ) : null}
-
-                <View style={{ marginTop: 18, gap: 10 }}>
+                <View style={s.approvalFooter}>
                   {isApproved ? (
                     <Action onPress={() => go(4)}>
-                      Proceed to Payment (Step 5)  →
+                      Proceed to Payment (Stage 5)  →
                     </Action>
                   ) : isDeclined ? (
                     <Action onPress={() => go(0)}>
@@ -1628,11 +1732,17 @@ export default function BuyerOnboarding({
                     </Action>
                   ) : (
                     <Action disabled={approvalInfo.refreshing} onPress={refreshApprovalStatus}>
-                      {approvalInfo.refreshing ? 'Checking Status…' : 'Refresh Approval Status'}
+                      {approvalInfo.refreshing ? 'Checking Status…' : '↻  Refresh Approval Status'}
                     </Action>
                   )}
+
+                  {onChangeRole ? (
+                    <Action secondary disabled={approvalInfo.refreshing} onPress={onChangeRole}>
+                      ←  Back to Role Switcher
+                    </Action>
+                  ) : null}
                 </View>
-              </View>
+              </>
             );
           })()}
 
@@ -1927,8 +2037,9 @@ const s = StyleSheet.create({
   },
   header: {
     backgroundColor: '#FBFCF8',
-    padding: 16,
-    gap: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
     borderBottomWidth: 1,
     borderColor: '#dbe2d3',
   },
@@ -1944,7 +2055,7 @@ const s = StyleSheet.create({
     gap: 10,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
     color: green,
   },
@@ -1979,6 +2090,7 @@ const s = StyleSheet.create({
     fontSize: 12,
     color: '#475569',
     fontWeight: '500',
+    textAlign: 'center',
   },
   selected: {
     color: green,
@@ -1989,63 +2101,65 @@ const s = StyleSheet.create({
     maxWidth: 580,
     alignSelf: 'center',
     padding: 18,
-    paddingTop: 24,
+    paddingTop: 20,
   },
   intro: {
     flexDirection: 'row',
-    gap: 14,
-    marginBottom: 24,
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 20,
   },
   icon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: green,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 2,
   },
   stepHeaderIcon: {
-    width: 24,
-    height: 24,
+    width: 22,
+    height: 22,
   },
   iconText: {
     color: 'white',
-    fontSize: 22,
+    fontSize: 20,
   },
   title: {
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 21,
+    lineHeight: 26,
     fontWeight: '900',
     color: green,
   },
   subtitle: {
     color: '#526077',
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 4,
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginTop: 2,
   },
   section: {
     borderTopWidth: 1,
     borderColor: '#dce2db',
-    paddingTop: 18,
-    marginVertical: 12,
+    paddingTop: 14,
+    marginVertical: 10,
     color: green,
-    fontSize: 17,
+    fontSize: 15.5,
     fontWeight: '800',
   },
   field: {
-    marginBottom: 16,
+    marginBottom: 14,
     gap: 6,
   },
   label: {
-    fontSize: 15,
-    color: '#202c3e',
+    fontSize: 13.5,
+    color: '#1F2937',
     fontWeight: '700',
   },
   value: {
-    color: '#202c3e',
-    fontSize: 15,
-    lineHeight: 21,
+    color: '#1F2937',
+    fontSize: 14,
+    lineHeight: 20,
   },
   chevron: {
     fontSize: 16,
@@ -2053,25 +2167,25 @@ const s = StyleSheet.create({
     fontWeight: '700',
   },
   input: {
-    paddingHorizontal: 16,
-    minHeight: 50,
-    borderRadius: 14,
+    paddingHorizontal: 14,
+    minHeight: 46,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#cbd3dc',
+    borderColor: '#D1D5DB',
     backgroundColor: 'white',
-    fontSize: 16,
-    color: '#172438',
+    fontSize: 14,
+    color: '#111827',
   },
   button: {
     backgroundColor: green,
-    minHeight: 54,
-    borderRadius: 14,
+    minHeight: 48,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 14,
   },
   buttonText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: 'white',
   },
@@ -2082,7 +2196,7 @@ const s = StyleSheet.create({
   linkText: {
     fontWeight: '700',
     color: green,
-    fontSize: 15,
+    fontSize: 14,
   },
   footer: {
     borderTopWidth: 1,
@@ -2095,12 +2209,12 @@ const s = StyleSheet.create({
     backgroundColor: 'white',
     borderWidth: 1,
     borderColor: '#e0e5ec',
-    borderRadius: 20,
-    padding: 20,
-    marginBottom: 18,
+    borderRadius: 16,
+    padding: 18,
+    marginBottom: 14,
   },
   cardTitle: {
-    fontSize: 18,
+    fontSize: 16.5,
     color: '#182237',
     fontWeight: '800',
   },
@@ -2130,31 +2244,31 @@ const s = StyleSheet.create({
     fontSize: 28,
   },
   center: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 18,
     textAlign: 'center',
     color: '#626e82',
     marginTop: 4,
   },
   muted: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: '#546176',
   },
   detail: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 13,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    borderRadius: 16,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     marginTop: 10,
   },
   detailIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     backgroundColor: '#ECFDF5',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2165,14 +2279,85 @@ const s = StyleSheet.create({
     gap: 2,
   },
   detailLabel: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: '#9CA3AF',
     fontWeight: '500',
   },
   detailValue: {
-    fontSize: 15,
+    fontSize: 14,
     color: '#111827',
     fontWeight: '700',
+  },
+  approvalSectionLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  approvalStatusPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    marginBottom: 6,
+  },
+  approvalStatusPillPending: {
+    backgroundColor: '#FEF3C7',
+  },
+  approvalStatusPillApproved: {
+    backgroundColor: '#DCFCE7',
+  },
+  approvalStatusPillDeclined: {
+    backgroundColor: '#FEE2E2',
+  },
+  approvalStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  approvalStatusText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  approvalStatusTextPending: {
+    color: '#92400E',
+  },
+  approvalStatusTextApproved: {
+    color: '#166534',
+  },
+  approvalStatusTextDeclined: {
+    color: '#991B1B',
+  },
+  approvalFeeSub: {
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: '#6B7280',
+  },
+  approvalRemarksLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#6B7280',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  approvalRemarksValue: {
+    fontSize: 13.5,
+    color: '#374151',
+    fontWeight: '500',
+    lineHeight: 19,
+  },
+  approvalFooter: {
+    borderTopWidth: 1,
+    borderColor: '#E5E7EB',
+    paddingTop: 18,
+    marginTop: 4,
+    gap: 8,
   },
   pill: {
     color: 'white',
@@ -2184,14 +2369,14 @@ const s = StyleSheet.create({
     fontWeight: '700',
   },
   price: {
-    fontSize: 28,
+    fontSize: 24,
     fontWeight: '900',
     color: green,
   },
   planTitle: {
-    fontSize: 20,
+    fontSize: 17.5,
     fontWeight: '800',
-    marginTop: 16,
+    marginTop: 14,
     color: '#182237',
   },
   benefit: {
@@ -2246,20 +2431,20 @@ const s = StyleSheet.create({
     gap: 8,
   },
   classificationTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '700',
     color: '#111827',
     flexShrink: 1,
   },
   classificationPill: {
     backgroundColor: '#D1FAE5',
-    paddingHorizontal: 13,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   classificationPillText: {
     color: '#065F46',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   classificationPillsWrap: {
