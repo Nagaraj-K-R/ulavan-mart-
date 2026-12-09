@@ -11,6 +11,7 @@ import buyerRoutes from './buyer.routes.js';
 import productRoutes from './product.routes.js';
 import categoryRoutes from './category.routes.js';
 import enquiryRoutes from './enquiry.routes.js';
+import heroBannerRoutes from './heroBanner.routes.js';
 
 
 const router = Router();
@@ -35,6 +36,8 @@ v1Router.use('/buyer', buyerRoutes);
 v1Router.use('/enquiries', enquiryRoutes);
 v1Router.use('/documents', documentRoutes);
 v1Router.use('/categories', categoryRoutes); // Unified Categories: /api/v1/categories
+v1Router.use('/hero-banners', heroBannerRoutes);
+v1Router.use('/admin/hero-banners', heroBannerRoutes);
 v1Router.use('/', authRoutes); // Fallback: /api/v1/register, /api/v1/login
 
 
@@ -56,6 +59,8 @@ router.use('/buyer', buyerRoutes);
 router.use('/enquiries', enquiryRoutes);
 router.use('/documents', documentRoutes);
 router.use('/categories', categoryRoutes); // Unified Categories: /api/categories
+router.use('/hero-banners', heroBannerRoutes);
+router.use('/admin/hero-banners', heroBannerRoutes);
 router.use('/', authRoutes); // Fallback: /api/register, /api/login
 
 export default router;

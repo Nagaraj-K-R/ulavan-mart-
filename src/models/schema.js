@@ -429,3 +429,19 @@ export const categoryRequests = pgTable('category_requests', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+/**
+ * 17. Product Reviews Table (Buyer ratings & comments on Seller products)
+ */
+export const productReviews = pgTable('product_reviews', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  productId: varchar('product_id', { length: 64 }).references(() => products.id, { onDelete: 'cascade' }).notNull(),
+  sellerId: varchar('seller_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  buyerId: varchar('buyer_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  buyerName: varchar('buyer_name', { length: 150 }).notNull(),
+  buyerLocation: varchar('buyer_location', { length: 150 }),
+  rating: integer('rating').notNull(),
+  comment: text('comment').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

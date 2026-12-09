@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { eq, desc, asc, inArray } from 'drizzle-orm';
+import { eq, and, desc, asc, inArray } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import {
   enquiries,
@@ -49,6 +49,38 @@ export const createEnquiryWithMessage = async (data) => {
     .returning();
 
   return { enquiry: created, messages: [firstMsg] };
+};
+
+/**
+ * Find existing enquiry thread for a Buyer + Seller + Product combination
+ */
+export const findExistingThread = async ({ buyerId, sellerId, productId }) => {
+  if (!buyerId || !sellerId || !productId) return null;
+  const [row] = await db
+    .select()
+    .from(enquiries)
+    .where(
+      and(
+        eq(enquiries.buyerId, buyerId),
+        eq(enquiries.sellerId, sellerId),
+        eq(enquiries.productId, productId)
+      )
+    )
+    .orderBy(desc(enquiries.updatedAt))
+    .limit(1);
+  return row || null;
+};
+
+/**
+ * Fetch all messages for a given enquiry ID
+ */
+export const findMessagesByEnquiryId = async (enquiryId) => {
+  if (!enquiryId) return [];
+  return db
+    .select()
+    .from(enquiryMessages)
+    .where(eq(enquiryMessages.enquiryId, enquiryId))
+    .orderBy(asc(enquiryMessages.createdAt));
 };
 
 /**

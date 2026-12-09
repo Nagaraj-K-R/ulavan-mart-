@@ -35,6 +35,7 @@ export const getUserStatusService = async (userId) => {
   }
 
   const sellerState = await profileRepository.getSellerApprovalState(userId, user);
+  const buyerState = await profileRepository.getBuyerApprovalState(userId, user);
   const buyerProfile = await profileRepository.findBuyerByUserId(userId);
   const buyerApp = !user.buyerPaid && !buyerProfile
     ? await applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER')
@@ -50,9 +51,12 @@ export const getUserStatusService = async (userId) => {
     sellerState.sellerStatus !== 'Approved'
   );
   const sellerPaymentRequested = Boolean(sellerState.sellerApproved && !user.sellerPaid);
+  const buyerPaymentRequested = Boolean(buyerState.buyerApproved && !user.buyerPaid);
   const hasBuyerDraft = Boolean(
+    !user.buyerOnboarded &&
     !user.buyerPaid &&
-    (buyerProfile || buyerApp || user.buyerOnboarded)
+    (buyerState.hasBuyerProfile || buyerProfile || buyerApp) &&
+    buyerState.buyerStatus !== 'Approved'
   );
 
   const statusPayload = {
@@ -71,6 +75,9 @@ export const getUserStatusService = async (userId) => {
     sellerApproved: Boolean(sellerState.sellerApproved),
     sellerStatus: sellerState.sellerStatus,
     sellerPaymentRequested,
+    buyerApproved: Boolean(buyerState.buyerApproved),
+    buyerStatus: buyerState.buyerStatus,
+    buyerPaymentRequested,
     hasSellerDraft,
     hasBuyerDraft,
     buyerOnboarded: Boolean(user.buyerOnboarded),
@@ -198,6 +205,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     (await planRepository.getDefaultPlan('BUYER'));
   const buyerPayableAmount = Math.round(Number(buyerPlan?.priceInPaise || 36500) / 100);
 
+  const latestBuyerCategoryRequest = await categoryRequestRepository.findLatestByUserId(userId);
   const buyerUnpacked = buyerProfile?.categoryDetails
     ? flattenSellerCategoryDetails(buyerProfile.categoryDetails)
     : {};
@@ -205,6 +213,12 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     ...(buyerProfile || {}),
     ...buyerUnpacked,
     ...(latestApp?.profilePayload && typeof latestApp.profilePayload === 'object' ? latestApp.profilePayload : {}),
+    ...(latestBuyerCategoryRequest?.requestedName && !latestApp?.profilePayload?.otherCategoryName
+      ? { otherCategoryName: latestBuyerCategoryRequest.requestedName }
+      : {}),
+    ...(latestBuyerCategoryRequest?.description && !latestApp?.profilePayload?.otherCategoryDescription
+      ? { otherCategoryDescription: latestBuyerCategoryRequest.description }
+      : {}),
   };
 
   return {
@@ -217,6 +231,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
       buyerData: mergedBuyerData,
       documents: docsMap,
       payableAmount: buyerPayableAmount,
+      categoryRequest: latestBuyerCategoryRequest || null,
     },
   };
 };

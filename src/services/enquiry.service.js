@@ -60,6 +60,34 @@ export const createEnquiryService = async ({
     sellerId: resolvedSellerId,
   });
 
+  if (productId) {
+    const existing = await enquiryRepository.findExistingThread({
+      buyerId,
+      sellerId: resolvedSellerId,
+      productId,
+    });
+    if (existing) {
+      await enquiryRepository.appendMessage({
+        enquiryId: existing.id,
+        senderId: buyerId,
+        senderRole: 'BUYER',
+        message: cleanMessage,
+        nextStatus: 'SENT',
+      });
+      const allMessages = await enquiryRepository.findMessagesByEnquiryId(existing.id);
+      return {
+        success: true,
+        alreadyUnlocked,
+        reusedThread: true,
+        access: accessState,
+        data: {
+          ...existing,
+          messages: allMessages,
+        },
+      };
+    }
+  }
+
   const { enquiry, messages } = await enquiryRepository.createEnquiryWithMessage({
     buyerId,
     sellerId: resolvedSellerId,

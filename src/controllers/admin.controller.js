@@ -137,6 +137,29 @@ export const resolveSellerCategoryRequest = async (req, res) => {
   }
 };
 
+export const resolveBuyerCategoryRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await adminService.resolveBuyerCategoryRequestService(id, req.body || {}, req.user || null);
+    return res.status(200).json({
+      success: true,
+      message:
+        result.action === 'REJECT'
+          ? 'Custom buyer classification request rejected and buyer application declined.'
+          : result.action === 'CREATE_NEW'
+            ? `New buyer category "${result.category?.name}" created and buyer approved.`
+            : `Mapped custom request to "${result.category?.name}" and approved buyer.`,
+      data: result,
+    });
+  } catch (err) {
+    console.error('[ADMIN RESOLVE BUYER CATEGORY REQUEST ERROR]', err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to resolve custom buyer category request.',
+    });
+  }
+};
+
 /**
  * Controller: Get all payments with user details for Admin Portal
  * @route GET /api/v1/admin/payments

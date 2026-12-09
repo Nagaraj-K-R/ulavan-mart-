@@ -42,8 +42,15 @@ export const getBuyerAccessState = async (buyerId) => {
     .where(eq(buyerSellerAccess.buyerId, buyerId))
     .orderBy(desc(buyerSellerAccess.createdAt));
 
+  const planStartedAt = profile?.categoryDetails?.planStartedAt
+    ? new Date(profile.categoryDetails.planStartedAt)
+    : null;
+  const currentCycleRows = planStartedAt
+    ? accessedRows.filter((r) => r.createdAt && new Date(r.createdAt).getTime() >= planStartedAt.getTime())
+    : accessedRows;
+
   const sellerSlotsLimit = Number(profile?.sellerSlotsLimit || 10);
-  const usedSlots = accessedRows.length;
+  const usedSlots = currentCycleRows.length;
   const remainingSlots = Math.max(0, sellerSlotsLimit - usedSlots);
 
   const nowMs = Date.now();
@@ -61,7 +68,8 @@ export const getBuyerAccessState = async (buyerId) => {
     sellerSlotsLimit,
     usedSlots,
     remainingSlots,
-    unlockedSellerIds: accessedRows.map((r) => r.sellerId),
+    unlockedSellerIds: currentCycleRows.map((r) => r.sellerId),
+    planStartedAt: profile?.categoryDetails?.planStartedAt || null,
     planExpiresAt: profile?.planExpiresAt || null,
     daysRemaining,
     isExpired,
@@ -94,36 +102,48 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
 
   const accessState = await getBuyerAccessState(buyerId);
 
-  if (existing) {
-    return { alreadyUnlocked: true, accessState };
-  }
-
   if (accessState.isExpired) {
-    const error = new Error('Your Buyer access plan has expired. Please renew your plan to contact Sellers.');
+    const error = new Error('Your 1-month Buyer access plan has expired. Please pay ₹365 to renew for this month.');
     error.statusCode = 403;
     error.code = 'BUYER_PLAN_EXPIRED';
     throw error;
   }
 
+  const planStartedAtMs = accessState.planStartedAt ? new Date(accessState.planStartedAt).getTime() : null;
+  const isExistingInCurrentCycle =
+    existing &&
+    (!planStartedAtMs || (existing.createdAt && new Date(existing.createdAt).getTime() >= planStartedAtMs));
+
+  if (isExistingInCurrentCycle) {
+    return { alreadyUnlocked: true, accessState };
+  }
+
   if (accessState.remainingSlots <= 0) {
     const error = new Error(
-      `You have used all ${accessState.sellerSlotsLimit} Seller access slots. Unlock +10 additional Sellers for ₹10.`
+      `You have used all ${accessState.sellerSlotsLimit} Seller access slots for this month. Unlock +10 additional Sellers for ₹10.`
     );
     error.statusCode = 403;
     error.code = 'SELLER_SLOTS_EXHAUSTED';
     throw error;
   }
 
-  await db
-    .insert(buyerSellerAccess)
-    .values({
-      id: `bsa_${crypto.randomUUID().slice(0, 12)}`,
-      buyerId,
-      sellerId,
-      paymentId,
-      createdAt: new Date(),
-    })
-    .onConflictDoNothing();
+  if (existing) {
+    await db
+      .update(buyerSellerAccess)
+      .set({ createdAt: new Date(), paymentId })
+      .where(eq(buyerSellerAccess.id, existing.id));
+  } else {
+    await db
+      .insert(buyerSellerAccess)
+      .values({
+        id: `bsa_${crypto.randomUUID().slice(0, 12)}`,
+        buyerId,
+        sellerId,
+        paymentId,
+        createdAt: new Date(),
+      })
+      .onConflictDoNothing();
+  }
 
   const updatedState = await getBuyerAccessState(buyerId);
   return { alreadyUnlocked: false, accessState: updatedState };

@@ -316,20 +316,115 @@ export const findAllBuyersWithUserDetails = async () => {
 };
 
 /**
- * Update buyer profile by profile ID
+ * Find buyer profile by profile ID
+ * @param {string} id
+ * @returns {Promise<object|null>}
+ */
+export const findBuyerById = async (id) => {
+  const [profile] = await db
+    .select()
+    .from(buyerProfiles)
+    .where(eq(buyerProfiles.id, id))
+    .limit(1);
+  return profile || null;
+};
+
+/**
+ * Update buyer profile by profile ID (and optionally status in categoryDetails & application)
  * @param {string} id
  * @param {object} updateData
  * @returns {Promise<object|null>}
  */
-export const updateBuyerById = async (id, updateData) => {
+export const updateBuyerById = async (id, updateData = {}) => {
+  const cleanId = String(id || '').trim();
+  const [existing] = await db
+    .select()
+    .from(buyerProfiles)
+    .where(eq(buyerProfiles.id, cleanId))
+    .limit(1);
+
+  if (!existing) return null;
+
+  const { status, comments, ...profileFields } = updateData;
+  const now = new Date();
+  const nextDetails = {
+    ...(existing.categoryDetails || {}),
+    ...(profileFields.categoryDetails || {}),
+  };
+
+  if (status) {
+    nextDetails.adminStatus = status;
+  }
+
+  const updatePayload = {
+    ...(profileFields.buyerType !== undefined ? { buyerType: profileFields.buyerType } : {}),
+    ...(profileFields.buyerCategoryId !== undefined ? { buyerCategoryId: profileFields.buyerCategoryId } : {}),
+    ...(profileFields.businessName !== undefined ? { businessName: profileFields.businessName } : {}),
+    ...(profileFields.district !== undefined ? { district: profileFields.district } : {}),
+    ...(profileFields.city !== undefined ? { city: profileFields.city } : {}),
+    ...(profileFields.pinCode !== undefined ? { pinCode: profileFields.pinCode } : {}),
+    ...(profileFields.address !== undefined ? { address: profileFields.address } : {}),
+    categoryDetails: nextDetails,
+    updatedAt: now,
+  };
+
   const [updated] = await db
     .update(buyerProfiles)
-    .set({
-      ...updateData,
-      updatedAt: new Date(),
-    })
-    .where(eq(buyerProfiles.id, id))
+    .set(updatePayload)
+    .where(eq(buyerProfiles.id, existing.id))
     .returning();
+
+  if (status && existing.userId) {
+    const normalizedAppStatus =
+      status === 'Approved'
+        ? 'APPROVED'
+        : status === 'Rejected'
+          ? 'REJECTED'
+          : status === 'Suspended'
+            ? 'SUSPENDED'
+            : 'PENDING_REVIEW';
+
+    const existingApps = await db
+      .select({ id: applications.id })
+      .from(applications)
+      .where(and(eq(applications.userId, existing.userId), eq(applications.role, 'BUYER')))
+      .limit(1);
+
+    const resolvedAdminComments =
+      comments ||
+      (status === 'Approved'
+        ? 'Buyer profile verified & approved by Admin. Please complete activation payment to access the marketplace.'
+        : status === 'Rejected'
+          ? 'Buyer application declined by Admin.'
+          : status === 'Suspended'
+            ? 'Buyer account suspended by Admin.'
+            : `Buyer status updated to ${status} by Admin.`);
+
+    if (existingApps.length > 0) {
+      await db
+        .update(applications)
+        .set({
+          overallStatus: normalizedAppStatus,
+          adminComments: resolvedAdminComments,
+          updatedAt: now,
+        })
+        .where(and(eq(applications.userId, existing.userId), eq(applications.role, 'BUYER')));
+    } else {
+      await db.insert(applications).values({
+        id: `US_BUYER_${crypto.randomInt(100000, 999999)}`,
+        userId: existing.userId,
+        role: 'BUYER',
+        subType: updated?.buyerType || 'Individual',
+        profilePayload: {},
+        documents: {},
+        overallStatus: normalizedAppStatus,
+        adminComments: resolvedAdminComments,
+        submittedAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
   return updated || null;
 };
 
@@ -650,6 +745,75 @@ export const getSellerApprovalState = async (userId, userRecord = null) => {
     hasSellerProfile: true,
     sellerApproved: sellerStatus === 'Approved',
     sellerStatus,
+  };
+};
+
+/**
+ * Resolve authoritative buyer onboarding & Admin approval status for a userId.
+ * Returns { hasBuyerProfile, buyerApproved, buyerStatus }.
+ * A buyer is approved ONLY if Admin set status to Approved / APPROVED.
+ */
+export const getBuyerApprovalState = async (userId, userRecord = null) => {
+  const [buyerProfile, buyerAppRows] = await Promise.all([
+    findBuyerByUserId(userId),
+    db
+      .select({
+        id: applications.id,
+        overallStatus: applications.overallStatus,
+      })
+      .from(applications)
+      .where(
+        and(
+          eq(applications.userId, userId),
+          eq(applications.role, 'BUYER')
+        )
+      )
+      .orderBy(desc(applications.submittedAt))
+      .limit(1),
+  ]);
+
+  const buyerApp = buyerAppRows[0] || null;
+  const hasBuyerProfile = Boolean(
+    userRecord?.buyerOnboarded ||
+    userRecord?.buyerPaid ||
+    buyerProfile ||
+    buyerApp
+  );
+
+  if (!hasBuyerProfile) {
+    return {
+      hasBuyerProfile: false,
+      buyerApproved: false,
+      buyerStatus: null,
+    };
+  }
+
+  const adminStatusRaw = buyerProfile?.categoryDetails?.adminStatus;
+  const appStatusRaw = buyerApp?.overallStatus
+    ? String(buyerApp.overallStatus).toUpperCase()
+    : null;
+
+  let buyerStatus = 'Pending Review';
+  if (adminStatusRaw) {
+    buyerStatus = adminStatusRaw;
+  } else if (appStatusRaw === 'APPROVED') {
+    buyerStatus = 'Approved';
+  } else if (appStatusRaw === 'REJECTED') {
+    buyerStatus = 'Rejected';
+  } else if (appStatusRaw === 'SUSPENDED') {
+    buyerStatus = 'Suspended';
+  } else if (appStatusRaw === 'PENDING_REVIEW') {
+    buyerStatus = 'Pending Review';
+  } else if (appStatusRaw === 'PAYMENT_PENDING') {
+    buyerStatus = 'PAYMENT_PENDING';
+  } else if (userRecord?.buyerPaid) {
+    buyerStatus = 'Approved';
+  }
+
+  return {
+    hasBuyerProfile: true,
+    buyerApproved: buyerStatus === 'Approved',
+    buyerStatus,
   };
 };
 

@@ -927,6 +927,22 @@ export const initAllTables = async () => {
       );
       CREATE INDEX IF NOT EXISTS idx_category_requests_user_id ON public.category_requests(user_id);
       CREATE INDEX IF NOT EXISTS idx_category_requests_status ON public.category_requests(status);
+
+      CREATE TABLE IF NOT EXISTS public.hero_banners (
+        id VARCHAR(80) PRIMARY KEY,
+        title VARCHAR(200) NOT NULL,
+        subtitle TEXT NOT NULL DEFAULT '',
+        cta_text VARCHAR(100) NOT NULL DEFAULT 'Explore Now',
+        cta_category VARCHAR(120) NOT NULL DEFAULT '',
+        text_color VARCHAR(30) NOT NULL DEFAULT '#FFFFFF',
+        bg_image_url TEXT NOT NULL DEFAULT '',
+        side_media_url TEXT NOT NULL DEFAULT '',
+        side_media_type VARCHAR(20) NOT NULL DEFAULT 'image',
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `);
 
     console.log('[DATABASE] Migration completed successfully in Supabase.');

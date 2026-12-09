@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { eq, and, desc, ilike, or, sql } from 'drizzle-orm';
-import { db } from '../config/db.js';
-import { products, productCategories, sellerProfiles, users } from '../models/schema.js';
+import { eq, and, desc, ilike, or, inArray, sql } from 'drizzle-orm';
+import { db, queryClient } from '../config/db.js';
+import { products, productCategories, productReviews, sellerProfiles, buyerProfiles, users } from '../models/schema.js';
 
 /**
  * Repository: Product Data Access Layer
@@ -157,12 +157,15 @@ export const updateStatus = async (id, statusData = {}, sellerId = null) => {
   return updated || null;
 };
 
+const PUBLIC_VISIBLE_STATUSES = ['APPROVED', 'PUBLISHED'];
+
 const mapPublicProductRow = (row) => {
   const p = row.product || row;
   const sellerDisplayName =
     row.sellerBusinessName?.trim() || row.sellerUserName?.trim() || 'Verified Seller';
   return {
     ...p,
+    sellerId: p.sellerId,
     sellerName: sellerDisplayName,
     sellerType: row.sellerType || 'Seller',
     sellerDistrict: row.sellerDistrict || p.originLocation?.placeOfOrigin || '',
@@ -172,17 +175,21 @@ const mapPublicProductRow = (row) => {
 };
 
 /**
- * Public Marketplace Listing: Fetch ONLY Approved / Published products joined with Seller info
+ * Public Marketplace Listing: Fetch Seller-submitted & Approved/Published products joined with Seller info
  * @param {object} [filters]
  * @returns {Promise<Array<object>>}
  */
 export const findPublicApproved = async (filters = {}) => {
   const conditions = [
-    or(eq(products.status, 'APPROVED'), eq(products.status, 'PUBLISHED'))
+    inArray(products.status, PUBLIC_VISIBLE_STATUSES)
   ];
 
   if (filters.category && filters.category !== 'All' && filters.category !== 'All categories') {
     conditions.push(eq(products.category, filters.category));
+  }
+
+  if (filters.subcategory && filters.subcategory !== 'All') {
+    conditions.push(eq(products.subcategory, filters.subcategory));
   }
 
   if (filters.search && filters.search.trim()) {
@@ -191,7 +198,8 @@ export const findPublicApproved = async (filters = {}) => {
       or(
         ilike(products.name, term),
         ilike(products.productType, term),
-        ilike(products.subcategory, term)
+        ilike(products.subcategory, term),
+        ilike(products.category, term)
       )
     );
   }
@@ -214,6 +222,54 @@ export const findPublicApproved = async (filters = {}) => {
 
   let mapped = rows.map(mapPublicProductRow);
 
+  // Attach live review ratings & counts from product_reviews
+  if (mapped.length > 0) {
+    try {
+      await ensureProductReviewsTable();
+      const prodIds = mapped.map((p) => p.id);
+      const revRows = await db
+        .select({
+          productId: productReviews.productId,
+          rating: productReviews.rating,
+        })
+        .from(productReviews)
+        .where(inArray(productReviews.productId, prodIds));
+
+      const statsMap = new Map();
+      for (const r of revRows) {
+        const cur = statsMap.get(r.productId) || { sum: 0, count: 0 };
+        cur.sum += Number(r.rating || 0);
+        cur.count += 1;
+        statsMap.set(r.productId, cur);
+      }
+      mapped = mapped.map((p) => {
+        const st = statsMap.get(p.id);
+        return {
+          ...p,
+          averageRating: st && st.count > 0 ? Number((st.sum / st.count).toFixed(1)) : 0,
+          reviewCount: st ? st.count : 0,
+        };
+      });
+    } catch {
+      mapped = mapped.map((p) => ({ ...p, averageRating: 0, reviewCount: 0 }));
+    }
+  }
+
+  if (filters.location && !['All', 'All Locations', 'All India'].includes(filters.location)) {
+    const locTerm = String(filters.location).trim().toLowerCase();
+    mapped = mapped.filter((p) => {
+      const candidates = [
+        p.sellerDistrict,
+        p.sellerVillage,
+        p.originLocation?.placeOfOrigin,
+        p.originLocation?.productionLocation,
+      ]
+        .filter(Boolean)
+        .map((v) => String(v).toLowerCase());
+      return candidates.some((c) => c.includes(locTerm));
+    });
+  }
+
   if (filters.availability && filters.availability !== 'All') {
     mapped = mapped.filter((p) => {
       const avail = p.moq?.availability || '';
@@ -225,7 +281,7 @@ export const findPublicApproved = async (filters = {}) => {
 };
 
 /**
- * Fetch a single Approved / Published marketplace product joined with Seller info
+ * Fetch a single Public Marketplace product joined with Seller info
  * @param {string} productId
  * @returns {Promise<object|null>}
  */
@@ -247,12 +303,47 @@ export const findPublicById = async (productId) => {
     .where(
       and(
         eq(products.id, productId),
-        or(eq(products.status, 'APPROVED'), eq(products.status, 'PUBLISHED'))
+        inArray(products.status, PUBLIC_VISIBLE_STATUSES)
       )
     )
     .limit(1);
 
   return rows[0] ? mapPublicProductRow(rows[0]) : null;
+};
+
+/**
+ * Admin Listing: Fetch ALL seller products across all statuses joined with Seller info
+ */
+export const findAllForAdmin = async (filters = {}) => {
+  const conditions = [];
+  if (filters.status && filters.status !== 'All') {
+    conditions.push(eq(products.status, String(filters.status).toUpperCase()));
+  }
+  const query = db
+    .select({
+      product: products,
+      sellerBusinessName: sellerProfiles.businessName,
+      sellerType: sellerProfiles.sellerType,
+      sellerDistrict: sellerProfiles.district,
+      sellerVillage: sellerProfiles.village,
+      sellerUserName: users.name,
+      sellerEmail: users.email,
+      sellerMobile: users.mobile,
+      sellerOnboarded: users.sellerOnboarded,
+    })
+    .from(products)
+    .leftJoin(sellerProfiles, eq(products.sellerId, sellerProfiles.userId))
+    .leftJoin(users, eq(products.sellerId, users.id));
+
+  const rows = conditions.length > 0
+    ? await query.where(and(...conditions)).orderBy(desc(products.createdAt))
+    : await query.orderBy(desc(products.createdAt));
+
+  return rows.map((row) => ({
+    ...mapPublicProductRow(row),
+    sellerEmail: row.sellerEmail || '',
+    sellerMobile: row.sellerMobile || '',
+  }));
 };
 
 /**
@@ -269,4 +360,100 @@ export const getActiveCategories = async () => {
     .from(productCategories)
     .where(eq(productCategories.isActive, true))
     .orderBy(productCategories.name);
+};
+
+let reviewsTableEnsured = false;
+const ensureProductReviewsTable = async () => {
+  if (reviewsTableEnsured) return;
+  await queryClient.unsafe(`
+    CREATE TABLE IF NOT EXISTS public.product_reviews (
+      id VARCHAR(64) PRIMARY KEY,
+      product_id VARCHAR(64) NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+      seller_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      buyer_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      buyer_name VARCHAR(150) NOT NULL,
+      buyer_location VARCHAR(150),
+      rating INTEGER NOT NULL,
+      comment TEXT NOT NULL,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+    );
+  `);
+  reviewsTableEnsured = true;
+};
+
+/**
+ * Fetch all reviews + rating summary for a product
+ */
+export const getProductReviews = async (productId) => {
+  await ensureProductReviewsTable();
+  const rows = await db
+    .select()
+    .from(productReviews)
+    .where(eq(productReviews.productId, productId))
+    .orderBy(desc(productReviews.updatedAt));
+
+  const totalCount = rows.length;
+  const sum = rows.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+  const averageRating = totalCount > 0 ? Number((sum / totalCount).toFixed(1)) : 0;
+
+  const distribution = [5, 4, 3, 2, 1].map((star) => {
+    const count = rows.filter((r) => Number(r.rating) === star).length;
+    const percent = totalCount > 0 ? Math.round((count / totalCount) * 100) : 0;
+    return { star, count, percent };
+  });
+
+  return {
+    averageRating,
+    totalCount,
+    distribution,
+    reviews: rows,
+  };
+};
+
+/**
+ * Insert or update a Buyer's review for a product
+ */
+export const upsertProductReview = async ({ productId, buyerId, rating, comment }) => {
+  await ensureProductReviewsTable();
+
+  const product = await findById(productId);
+  if (!product) {
+    const err = new Error('Product not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const [buyerUser] = await db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(eq(users.id, buyerId))
+    .limit(1);
+
+  const [buyerProf] = await db
+    .select({ businessName: buyerProfiles.businessName, city: buyerProfiles.city, district: buyerProfiles.district })
+    .from(buyerProfiles)
+    .where(eq(buyerProfiles.userId, buyerId))
+    .limit(1);
+
+  const buyerName = buyerProf?.businessName?.trim() || buyerUser?.name?.trim() || 'Verified Buyer';
+  const buyerLocation = [buyerProf?.city, buyerProf?.district].filter(Boolean).join(', ') || 'India';
+  const cleanRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 5)));
+  const cleanComment = String(comment || '').trim();
+  const now = new Date();
+
+  await db.insert(productReviews).values({
+    id: `REV_${Date.now()}_${crypto.randomInt(1000, 9999)}`,
+    productId,
+    sellerId: product.sellerId,
+    buyerId,
+    buyerName,
+    buyerLocation,
+    rating: cleanRating,
+    comment: cleanComment,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return getProductReviews(productId);
 };

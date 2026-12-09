@@ -187,6 +187,9 @@ export const getAllBuyersService = async () => {
     profileRepository.findAllBuyersWithUserDetails(),
     paymentRepository.findAllWithUsers().catch(() => []),
   ]);
+  const buyerCategoryRequestByUser = await categoryRequestRepository
+    .findLatestByUserIds(buyers.map((b) => b.userId).filter(Boolean))
+    .catch(() => ({}));
 
   const buyerUserIds = new Set();
   const formattedBuyers = [];
@@ -222,6 +225,14 @@ export const getAllBuyersService = async () => {
         })
       : 'Active';
 
+    const buyerCatReq = buyerCategoryRequestByUser[bp.userId] || null;
+    const rawAdminStatus = bp.categoryDetails?.adminStatus;
+    const resolvedBuyerStatus = rawAdminStatus
+      ? rawAdminStatus
+      : payInfo.isPaid
+        ? 'Approved'
+        : 'Pending Review';
+
     formattedBuyers.push({
       id: bp.id,
       userId: bp.userId,
@@ -244,7 +255,10 @@ export const getAllBuyersService = async () => {
       invoiceNumber: payInfo.invoiceNumber,
       paymentMethod: payInfo.paymentMethod,
       paidAt: payInfo.paidAt,
-      status: payInfo.isPaid ? 'Active' : 'Payment Pending',
+      status: resolvedBuyerStatus,
+      adminStatus: resolvedBuyerStatus,
+      categoryRequest: buyerCatReq,
+      otherCategoryRequest: bp.categoryDetails?.otherCategoryRequest || null,
       registeredDate,
       interestCommodities: commodities,
       procurementVolume: bp.procurementVolume || bp.categoryDetails?.individualVolume || 'Regular',
@@ -1320,5 +1334,182 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
     categoryRequest: resolvedReq,
     category: null,
     seller: updatedSeller,
+  };
+};
+
+/**
+ * Resolve a Buyer's "Other" custom classification request from Admin Portal.
+ * Actions: MAP_EXISTING | CREATE_NEW | REJECT
+ */
+export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, adminUser = null) => {
+  const cleanId = String(buyerId || '').replace(/[<>]/g, '').trim();
+  const action = String(payload.action || '').trim().toUpperCase();
+
+  if (!['MAP_EXISTING', 'CREATE_NEW', 'REJECT'].includes(action)) {
+    const err = new Error('Invalid action. Expected MAP_EXISTING, CREATE_NEW, or REJECT.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existingBuyer =
+    (await profileRepository.findBuyerById(cleanId)) ||
+    (await profileRepository.findBuyerByUserId(cleanId));
+
+  if (!existingBuyer) {
+    const err = new Error('Buyer profile not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const userId = existingBuyer.userId;
+  let catRequest = payload.requestId
+    ? await categoryRequestRepository.findById(payload.requestId)
+    : await categoryRequestRepository.findLatestByUserId(userId);
+
+  const requestedNameFallback =
+    catRequest?.requestedName ||
+    existingBuyer.categoryDetails?.otherCategoryRequest?.requestedName ||
+    payload.categoryName ||
+    'Custom Buyer Classification';
+
+  if (!catRequest) {
+    catRequest = await categoryRequestRepository.upsertPendingRequest({
+      userId,
+      sellerProfileId: null,
+      requestedName: requestedNameFallback,
+      description: existingBuyer.categoryDetails?.otherCategoryRequest?.description || '',
+      businessContext: { role: 'BUYER', buyerProfileId: existingBuyer.id },
+    });
+  }
+
+  const adminActor = adminUser?.email || adminUser?.id || 'admin';
+
+  if (action === 'MAP_EXISTING') {
+    const targetCategoryId = String(payload.targetCategoryId || '').trim();
+    if (!targetCategoryId) {
+      const err = new Error('Please choose an existing buyer classification to map this buyer to.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const targetCategory = await categoryRepository.findById(targetCategoryId, 'buyer');
+    if (!targetCategory) {
+      const err = new Error('Selected target buyer classification was not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const approvalRemark =
+      String(payload.comments || '').trim() ||
+      `Custom buyer classification "${catRequest.requestedName}" mapped to "${targetCategory.name}". Profile approved for payment.`;
+
+    const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
+      status: 'MAPPED_EXISTING',
+      resolvedCategoryId: targetCategory.id,
+      resolvedCategoryName: targetCategory.name,
+      resolvedSubcategoryName: payload.addSubcategoryName || null,
+      adminNotes: approvalRemark,
+      resolvedBy: adminActor,
+    });
+
+    const updatedBuyer = await profileRepository.updateBuyerById(existingBuyer.id, {
+      buyerCategoryId: targetCategory.id,
+      buyerType: targetCategory.code || targetCategory.name,
+      status: 'Approved',
+      comments: approvalRemark,
+      categoryDetails: {
+        ...(existingBuyer.categoryDetails || {}),
+        resolvedCategoryMapping: {
+          action: 'MAPPED_EXISTING',
+          requestedName: catRequest.requestedName,
+          resolvedCategoryId: targetCategory.id,
+          resolvedCategoryName: targetCategory.name,
+        },
+      },
+    });
+
+    return {
+      action: 'MAP_EXISTING',
+      categoryRequest: resolvedReq,
+      category: targetCategory,
+      buyer: updatedBuyer,
+    };
+  }
+
+  if (action === 'CREATE_NEW') {
+    const newName = String(payload.categoryName || catRequest.requestedName || '').trim();
+    if (!newName) {
+      const err = new Error('New classification name is required.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const createdCategory = await categoryService.createCategoryService(
+      {
+        name: newName,
+        code: newName,
+        description: String(payload.description || catRequest.description || '').trim(),
+        planId: payload.planId || 'BUYER_ANNUAL',
+        isActive: true,
+      },
+      'buyer'
+    );
+
+    const approvalRemark =
+      String(payload.comments || '').trim() ||
+      `New buyer classification "${createdCategory.name}" approved and created. Profile approved for payment.`;
+
+    const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
+      status: 'APPROVED_NEW',
+      resolvedCategoryId: createdCategory.id,
+      resolvedCategoryName: createdCategory.name,
+      adminNotes: approvalRemark,
+      resolvedBy: adminActor,
+    });
+
+    const updatedBuyer = await profileRepository.updateBuyerById(existingBuyer.id, {
+      buyerCategoryId: createdCategory.id,
+      buyerType: createdCategory.code || createdCategory.name,
+      status: 'Approved',
+      comments: approvalRemark,
+      categoryDetails: {
+        ...(existingBuyer.categoryDetails || {}),
+        resolvedCategoryMapping: {
+          action: 'APPROVED_NEW',
+          requestedName: catRequest.requestedName,
+          resolvedCategoryId: createdCategory.id,
+          resolvedCategoryName: createdCategory.name,
+        },
+      },
+    });
+
+    return {
+      action: 'CREATE_NEW',
+      categoryRequest: resolvedReq,
+      category: createdCategory,
+      buyer: updatedBuyer,
+    };
+  }
+
+  const rejectComments =
+    String(payload.comments || '').trim() ||
+    `Requested buyer classification "${catRequest.requestedName}" was declined.`;
+
+  const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
+    status: 'REJECTED',
+    adminNotes: rejectComments,
+    resolvedBy: adminActor,
+  });
+
+  const updatedBuyer = await profileRepository.updateBuyerById(existingBuyer.id, {
+    status: 'Rejected',
+    comments: rejectComments,
+  });
+
+  return {
+    action: 'REJECT',
+    categoryRequest: resolvedReq,
+    category: null,
+    buyer: updatedBuyer,
   };
 };

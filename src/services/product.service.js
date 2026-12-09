@@ -88,10 +88,17 @@ export const createProductService = async (sellerId, payload = {}) => {
   }
 
   // Enforce category unlock & required dynamic fields when submitting for review
-  const dynamicFields =
-    payload.dynamicFields && typeof payload.dynamicFields === 'object' && !Array.isArray(payload.dynamicFields)
+  const dynamicFields = {
+    ...(payload.dynamicFields && typeof payload.dynamicFields === 'object' && !Array.isArray(payload.dynamicFields)
       ? payload.dynamicFields
-      : {};
+      : {}),
+  };
+  if (payload.variety && String(payload.variety).trim()) dynamicFields.variety = String(payload.variety).trim();
+  if (payload.qualityGrade && String(payload.qualityGrade).trim()) dynamicFields.qualityGrade = String(payload.qualityGrade).trim();
+  if (payload.size && String(payload.size).trim()) dynamicFields.size = String(payload.size).trim();
+  if (Array.isArray(payload.otherAttributes) && payload.otherAttributes.length > 0) {
+    dynamicFields.otherAttributes = payload.otherAttributes;
+  }
 
   if (status === 'SUBMITTED') {
     const hasAccess = await sellerCategoryAccessRepo.hasCategoryAccess(sellerId, matchedCategory.id);
@@ -140,6 +147,9 @@ export const createProductService = async (sellerId, payload = {}) => {
   // Section 1: Basic Information
   const subcategory = payload.subcategory || payload.productSubcategory ? String(payload.subcategory || payload.productSubcategory).trim() : null;
   const productType = payload.productType ? String(payload.productType).trim() : null;
+  const variety = payload.variety || dynamicFields.variety ? String(payload.variety || dynamicFields.variety).trim() : null;
+  const qualityGrade = payload.qualityGrade || dynamicFields.qualityGrade ? String(payload.qualityGrade || dynamicFields.qualityGrade).trim() : null;
+  const size = payload.size || dynamicFields.size ? String(payload.size || dynamicFields.size).trim() : null;
   const description = String(payload.description || payload.productDescription || '').trim();
 
   // Section 2: Product Images Gallery
@@ -169,8 +179,9 @@ export const createProductService = async (sellerId, payload = {}) => {
     }
   );
 
-  // Section 6: Specifications
+  // Section 6: Specifications & Other Attributes
   const specifications = Array.isArray(payload.specifications) ? payload.specifications : [];
+  const otherAttributes = Array.isArray(payload.otherAttributes) ? payload.otherAttributes : [];
 
   // Section 7: Certifications
   const certifications = Array.isArray(payload.certifications) ? payload.certifications : [];
@@ -186,12 +197,16 @@ export const createProductService = async (sellerId, payload = {}) => {
     subcategory,
     dynamicFields,
     productType,
+    variety,
+    qualityGrade,
+    size,
     description: description || 'No description provided.',
     status,
     originLocation,
     moq,
     processing,
     specifications,
+    otherAttributes,
     images,
     certifications,
   });
@@ -307,6 +322,10 @@ export const updateProductService = async (id, sellerId, payload = {}) => {
     updateData.dynamicFields = payload.dynamicFields;
   }
   if (payload.productType !== undefined) updateData.productType = payload.productType;
+  if (payload.variety !== undefined) updateData.variety = payload.variety ? String(payload.variety).trim() : null;
+  if (payload.qualityGrade !== undefined) updateData.qualityGrade = payload.qualityGrade ? String(payload.qualityGrade).trim() : null;
+  if (payload.size !== undefined) updateData.size = payload.size ? String(payload.size).trim() : null;
+  if (payload.categoryId !== undefined && payload.categoryId) updateData.categoryId = payload.categoryId;
   if (payload.description || payload.productDescription) updateData.description = String(payload.description || payload.productDescription).trim();
   if (payload.status) updateData.status = String(payload.status).toUpperCase();
 
@@ -314,6 +333,7 @@ export const updateProductService = async (id, sellerId, payload = {}) => {
   if (payload.moq) updateData.moq = compactObj(payload.moq);
   if (payload.processing) updateData.processing = compactObj(payload.processing);
   if (payload.specifications) updateData.specifications = payload.specifications;
+  if (payload.otherAttributes) updateData.otherAttributes = payload.otherAttributes;
   if (payload.images) updateData.images = payload.images;
   if (payload.certifications) updateData.certifications = payload.certifications;
 

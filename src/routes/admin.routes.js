@@ -6,6 +6,7 @@ import {
   getAllSellers,
   updateSeller,
   resolveSellerCategoryRequest,
+  resolveBuyerCategoryRequest,
   getAllPayments,
 } from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
@@ -47,6 +48,10 @@ router.put('/sellers/:id', updateSeller);
 // Route: Resolve Custom "Other" Classification Request for Seller
 // Endpoint: POST /api/v1/admin/sellers/:id/category-request/resolve
 router.post('/sellers/:id/category-request/resolve', resolveSellerCategoryRequest);
+
+// Route: Resolve Custom "Other" Classification Request for Buyer
+// Endpoint: POST /api/v1/admin/buyers/:id/category-request/resolve
+router.post('/buyers/:id/category-request/resolve', resolveBuyerCategoryRequest);
 
 // Route: Fetch user-wise uploaded documents for a seller from user_documents bucket
 // Endpoints: GET /api/v1/admin/sellers/:userId/documents & GET /api/admin/sellers/:userId/documents

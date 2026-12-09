@@ -13,6 +13,9 @@ import {
   updateProductStatus,
   getPublicMarketplaceProducts,
   getPublicMarketplaceProductById,
+  getAdminAllProducts,
+  getProductReviews,
+  submitProductReview,
 } from '../controllers/product.controller.js';
 
 const router = Router();
@@ -21,8 +24,11 @@ const router = Router();
 // Endpoint: GET /api/v1/seller/products/categories
 router.get('/categories', getCategories);
 
-// 2. Fetch Public Approved Products (Only APPROVED or PUBLISHED)
-// Endpoint: GET /api/v1/seller/products/public & /api/v1/marketplace/products
+// 2. Fetch Public Approved Products & Reviews
+router.get('/public/:id/reviews', getProductReviews);
+router.post('/public/:id/reviews', optionalVerifyToken, submitProductReview);
+router.get('/:id/reviews', getProductReviews);
+router.post('/:id/reviews', optionalVerifyToken, submitProductReview);
 router.get('/public/:id', getPublicMarketplaceProductById);
 router.get('/public', getPublicMarketplaceProducts);
 
@@ -53,8 +59,11 @@ router.put('/:id/status', optionalVerifyToken, updateProductStatus);
 // Endpoint: POST /api/v1/seller/products
 router.post('/', optionalVerifyToken, createProduct);
 
-// 7. List All Seller Products OR Public Marketplace Products when mounted at /marketplace/products
+// 7. List All Seller Products OR Public Marketplace Products OR Admin All Products
 router.get('/', optionalVerifyToken, (req, res, next) => {
+  if (req.baseUrl && req.baseUrl.includes('admin')) {
+    return getAdminAllProducts(req, res, next);
+  }
   if (req.baseUrl && req.baseUrl.includes('marketplace')) {
     return getPublicMarketplaceProducts(req, res, next);
   }

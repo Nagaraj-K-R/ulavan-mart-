@@ -11,7 +11,9 @@ import {
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
+import * as buyerRepository from '../repositories/buyer.repository.js';
 import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
+
 const activateBuyerPlanAccess = async (userId, planId) => {
   await userRepository.update(userId, {
     buyerOnboarded: true,
@@ -25,10 +27,28 @@ const activateBuyerPlanAccess = async (userId, planId) => {
 
   if (existingBuyerProfile) {
     const currentLimit = Number(existingBuyerProfile.sellerSlotsLimit || 10);
-    await profileRepository.upsertBuyer(userId, {
-      sellerSlotsLimit: isTopup ? currentLimit + 10 : Math.max(10, currentLimit),
-      planExpiresAt: existingBuyerProfile.planExpiresAt || oneYearLater,
-    });
+    const prevExp = existingBuyerProfile.planExpiresAt ? new Date(existingBuyerProfile.planExpiresAt) : null;
+    const isCurrentlyExpired = prevExp ? prevExp.getTime() <= now.getTime() : false;
+    const prevDetails = existingBuyerProfile.categoryDetails && typeof existingBuyerProfile.categoryDetails === 'object'
+      ? existingBuyerProfile.categoryDetails
+      : {};
+
+    if (isTopup) {
+      await profileRepository.upsertBuyer(userId, {
+        sellerSlotsLimit: currentLimit + 10,
+        planExpiresAt: !isCurrentlyExpired && prevExp ? prevExp : oneYearLater,
+      });
+    } else {
+      // Annual ₹365 plan activation/renewal: reset slots to 10 and start fresh 1-year (365-day) window
+      await profileRepository.upsertBuyer(userId, {
+        sellerSlotsLimit: 10,
+        planExpiresAt: oneYearLater,
+        categoryDetails: {
+          ...prevDetails,
+          planStartedAt: now.toISOString(),
+        },
+      });
+    }
   } else {
     const buyerUser = await userRepository.findById(userId);
     await profileRepository.upsertBuyer(userId, {
@@ -37,6 +57,9 @@ const activateBuyerPlanAccess = async (userId, planId) => {
       district: 'Tamil Nadu',
       sellerSlotsLimit: isTopup ? 20 : 10,
       planExpiresAt: oneYearLater,
+      categoryDetails: {
+        planStartedAt: now.toISOString(),
+      },
     });
   }
 };
@@ -237,11 +260,54 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     requestedPlanId === 'BUYER_ANNUAL' || requestedPlanId === 'BUYER_TOPUP_10';
 
   if (isBuyerPlan) {
-    if (requestedPlanId === 'BUYER_ANNUAL' && user.buyerPaid) {
-      const error = new Error('You already have an active Buyer membership. Duplicate payment rejected.');
-      error.statusCode = 409;
-      error.code = 'MEMBERSHIP_ALREADY_ACTIVE';
+    const buyerAccessState = await buyerRepository.getBuyerAccessState(userId);
+    if (requestedPlanId === 'BUYER_TOPUP_10' && (!user.buyerPaid || buyerAccessState.isExpired)) {
+      const error = new Error('Your 1-month ₹365 Buyer plan has expired. Please renew your ₹365 monthly plan first.');
+      error.statusCode = 403;
+      error.code = 'BUYER_PLAN_EXPIRED';
       throw error;
+    }
+
+    if (requestedPlanId === 'BUYER_ANNUAL') {
+      if (user.buyerPaid && !buyerAccessState.isExpired) {
+        const error = new Error('You already have an active 1-month Buyer membership. Duplicate payment rejected.');
+        error.statusCode = 409;
+        error.code = 'MEMBERSHIP_ALREADY_ACTIVE';
+        throw error;
+      }
+
+      const buyerState = await profileRepository.getBuyerApprovalState(userId, user);
+      if (!buyerState.hasBuyerProfile) {
+        const error = new Error('Please submit your Buyer onboarding application before payment.');
+        error.statusCode = 403;
+        error.code = 'ONBOARDING_REQUIRED';
+        throw error;
+      }
+      if (!buyerState.buyerApproved) {
+        const blockedMsg =
+          buyerState.buyerStatus === 'Rejected'
+            ? 'Your buyer application was declined by Admin. Payment is not enabled.'
+            : buyerState.buyerStatus === 'Suspended'
+              ? 'Your buyer account is suspended by Admin.'
+              : 'Your buyer profile is under Admin verification. Payment request will unlock once Admin approves.';
+        const error = new Error(blockedMsg);
+        error.statusCode = 403;
+        error.code = 'ADMIN_VERIFICATION_PENDING';
+        throw error;
+      }
+
+      const latestCategoryRequest = await categoryRequestRepository.findLatestByUserId(userId);
+      if (
+        String(latestCategoryRequest?.status || '').toUpperCase() === 'PENDING' &&
+        String(latestCategoryRequest?.businessContext?.role || '').toUpperCase() !== 'SELLER'
+      ) {
+        const error = new Error(
+          'Your custom buyer classification request is still awaiting Admin review before payment.'
+        );
+        error.statusCode = 403;
+        error.code = 'ADMIN_VERIFICATION_PENDING';
+        throw error;
+      }
     }
 
     const plan = await planRepository.findActiveById(requestedPlanId);

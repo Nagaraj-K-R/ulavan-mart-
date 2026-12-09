@@ -1,4 +1,5 @@
 import * as productService from '../services/product.service.js';
+import * as productRepository from '../repositories/product.repository.js';
 import { assertAuthenticated } from '../utils/authGuard.js';
 import { db } from '../config/db.js';
 import { users } from '../models/schema.js';
@@ -202,6 +203,22 @@ export const getPublicMarketplaceProducts = async (req, res) => {
   }
 };
 
+export const getAdminAllProducts = async (req, res) => {
+  try {
+    const products = await productRepository.findAllForAdmin(req.query);
+    return res.status(200).json({
+      success: true,
+      count: products.length,
+      products,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch admin products.',
+    });
+  }
+};
+
 export const getPublicMarketplaceProductById = async (req, res) => {
   try {
     const result = await productService.getPublicMarketplaceProductByIdService(req.params.id);
@@ -262,6 +279,44 @@ export const getCategories = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Failed to fetch categories.',
+    });
+  }
+};
+
+export const getProductReviews = async (req, res) => {
+  try {
+    const data = await productRepository.getProductReviews(req.params.id);
+    return res.status(200).json({ success: true, ...data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch product reviews.',
+    });
+  }
+};
+
+export const submitProductReview = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const rating = Number(req.body?.rating);
+    const comment = String(req.body?.comment || '').trim();
+    if (!rating || rating < 1 || rating > 5) {
+      return res.status(400).json({ success: false, message: 'Please select a star rating between 1 and 5.' });
+    }
+    if (comment.length < 3) {
+      return res.status(400).json({ success: false, message: 'Please write a review comment (at least 3 characters).' });
+    }
+    const data = await productRepository.upsertProductReview({
+      productId: req.params.id,
+      buyerId: authUser.id,
+      rating,
+      comment,
+    });
+    return res.status(201).json({ success: true, message: 'Review submitted successfully.', ...data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to submit review.',
     });
   }
 };
