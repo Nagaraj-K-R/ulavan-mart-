@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   RefreshControl,
   ScrollView,
@@ -24,14 +25,17 @@ import {
 } from '../services/categorySyncService';
 import {
   computeRemainingDaysFromDates,
+  createBuyerMonthlyRenewalOrder,
   createBuyerTopupOrder,
   fetchBuyerAccess,
   fetchBuyerEnquiries,
   fetchBuyerProfile,
   fetchBuyerSavedProducts,
   fetchMarketplaceProducts,
+  fetchProductReviews,
   replyToEnquiryAsBuyer,
   submitBuyerEnquiry,
+  submitProductReview,
   toggleBuyerSavedProduct,
   updateBuyerProfile,
   verifySellerPlanPayment,
@@ -44,7 +48,7 @@ export default function HomeScreen({
   onNavigateToGetStarted,
   onUserUpdated,
 }) {
-  const [activeTab, setActiveTab] = useState('marketplace'); // 'marketplace' | 'saved' | 'enquiries' | 'account'
+  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'discover' | 'enquiries' | 'saved' | 'account'
   const [selectedRole, setSelectedRole] = useState(
     user?.role === 'SELLER' ? 'seller' : 'buyer'
   );
@@ -62,9 +66,12 @@ export default function HomeScreen({
   const [profileCity, setProfileCity] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [topupOrder, setTopupOrder] = useState(null);
+  const [showExpiredPopup, setShowExpiredPopup] = useState(false);
+  const [renewalOrder, setRenewalOrder] = useState(null);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedLocation, setSelectedLocation] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [announcements, setAnnouncements] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
@@ -78,6 +85,10 @@ export default function HomeScreen({
   const [enqMessage, setEnqMessage] = useState('');
   const [sendingEnq, setSendingEnq] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState({});
+  const [reviewsSummary, setReviewsSummary] = useState({ averageRating: 0, totalCount: 0, reviews: [] });
+  const [reviewStar, setReviewStar] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   const activeToken = token || getSessionCache()?.token || '';
 
@@ -88,7 +99,7 @@ export default function HomeScreen({
       const [userRes, mktRes, clsRes, annRes, enqRes, savedRes, accRes, profRes] = await Promise.all([
         activeToken ? fetchLiveUser(activeToken).catch(() => null) : Promise.resolve(null),
         fetchMarketplaceProducts(
-          { category: selectedCategory, search: searchQuery },
+          { category: selectedCategory, location: selectedLocation, search: searchQuery },
           activeToken
         ).catch(() => ({ success: false, products: [] })),
         fetchLiveClassifications({ role: 'seller', token: activeToken }).catch(() => null),
@@ -120,6 +131,9 @@ export default function HomeScreen({
       }
       if (accRes?.access) {
         setBuyerAccess(accRes.access);
+        if (accRes.access.isExpired) {
+          setShowExpiredPopup(true);
+        }
       }
       if (profRes?.profile) {
         setBuyerProfile(profRes.profile);
@@ -130,11 +144,22 @@ export default function HomeScreen({
       setRefreshing(false);
       setLoadingProducts(false);
     }
-  }, [activeToken, selectedCategory, searchQuery, onUserUpdated]);
+  }, [activeToken, selectedCategory, selectedLocation, searchQuery, onUserUpdated]);
 
   useEffect(() => {
     syncBuyerPortalData();
   }, [syncBuyerPortalData]);
+
+  useEffect(() => {
+    if (activeTab !== 'enquiries' || !activeToken) return;
+    const timer = setInterval(async () => {
+      const enqRes = await fetchBuyerEnquiries(activeToken).catch(() => null);
+      if (Array.isArray(enqRes?.enquiries)) {
+        setEnquiries(enqRes.enquiries);
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [activeTab, activeToken]);
 
   const activeUser = {
     ...(getSessionCache()?.user || {}),
@@ -178,10 +203,59 @@ export default function HomeScreen({
     setEnqPrice('');
     setEnqLocation(activeUser?.buyerData?.district || '');
     setEnqMessage(`Hi, I am interested in procuring ${prod?.name}. Please share latest batch availability and quote.`);
+    setReviewStar(5);
+    setReviewComment('');
+    setReviewsSummary({ averageRating: 0, totalCount: 0, reviews: [] });
+    if (prod?.id) {
+      fetchProductReviews(prod.id, activeToken).then((r) => {
+        if (r?.success) {
+          setReviewsSummary({
+            averageRating: r.averageRating,
+            totalCount: r.totalCount,
+            reviews: r.reviews,
+          });
+        }
+      }).catch(() => {});
+    }
+  };
+
+  const handleSubmitReview = async () => {
+    if (!selectedProduct?.id) return;
+    const clean = reviewComment.trim();
+    if (clean.length < 3) {
+      Alert.alert('Review', 'Please write a comment (at least 3 characters).');
+      return;
+    }
+    setSubmittingReview(true);
+    try {
+      const res = await submitProductReview(
+        selectedProduct.id,
+        { rating: reviewStar, comment: clean },
+        activeToken
+      );
+      if (res?.success) {
+        setReviewComment('');
+        setReviewsSummary({
+          averageRating: res.averageRating,
+          totalCount: res.totalCount,
+          reviews: res.reviews,
+        });
+        Alert.alert('Review Posted', 'Thank you for sharing your review!');
+      } else {
+        Alert.alert('Review Failed', res?.error || 'Unable to submit review.');
+      }
+    } finally {
+      setSubmittingReview(false);
+    }
   };
 
   const handleSubmitEnquiry = async () => {
     if (!selectedProduct) return;
+    if (buyerAccess?.isExpired) {
+      setSelectedProduct(null);
+      setShowExpiredPopup(true);
+      return;
+    }
     if (!enqMessage.trim()) {
       Alert.alert('Enquiry', 'Please enter your requirement message.');
       return;
@@ -209,7 +283,7 @@ export default function HomeScreen({
         activeToken
       );
       if (res?.success) {
-        Alert.alert('Enquiry Sent', 'Your direct enquiry was delivered to the seller.');
+        Alert.alert('Connected!', 'Chat opened with seller.');
         setSelectedProduct(null);
         await syncBuyerPortalData();
         setActiveTab('enquiries');
@@ -231,7 +305,42 @@ export default function HomeScreen({
     }
   };
 
+  const handleStartMonthlyRenewal = async () => {
+    const res = await createBuyerMonthlyRenewalOrder(activeToken);
+    const data = res?.data || res?.raw || {};
+    if (res?.success && data?.orderId && data?.keyId) {
+      setShowExpiredPopup(false);
+      setRenewalOrder({
+        orderId: data.orderId,
+        keyId: data.keyId,
+        amount: Number(data.amount) || 36500,
+        currency: data.currency || 'INR',
+      });
+    } else {
+      Alert.alert('Renewal Error', res?.error || 'Unable to start ₹365 monthly renewal.');
+    }
+  };
+
+  const handleVerifyMonthlyRenewal = async (receipt) => {
+    setRenewalOrder(null);
+    const res = await verifySellerPlanPayment(
+      { ...receipt, planId: 'BUYER_ANNUAL' },
+      activeToken
+    );
+    if (res?.success) {
+      setShowExpiredPopup(false);
+      Alert.alert('Plan Renewed', 'Your 1-month Buyer plan (10 Seller slots) is active for 30 days!');
+      await syncBuyerPortalData();
+    } else {
+      Alert.alert('Verification Failed', res?.error || 'Please contact support.');
+    }
+  };
+
   const handleStartTopup = async () => {
+    if (buyerAccess?.isExpired) {
+      setShowExpiredPopup(true);
+      return;
+    }
     const res = await createBuyerTopupOrder(activeToken);
     const data = res?.data || res?.raw || {};
     if (res?.success && data?.orderId && data?.keyId) {
@@ -293,7 +402,22 @@ export default function HomeScreen({
   const categoryFilterNames = [
     'All',
     ...Array.from(
-      new Set(categories.map((c) => c.code || c.name).filter(Boolean))
+      new Set([
+        ...categories.map((c) => c.code || c.name).filter(Boolean),
+        ...products.map((p) => p.category).filter(Boolean),
+      ])
+    ),
+  ];
+
+  const locationFilterNames = [
+    'All',
+    ...Array.from(
+      new Set([
+        ...(buyerProfile?.district ? [buyerProfile.district] : []),
+        ...products
+          .map((p) => p.originLocation?.placeOfOrigin || p.sellerDistrict)
+          .filter(Boolean),
+      ])
     ),
   ];
 
@@ -302,6 +426,12 @@ export default function HomeScreen({
       selectedCategory === 'All' ||
       String(p.category || '').toLowerCase() === selectedCategory.toLowerCase() ||
       String(p.sellerClassification || '').toLowerCase() === selectedCategory.toLowerCase();
+    const prodLoc = String(
+      p.originLocation?.placeOfOrigin || p.sellerDistrict || ''
+    ).toLowerCase();
+    const matchLoc =
+      selectedLocation === 'All' ||
+      prodLoc.includes(selectedLocation.toLowerCase());
     const q = searchQuery.trim().toLowerCase();
     const matchSearch =
       !q ||
@@ -309,9 +439,18 @@ export default function HomeScreen({
       String(p.variety || '').toLowerCase().includes(q) ||
       String(p.category || '').toLowerCase().includes(q) ||
       String(p.sellerName || '').toLowerCase().includes(q) ||
-      String(p.sellerDistrict || '').toLowerCase().includes(q);
-    return matchCat && matchSearch;
+      prodLoc.includes(q);
+    return matchCat && matchLoc && matchSearch;
   });
+
+  const getExistingThreadForProduct = (prod) => {
+    if (!prod) return null;
+    return enquiries.find(
+      (e) =>
+        (e.productId && e.productId === prod.id) ||
+        (e.sellerId && prod.sellerId && e.sellerId === prod.sellerId && e.productName === prod.name)
+    ) || null;
+  };
 
   return (
     <View style={styles.container}>
@@ -322,58 +461,68 @@ export default function HomeScreen({
           <RefreshControl refreshing={refreshing} onRefresh={syncBuyerPortalData} />
         }
       >
-        <AuthHeader
-          badgeText="🛒 ULAVAN SANTHAI MARKETPLACE"
-          title={`வணக்கம், ${activeUser?.name || 'Buyer'}!`}
-          subtitle="Verified Direct Agricultural Trade"
-        />
-
-        {/* Buyer Portal Sub-Navigation */}
-        <View style={styles.tabRow}>
-          {[
-            { id: 'marketplace', label: `Market (${visibleProducts.length})` },
-            { id: 'saved', label: `Saved (${savedProducts.length})` },
-            { id: 'enquiries', label: `Enquiries (${enquiries.length})` },
-            { id: 'account', label: 'Account' },
-          ].map((t) => (
-            <TouchableOpacity
-              key={t.id}
-              style={[styles.tabPill, activeTab === t.id && styles.tabPillActive]}
-              onPress={() => setActiveTab(t.id)}
-            >
-              <Text style={[styles.tabPillText, activeTab === t.id && styles.tabPillTextActive]}>
-                {t.label}
+        {/* Website-Matching Top Brand & Navigation Bar */}
+        <View style={styles.webTopBar}>
+          <View style={styles.webBrandRow}>
+            <Image
+              source={require('../../assets/images/ulavan-mart-animated.gif')}
+              style={styles.webBrandLogo}
+              resizeMode="contain"
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.webBrandTitle}>Ulavan Mart</Text>
+              <Text style={styles.webBrandSub}>
+                Welcome, {activeUser?.name || 'Buyer'} · 📍 {buyerProfile?.district || buyerProfile?.city || 'Tamil Nadu'}
               </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.webIconBtn}
+              onPress={() => setActiveTab('saved')}
+            >
+              <Text style={{ fontSize: 15 }}>🔖</Text>
+              {savedProducts.length > 0 && (
+                <View style={styles.webBadge}><Text style={styles.webBadgeText}>{savedProducts.length}</Text></View>
+              )}
             </TouchableOpacity>
-          ))}
+            <TouchableOpacity
+              style={styles.webIconBtn}
+              onPress={() => setActiveTab('account')}
+            >
+              <Text style={{ fontSize: 15 }}>👤</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.tabRow}>
+            {[
+              { id: 'home', label: 'Home' },
+              { id: 'discover', label: `Discover (${visibleProducts.length})` },
+              { id: 'enquiries', label: `Enquiries (${enquiries.length})` },
+              { id: 'saved', label: `Saved (${savedProducts.length})` },
+            ].map((t) => (
+              <TouchableOpacity
+                key={t.id}
+                style={[styles.tabPill, activeTab === t.id && styles.tabPillActive]}
+                onPress={() => setActiveTab(t.id)}
+              >
+                <Text style={[styles.tabPillText, activeTab === t.id && styles.tabPillTextActive]} numberOfLines={1}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
         {/* Buyer Seller-Access Slots Banner */}
-        {buyerAccess && activeTab === 'marketplace' && (
+        {buyerAccess && (activeTab === 'home' || activeTab === 'discover') && (
           <View style={styles.accessCard}>
             <View style={{ flex: 1 }}>
               <Text style={styles.accessTitle}>
-                Seller Connections: {buyerAccess.unlockedCount ?? buyerAccess.unlockedSellers?.length ?? 0} / {buyerAccess.slotsLimit ?? 10}
+                Seller Slots: {buyerAccess.usedSlots ?? buyerAccess.unlockedSellerIds?.length ?? 0} / {buyerAccess.sellerSlotsLimit ?? buyerAccess.slotsLimit ?? 10} used
               </Text>
               <Text style={styles.accessSub}>
-                {buyerAccess.plan || 'Buyer Annual Plan'} ·{' '}
-                {
-                  computeRemainingDaysFromDates({
-                    startDate:
-                      buyerAccess.paidAt ||
-                      buyerAccess.activatedAt ||
-                      buyerAccess.startDate ||
-                      activeUser?.latestPayment?.paidAt ||
-                      activeUser?.createdAt,
-                    expiryDate:
-                      buyerAccess.expiresAt ||
-                      buyerAccess.expiryDate ||
-                      buyerAccess.validUntil,
-                    durationDays: buyerAccess.durationDays || 365,
-                    fallbackDays: buyerAccess.daysRemaining,
-                  }).daysRemaining
-                }{' '}
-                days left
+                {buyerAccess.isExpired
+                  ? 'Monthly Plan Expired · Renew ₹365/mo'
+                  : `Monthly Plan · ${Math.min(30, Number(buyerAccess.daysRemaining ?? 30))} days left`}
               </Text>
             </View>
             <TouchableOpacity style={styles.topupBtn} onPress={handleStartTopup}>
@@ -383,7 +532,7 @@ export default function HomeScreen({
         )}
 
         {/* Live Admin Announcements Banner */}
-        {announcements.length > 0 && activeTab === 'marketplace' && (
+        {announcements.length > 0 && activeTab === 'home' && (
           <View style={styles.announcementBanner}>
             <Text style={styles.announcementTag}>📢 ADMIN NOTICE</Text>
             <Text style={styles.announcementTitle}>{announcements[0].title}</Text>
@@ -393,45 +542,193 @@ export default function HomeScreen({
           </View>
         )}
 
-        {/* TAB 1: LIVE BUYER MARKETPLACE */}
-        {activeTab === 'marketplace' && (
+        {/* TAB 0: HOME (Matches Website Buyer Home) */}
+        {activeTab === 'home' && (
+          <View style={{ gap: 16 }}>
+            <View style={styles.pibiHeroCard}>
+              <Text style={styles.pibiHeroBadge}>🌾 ULAVAN MART · DIRECT FARM SOURCING</Text>
+              <Text style={styles.pibiHeroTitle}>
+                Source organic grains, spices &amp; produce straight from verified farmers
+              </Text>
+              <Text style={styles.pibiHeroSub}>
+                Certified, traceable to origin, and ready for direct seller chat.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                <TouchableOpacity
+                  style={styles.pibiHeroPrimaryBtn}
+                  onPress={() => setActiveTab('discover')}
+                >
+                  <Text style={styles.pibiHeroPrimaryText}>Discover Products ({products.length}) →</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.pibiHeroSecondaryBtn}
+                  onPress={() => setActiveTab('enquiries')}
+                >
+                  <Text style={styles.pibiHeroSecondaryText}>Enquiries ({enquiries.length})</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Shop by Category */}
+            <View style={{ gap: 8 }}>
+              <View style={styles.sectionRow}>
+                <Text style={styles.sectionHeading}>Shop by category</Text>
+                <TouchableOpacity onPress={() => { setSelectedCategory('All'); setActiveTab('discover'); }}>
+                  <Text style={styles.sectionLink}>See all →</Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {categoryFilterNames.filter((c) => c !== 'All').map((cat) => (
+                  <TouchableOpacity
+                    key={cat}
+                    style={styles.homeCatCard}
+                    onPress={() => {
+                      setSelectedCategory(cat);
+                      setActiveTab('discover');
+                    }}
+                  >
+                    <Text style={styles.homeCatTitle} numberOfLines={2}>{cat}</Text>
+                    <Text style={styles.homeCatSub}>Browse →</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* Featured / Recent Products */}
+            <View style={{ gap: 10 }}>
+              <View style={styles.sectionRow}>
+                <Text style={styles.sectionHeading}>Latest from verified sellers</Text>
+                <TouchableOpacity onPress={() => setActiveTab('discover')}>
+                  <Text style={styles.sectionLink}>View Discover →</Text>
+                </TouchableOpacity>
+              </View>
+              {visibleProducts.slice(0, 4).map((prod) => {
+                const primaryImageUrl = Array.isArray(prod.images) && prod.images[0]?.url ? prod.images[0].url : null;
+                const originText = prod.originLocation?.placeOfOrigin || prod.sellerDistrict || 'Tamil Nadu';
+                const moqText = typeof prod.moq === 'string' ? prod.moq : `${prod.moq?.quantity || '1'} ${prod.moq?.unit || 'kg'}`;
+                const existingThread = getExistingThreadForProduct(prod);
+                return (
+                  <View key={prod.id} style={styles.productCard}>
+                    {primaryImageUrl && (
+                      <Image source={{ uri: primaryImageUrl }} style={styles.prodCardImg} resizeMode="cover" />
+                    )}
+                    <Text style={styles.prodCatBadge}>{prod.category}</Text>
+                    <Text style={styles.prodName}>{prod.name}</Text>
+                    <View style={styles.metaGrid}>
+                      <Text style={styles.metaItem}>🏪 {prod.sellerName || 'Verified Seller'}</Text>
+                      <Text style={styles.metaItem}>📍 {originText}</Text>
+                      <Text style={styles.metaItem}>📦 MOQ: {moqText}</Text>
+                    </View>
+                    <View style={styles.prodFooter}>
+                      <Text style={styles.prodPrice}>Price on request</Text>
+                      <TouchableOpacity style={styles.enquireBtn} onPress={() => openProductModal(prod)}>
+                        <Text style={styles.enquireBtnText}>
+                          {existingThread ? 'Open Seller Chat →' : 'View & Seller Chat →'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* TAB 1: DISCOVER PRODUCTS (Matches Website Discover Page) */}
+        {activeTab === 'discover' && (
           <View style={{ gap: 14 }}>
+            {/* PIBI Market Hero Banner */}
+            <View style={styles.pibiHeroCard}>
+              <Text style={styles.pibiHeroBadge}>🌾 PIBI MARKET · DIRECT FARM SOURCING</Text>
+              <Text style={styles.pibiHeroTitle}>
+                Source Verified Agricultural &amp; Value-Added Produce
+              </Text>
+              <Text style={styles.pibiHeroSub}>
+                Filter by location and category, inspect quality specs, and connect directly with verified sellers via live chat.
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                <TouchableOpacity
+                  style={styles.pibiHeroPrimaryBtn}
+                  onPress={() => {
+                    setSelectedCategory('All');
+                    setSelectedLocation('All');
+                  }}
+                >
+                  <Text style={styles.pibiHeroPrimaryText}>All Produce ({products.length})</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.pibiHeroSecondaryBtn}
+                  onPress={() => setActiveTab('enquiries')}
+                >
+                  <Text style={styles.pibiHeroSecondaryText}>Seller Chats ({enquiries.length})</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
             <TextInput
               style={styles.searchInput}
-              placeholder="Search produce, variety, seller, or district..."
-              placeholderTextColor="#85909c"
+              placeholder="Search products, ingredients, sellers, or location..."
+              placeholderTextColor="#586B5E"
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
-            >
-              {categoryFilterNames.map((cat) => (
-                <TouchableOpacity
-                  key={cat}
-                  style={[styles.catChip, selectedCategory === cat && styles.catChipActive]}
-                  onPress={() => setSelectedCategory(cat)}
+            {/* Category Filter Chips */}
+            <View style={{ gap: 6 }}>
+              <Text style={styles.filterGroupLabel}>Category</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+              >
+                {categoryFilterNames.map((cat) => (
+                  <TouchableOpacity
+                    key={cat}
+                    style={[styles.catChip, selectedCategory === cat && styles.catChipActive]}
+                    onPress={() => setSelectedCategory(cat)}
+                  >
+                    <Text style={[styles.catChipText, selectedCategory === cat && styles.catChipTextActive]}>
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* Location Filter Chips */}
+            {locationFilterNames.length > 1 && (
+              <View style={{ gap: 6 }}>
+                <Text style={styles.filterGroupLabel}>Location</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
                 >
-                  <Text style={[styles.catChipText, selectedCategory === cat && styles.catChipTextActive]}>
-                    {cat}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+                  {locationFilterNames.map((loc) => (
+                    <TouchableOpacity
+                      key={loc}
+                      style={[styles.locChip, selectedLocation === loc && styles.locChipActive]}
+                      onPress={() => setSelectedLocation(loc)}
+                    >
+                      <Text style={[styles.locChipText, selectedLocation === loc && styles.locChipTextActive]}>
+                        {loc === 'All' ? '📍 All Locations' : `📍 ${loc}`}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
 
             {loadingProducts && visibleProducts.length === 0 ? (
               <View style={styles.emptyCard}>
-                <ActivityIndicator color={Colors.primary} />
+                <ActivityIndicator color="#11472C" />
                 <Text style={styles.emptySub}>Loading live farm listings from PostgreSQL...</Text>
               </View>
             ) : visibleProducts.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>No Verified Listings Found</Text>
                 <Text style={styles.emptySub}>
-                  No approved products matched your filter. Pull down to refresh live seller inventory.
+                  No products matched your location or category filter. Tap &quot;All Produce&quot; or pull down to refresh.
                 </Text>
               </View>
             ) : (
@@ -441,10 +738,20 @@ export default function HomeScreen({
                     ? prod.moq
                     : `${prod.moq?.quantity || '1'} ${prod.moq?.unit || 'unit'}`;
                 const priceText =
-                  prod.specifications?.price || prod.moq?.price || prod.price || 'Direct Quote';
+                  prod.specifications?.price || prod.moq?.price || prod.price || 'Price on Request';
                 const availText = prod.moq?.availability || 'Available';
+                const primaryImageUrl = Array.isArray(prod.images) && prod.images[0]?.url ? prod.images[0].url : null;
+                const originText = prod.originLocation?.placeOfOrigin || prod.sellerDistrict || 'Tamil Nadu';
+                const existingThread = getExistingThreadForProduct(prod);
                 return (
                   <View key={prod.id} style={styles.productCard}>
+                    {primaryImageUrl && (
+                      <Image
+                        source={{ uri: primaryImageUrl }}
+                        style={styles.prodCardImg}
+                        resizeMode="cover"
+                      />
+                    )}
                     <View style={styles.productHead}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.prodCatBadge}>
@@ -454,7 +761,7 @@ export default function HomeScreen({
                         <Text style={styles.prodName}>{prod.name}</Text>
                       </View>
                       <View style={styles.gradePill}>
-                        <Text style={styles.gradePillText}>{prod.qualityGrade || 'Standard'}</Text>
+                        <Text style={styles.gradePillText}>{prod.qualityGrade || prod.dynamicFields?.qualityGrade || 'Standard'}</Text>
                       </View>
                     </View>
 
@@ -466,7 +773,7 @@ export default function HomeScreen({
 
                     <View style={styles.metaGrid}>
                       <Text style={styles.metaItem}>🏪 {prod.sellerName || 'Verified Seller'}</Text>
-                      <Text style={styles.metaItem}>📍 {prod.sellerDistrict || 'Tamil Nadu'}</Text>
+                      <Text style={styles.metaItem}>📍 {originText}</Text>
                       <Text style={styles.metaItem}>📦 MOQ: {moqText}</Text>
                       <Text style={styles.metaItem}>✅ {availText}</Text>
                     </View>
@@ -486,7 +793,9 @@ export default function HomeScreen({
                           style={styles.enquireBtn}
                           onPress={() => openProductModal(prod)}
                         >
-                          <Text style={styles.enquireBtnText}>Inspect & Enquire →</Text>
+                          <Text style={styles.enquireBtnText}>
+                            {existingThread ? 'Seller · Open Chat →' : 'View & Seller Chat →'}
+                          </Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -537,53 +846,91 @@ export default function HomeScreen({
           </View>
         )}
 
-        {/* TAB 3: BUYER ENQUIRIES THREAD */}
+        {/* TAB 3: BUYER ENQUIRIES & LIVE CHAT (Synced with Website) */}
         {activeTab === 'enquiries' && (
           <View style={{ gap: 12 }}>
             {enquiries.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>No Enquiries Yet</Text>
                 <Text style={styles.emptySub}>
-                  Explore products in the Marketplace tab and tap "Inspect & Enquire" to message sellers directly.
+                  Explore products in Discover and tap &quot;Seller · Connect &amp; Chat&quot; to message sellers directly.
                 </Text>
               </View>
             ) : (
               enquiries.map((enq) => {
                 const thread = Array.isArray(enq.messages) ? enq.messages : [];
+                const prodTitle = enq.productTitle || enq.productName || 'Agricultural Product';
+                const qtyLabel = enq.requestedQuantity || enq.quantity || '—';
+                const statusLabel = String(enq.status || 'SENT').toUpperCase();
                 return (
                   <View key={enq.id} style={styles.productCard}>
                     <View style={styles.productHead}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.prodCatBadge}>{enq.sellerName || 'Verified Seller'}</Text>
-                        <Text style={styles.prodName}>{enq.productName}</Text>
+                        <Text style={styles.prodCatBadge}>
+                          {enq.sellerName || 'Verified Seller'}
+                          {enq.sellerDistrict ? ` · ${enq.sellerDistrict}` : ''}
+                        </Text>
+                        <Text style={styles.prodName}>{prodTitle}</Text>
                       </View>
                       <View style={styles.gradePill}>
-                        <Text style={styles.gradePillText}>{String(enq.status || 'new').toUpperCase()}</Text>
+                        <Text style={styles.gradePillText}>{statusLabel}</Text>
                       </View>
                     </View>
                     <Text style={styles.metaItem}>
-                      Qty: {enq.quantity} {enq.unit || ''} {enq.targetPrice ? `• Target: ${enq.targetPrice}` : ''}
+                      Requested: {qtyLabel} {enq.unit || ''} {enq.targetPrice ? `• Target: ${enq.targetPrice}` : ''}
                     </Text>
 
                     <View style={styles.threadBox}>
                       {thread.length > 0 ? (
-                        thread.map((msg) => (
-                          <View key={msg.id} style={styles.msgItem}>
-                            <Text style={styles.msgSender}>
-                              {msg.senderRole === 'seller' ? `🌱 ${msg.senderName}` : `🛒 You`}
-                            </Text>
-                            <Text style={styles.msgText}>{msg.text}</Text>
-                          </View>
-                        ))
+                        thread.map((msg) => {
+                          const isSellerMsg = String(msg.senderRole || '').toUpperCase() === 'SELLER';
+                          const msgBody = msg.message || msg.text || '';
+                          const msgTime = msg.createdAt
+                            ? new Date(msg.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+                            : '';
+                          return (
+                            <View
+                              key={msg.id}
+                              style={[
+                                styles.msgBubble,
+                                isSellerMsg ? styles.msgBubbleSeller : styles.msgBubbleBuyer,
+                              ]}
+                            >
+                              <View style={styles.msgBubbleHead}>
+                                <Text style={styles.msgSender}>
+                                  {isSellerMsg ? `🌱 ${enq.sellerName || 'Seller'}` : '🛒 You'}
+                                </Text>
+                                {!!msgTime && <Text style={styles.msgTime}>{msgTime}</Text>}
+                              </View>
+                              <Text style={styles.msgText}>{msgBody}</Text>
+                            </View>
+                          );
+                        })
                       ) : (
-                        <Text style={styles.msgText}>{enq.message}</Text>
+                        <View style={[styles.msgBubble, styles.msgBubbleBuyer]}>
+                          <Text style={styles.msgSender}>🛒 You</Text>
+                          <Text style={styles.msgText}>{enq.message}</Text>
+                        </View>
                       )}
                     </View>
 
+                    {/* Quick Reply Chips matching Website */}
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginTop: 8 }}>
+                      {['Share best price', 'Send certificate details', 'Can you send a sample?'].map((chip) => (
+                        <TouchableOpacity
+                          key={chip}
+                          style={styles.quickChip}
+                          onPress={() => setReplyDrafts((prev) => ({ ...prev, [enq.id]: chip }))}
+                        >
+                          <Text style={styles.quickChipText}>{chip}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+
                     <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                       <TextInput
-                        style={[styles.searchInput, { flex: 1, marginBottom: 0, height: 40 }]}
-                        placeholder="Write follow-up message..."
+                        style={[styles.searchInput, { flex: 1, marginBottom: 0, height: 42 }]}
+                        placeholder={`Message ${enq.sellerName || 'Seller'}...`}
                         value={replyDrafts[enq.id] || ''}
                         onChangeText={(txt) => setReplyDrafts((prev) => ({ ...prev, [enq.id]: txt }))}
                       />
@@ -806,17 +1153,91 @@ export default function HomeScreen({
                   style={styles.modalCancel}
                   onPress={() => setSelectedProduct(null)}
                 >
-                  <Text style={styles.modalCancelText}>Cancel</Text>
+                  <Text style={styles.modalCancelText}>Close</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalSave, sendingEnq && { opacity: 0.6 }]}
-                  disabled={sendingEnq}
-                  onPress={handleSubmitEnquiry}
-                >
-                  <Text style={styles.modalSaveText}>
-                    {sendingEnq ? 'Sending...' : 'Send Direct Enquiry'}
+                {getExistingThreadForProduct(selectedProduct) ? (
+                  <TouchableOpacity
+                    style={styles.modalSave}
+                    onPress={() => {
+                      setSelectedProduct(null);
+                      setActiveTab('enquiries');
+                    }}
+                  >
+                    <Text style={styles.modalSaveText}>Open Seller Chat →</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.modalSave, sendingEnq && { opacity: 0.6 }]}
+                    disabled={sendingEnq}
+                    onPress={handleSubmitEnquiry}
+                  >
+                    <Text style={styles.modalSaveText}>
+                      {sendingEnq ? 'Connecting...' : 'Seller · Connect & Chat'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Ratings & Reviews Section */}
+              <View style={styles.reviewsSection}>
+                <View style={styles.reviewsHeader}>
+                  <Text style={styles.reviewsTitle}>Ratings &amp; Reviews</Text>
+                  <View style={styles.ratingBadge}>
+                    <Text style={styles.ratingBadgeText}>
+                      ★ {Number(reviewsSummary.averageRating || 0).toFixed(1)} ({reviewsSummary.totalCount})
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.writeReviewBox}>
+                  <Text style={styles.writeReviewTitle}>Write a Review</Text>
+                  <View style={styles.starRow}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <TouchableOpacity key={star} onPress={() => setReviewStar(star)}>
+                        <Text style={[styles.starIcon, { color: star <= reviewStar ? '#F59E0B' : '#D1D5DB' }]}>
+                          ★
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <TextInput
+                    style={[styles.modalInput, { height: 70, textAlignVertical: 'top', paddingTop: 8, backgroundColor: '#FFFFFF' }]}
+                    multiline
+                    placeholder="Share product quality, packaging, or seller response..."
+                    value={reviewComment}
+                    onChangeText={setReviewComment}
+                  />
+                  <TouchableOpacity
+                    style={[styles.postReviewBtn, submittingReview && { opacity: 0.6 }]}
+                    disabled={submittingReview}
+                    onPress={handleSubmitReview}
+                  >
+                    <Text style={styles.postReviewBtnText}>
+                      {submittingReview ? 'Posting...' : 'Post Review'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {reviewsSummary.reviews.length === 0 ? (
+                  <Text style={styles.noReviewsText}>
+                    No buyer reviews yet. Be the first to review this product!
                   </Text>
-                </TouchableOpacity>
+                ) : (
+                  reviewsSummary.reviews.map((rev) => (
+                    <View key={rev.id} style={styles.reviewCard}>
+                      <View style={styles.reviewCardHead}>
+                        <Text style={styles.reviewAuthor}>{rev.buyerName || 'Verified Buyer'}</Text>
+                        <Text style={styles.reviewStars}>
+                          {'★'.repeat(Math.max(1, Math.min(5, Number(rev.rating || 5))))}
+                        </Text>
+                      </View>
+                      {!!rev.buyerLocation && (
+                        <Text style={styles.reviewLoc}>{rev.buyerLocation}</Text>
+                      )}
+                      <Text style={styles.reviewBody}>{rev.comment}</Text>
+                    </View>
+                  ))
+                )}
               </View>
             </View>
           </ScrollView>
@@ -833,6 +1254,55 @@ export default function HomeScreen({
         />
       )}
 
+      {/* Buyer Monthly Plan Expired Popup */}
+      <Modal
+        transparent
+        animationType="fade"
+        visible={showExpiredPopup}
+        onRequestClose={() => setShowExpiredPopup(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { maxWidth: 380 }]}>
+            <Text style={[styles.modalTitle, { color: '#DC2626' }]}>Monthly Plan Expired</Text>
+            <Text style={styles.modalDesc}>
+              Your 1-month Buyer access plan has expired. You cannot message or connect with sellers until you pay ₹365 for this month.
+            </Text>
+            <View style={{ backgroundColor: '#F6FBEF', borderColor: '#C5E37A', borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 14 }}>
+              <Text style={{ fontWeight: '800', color: '#11472C', fontSize: 13 }}>
+                Buyer Monthly Plan · ₹365 / Month
+              </Text>
+              <Text style={{ color: '#4B5563', fontSize: 12, marginTop: 4, lineHeight: 17 }}>
+                Includes 10 Seller slots valid for 30 days from today. Unused slots from previous months do not carry over.
+              </Text>
+            </View>
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={styles.modalCancel}
+                onPress={() => setShowExpiredPopup(false)}
+              >
+                <Text style={styles.modalCancelText}>Later</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalSave}
+                onPress={handleStartMonthlyRenewal}
+              >
+                <Text style={styles.modalSaveText}>Pay ₹365 &amp; Renew</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Buyer ₹365 Monthly Renewal Checkout */}
+      {renewalOrder && (
+        <BuyerCheckout
+          order={renewalOrder}
+          planName="Buyer Monthly Plan (1 Month · 10 Sellers)"
+          onResult={handleVerifyMonthlyRenewal}
+          onCancel={() => setRenewalOrder(null)}
+        />
+      )}
+
       {/* Backend IP Config Modal */}
       <ServerConfigModal
         visible={showConfigModal}
@@ -844,9 +1314,317 @@ export default function HomeScreen({
 }
 
 const styles = StyleSheet.create({
+  webTopBar: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 12,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#DDE7CE',
+    gap: 10,
+  },
+  webBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  webBrandLogo: {
+    width: 96,
+    height: 34,
+  },
+  webBrandTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#0B3C26',
+  },
+  webBrandSub: {
+    fontSize: 11,
+    color: '#4E6D45',
+    fontWeight: '600',
+  },
+  webIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#ECF9C4',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  webBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    backgroundColor: '#0B3C26',
+    borderRadius: 8,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  webBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionHeading: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0B3C26',
+  },
+  sectionLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2D8A3E',
+  },
+  homeCatCard: {
+    width: 140,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DDE7CE',
+    borderRadius: 16,
+    padding: 14,
+    justifyContent: 'space-between',
+    minHeight: 84,
+  },
+  homeCatTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0B3C26',
+  },
+  homeCatSub: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#2D8A3E',
+    marginTop: 6,
+  },
+  msgBubble: {
+    padding: 10,
+    borderRadius: 12,
+    marginBottom: 8,
+  },
+  msgBubbleBuyer: {
+    backgroundColor: '#ECF9C4',
+    borderWidth: 1,
+    borderColor: '#C5E37A',
+    marginLeft: 24,
+  },
+  msgBubbleSeller: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DDE7CE',
+    marginRight: 24,
+  },
+  msgBubbleHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 3,
+  },
+  msgTime: {
+    fontSize: 10,
+    color: '#6B7280',
+  },
+  quickChip: {
+    backgroundColor: '#F2FAE0',
+    borderWidth: 1,
+    borderColor: '#C5E37A',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  quickChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0B3C26',
+  },
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#EAF7E1',
+  },
+  pibiHeroCard: {
+    backgroundColor: '#11472C',
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#1B5E3A',
+  },
+  pibiHeroBadge: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#9EE448',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  pibiHeroTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    lineHeight: 24,
+  },
+  pibiHeroSub: {
+    fontSize: 12,
+    color: '#DCF2CB',
+    marginTop: 6,
+    lineHeight: 17,
+  },
+  pibiHeroPrimaryBtn: {
+    backgroundColor: '#68B82B',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+  },
+  pibiHeroPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  pibiHeroSecondaryBtn: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+  },
+  pibiHeroSecondaryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  filterGroupLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#11472C',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  locChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  locChipActive: {
+    backgroundColor: '#68B82B',
+    borderColor: '#68B82B',
+  },
+  locChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#11472C',
+  },
+  locChipTextActive: {
+    color: '#FFFFFF',
+  },
+  prodCardImg: {
+    width: '100%',
+    height: 150,
+    borderRadius: 12,
+    marginBottom: 10,
+    backgroundColor: '#EBF8E1',
+  },
+  reviewsSection: {
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#E2EBE0',
+    gap: 10,
+  },
+  reviewsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  reviewsTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#11472C',
+  },
+  ratingBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  ratingBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  writeReviewBox: {
+    backgroundColor: '#F6FBEF',
+    borderWidth: 1,
+    borderColor: '#C5E37A',
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  writeReviewTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#11472C',
+  },
+  starRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  starIcon: {
+    fontSize: 24,
+  },
+  postReviewBtn: {
+    backgroundColor: '#11472C',
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  postReviewBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  noReviewsText: {
+    fontSize: 12,
+    color: '#586B5E',
+    textAlign: 'center',
+    paddingVertical: 8,
+  },
+  reviewCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2EBE0',
+    borderRadius: 12,
+    padding: 10,
+    gap: 4,
+  },
+  reviewCardHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  reviewAuthor: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#152B1E',
+  },
+  reviewStars: {
+    fontSize: 12,
+    color: '#F59E0B',
+    fontWeight: '800',
+  },
+  reviewLoc: {
+    fontSize: 11,
+    color: '#586B5E',
+  },
+  reviewBody: {
+    fontSize: 12.5,
+    color: '#1F2937',
+    lineHeight: 18,
   },
   scrollContent: {
     padding: 20,
@@ -992,6 +1770,8 @@ const styles = StyleSheet.create({
   },
   prodFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: 1,

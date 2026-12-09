@@ -75,7 +75,7 @@ When running the mobile app on a physical Android or iPhone via Expo Go, your ph
 ```bash
 npm run set-ip
 ```
-This automatically scans your network adapter, finds your machine's LAN IP (e.g. `192.168.1.74`), and updates `.env` and `src/config/api.js`.
+This automatically scans your network adapter, finds your machine's LAN IP (e.g. `192.168.1.39`), and updates `.env` and `src/config/api.js`.
 
 Alternatively, you can tap the **"⚙ Backend Server"** pill directly inside the mobile app to change the URL anytime without restarting the app!
 

@@ -107,7 +107,7 @@ export default function ServerConfigModal({ visible, onClose, onSaved }) {
             onChangeText={setApiUrl}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="http://192.168.1.38:5000"
+            placeholder="http://192.168.1.39:5000"
             placeholderTextColor={Colors.textPlaceholder}
           />
 

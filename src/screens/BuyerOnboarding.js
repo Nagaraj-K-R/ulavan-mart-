@@ -23,9 +23,10 @@ const STEP_ICONS = [
   require('../../assets/images/onboarding-step-2.png'),
   require('../../assets/images/onboarding-step-3.png'),
   require('../../assets/images/onboarding-step-4.png'),
+  require('../../assets/images/onboarding-step-4.png'),
 ];
 
-const steps = ['Profile', 'Documents', 'Review', 'Payment'];
+const steps = ['Profile', 'Documents', 'Review', 'Approval', 'Payment'];
 const districts = [
   'Ariyalur', 'Chengalpattu', 'Chennai', 'Coimbatore', 'Cuddalore',
   'Dharmapuri', 'Dindigul', 'Erode', 'Kallakurichi', 'Kanchipuram',
@@ -51,11 +52,12 @@ const benefits = [
   'Create procurement requests & bulk RFQs',
   'Zero middleman brokerage & trade commission'
 ];
-const titles = ['Buyer profile', 'Verification Documents (Optional)', 'Review & Finalize Registration', 'Buyer Verified Plan'];
+const titles = ['Buyer profile', 'Verification Documents', 'Review & Submit', 'Admin Approval', 'Buyer Verified Plan'];
 const subtitles = [
   'Choose your type, then enter your details.',
-  'Select optional identity or business verification documents. Allowed formats: PDF, JPG, PNG up to 5 MB.',
-  'Verify your tailored profile details before activating direct trade on Ulavan Santhai.',
+  'Upload verification documents for your selected classification. Allowed formats: PDF, JPG, PNG up to 5 MB.',
+  'Verify your tailored profile details before submitting for Admin verification.',
+  'Your onboarding details are reviewed by Admin before payment opens.',
   'Full 1-year verified access to connect directly with certified agricultural producers.'
 ];
 const green = '#174B35';
@@ -295,6 +297,15 @@ export default function BuyerOnboarding({
   onComplete,
 }) {
   const [step, setStep] = useState(0);
+  const [approvalInfo, setApprovalInfo] = useState({
+    onboarded: Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded),
+    approved: Boolean(isSeller ? user?.sellerApproved : user?.buyerApproved),
+    status: (isSeller ? user?.sellerStatus : user?.buyerStatus) || 'Pending Review',
+    comments: '',
+    applicationId: '',
+    categoryRequest: null,
+    refreshing: false,
+  });
   const [profile, setProfile] = useState({
     name: user?.name || '',
     email: user?.email || '',
@@ -630,13 +641,14 @@ export default function BuyerOnboarding({
 
   const roleCount = isSeller ? Math.max(1, effectivePayableSellerCategories.length) : 1;
   const totalAmount = roleCount * 365;
-  const planName = isSeller ? sellerPlan.name : titles[3];
+  const planName = isSeller ? sellerPlan.name : titles[4];
   const classification = isSeller ? 'Seller Classification' : 'Buyer Classification';
-  const heading = isSeller ? ['Seller profile', 'Required Verification Documents', titles[2], planName] : titles;
+  const heading = isSeller ? ['Seller profile', 'Required Verification Documents', titles[2], 'Admin Approval', planName] : titles;
   const descriptions = isSeller ? [
     subtitles[0],
     `Upload verification proofs required for your selected classification${sellerTypes.length > 1 ? 's' : ''} (${sellerTypes.length > 0 ? sellerTypes.join(', ') : 'Selected Category'}). Allowed formats: PDF, JPG, PNG up to 5 MB.`,
     subtitles[2],
+    subtitles[3],
     'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
   ] : subtitles;
 
@@ -747,6 +759,17 @@ export default function BuyerOnboarding({
         }
       }
     } else {
+      if (String(profile.buyerType || '').trim().toLowerCase() === 'other') {
+        if (!String(answers.otherCategoryName || answers.otherCategory || '').trim()) {
+          return setError("Please enter your Proposed Buyer Classification Name for 'Other'.");
+        }
+        if (!String(answers.otherCategoryDescription || answers.otherPurpose || '').trim()) {
+          return setError('Please describe your buying / sourcing activity for Admin verification.');
+        }
+        if (answers.otherIsGst === 'Yes' && !/^[0-9A-Z]{15}$/i.test(String(answers.otherGstin || '').trim())) {
+          return setError('Please enter a valid 15-character GSTIN.');
+        }
+      }
       for (const roleForm of activeFormsList) {
         const roleFields = (roleForm.fields || []).filter(field => !field.when || answers[field.when] === 'Yes');
         for (const field of roleFields) {
@@ -762,7 +785,13 @@ export default function BuyerOnboarding({
     if (activeToken) {
       const draftPayload = isSeller
         ? buildSellerDataPayload()
-        : { ...profile, ...fieldValues, buyerTypes: [profile.buyerType || 'Individual'], complianceAnswers: answers };
+        : {
+            ...profile,
+            ...fieldValues,
+            ...answers,
+            buyerTypes: [profile.buyerType || 'Individual'],
+            complianceAnswers: answers,
+          };
       post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => {});
     }
     go(1);
@@ -772,18 +801,121 @@ export default function BuyerOnboarding({
     if (Object.keys(uploadingDocs).length > 0) {
       return setError('Please wait for your document upload to finish.');
     }
-    if (isSeller) {
-      const missing = activeProofs.find(
-        ([name, , , isDocReq = true]) => isDocReq !== false && !files[name]?.documentId
-      );
-      if (missing) return setError('Please upload your ' + missing[0] + ' to continue.');
-    }
+    const missing = activeProofs.find(
+      ([name, , , isDocReq = true]) => isDocReq !== false && !files[name]?.documentId
+    );
+    if (missing) return setError('Please upload your ' + missing[0] + ' to continue.');
     go(2);
   }
 
   function proceed() {
-    if (!certified) return setError('Please certify your details before proceeding.');
-    go(3);
+    if (!certified) return setError('Please certify your details before submitting.');
+    run(async () => {
+      const uploadedDocsList = Object.values(files).map((file) => file.documentId).filter(Boolean);
+      let submitRes = null;
+      if (isSeller) {
+        const sellerPayload = {
+          ...buildSellerDataPayload(),
+          subType: sellerTypes.join(', '),
+          documents: uploadedDocsList,
+        };
+        await post('onboarding/seller-profile', sellerPayload).catch(() =>
+          post('onboarding/seller', sellerPayload)
+        );
+        submitRes = await post('applications/submit', {
+          role: 'SELLER',
+          subType: sellerTypes[0] || profile.sellerType || 'Farmer',
+          profile: {
+            ...sellerPayload,
+            complianceAnswers: answers,
+          },
+          documents: files,
+          account: { activeRole: 'seller' },
+        });
+      } else {
+        const { sellerType, ...buyerProfile } = profile;
+        const buyerPayload = {
+          ...buyerProfile,
+          ...fieldValues,
+          ...answers,
+          buyerTypes: [profile.buyerType || 'Individual'],
+          complianceAnswers: answers,
+          userName: user?.name || profile.name,
+          documents: uploadedDocsList,
+        };
+        await post('onboarding/buyer-profile', buyerPayload).catch(() =>
+          post('onboarding/buyer', buyerPayload)
+        );
+        submitRes = await post('applications/submit', {
+          role: 'BUYER',
+          subType: profile.buyerType || 'Individual',
+          profile: buyerPayload,
+          documents: files,
+          account: { activeRole: 'buyer' },
+        });
+      }
+
+      const appId = submitRes?.applicationId || submitRes?.data?.applicationId || '';
+      const isOther = isSeller
+        ? sellerTypes.some((t) => String(t).trim().toLowerCase() === 'other')
+        : String(profile.buyerType || '').trim().toLowerCase() === 'other';
+
+      setApprovalInfo({
+        onboarded: true,
+        approved: false,
+        status: 'Pending Review',
+        comments: isOther
+          ? `Custom classification "${answers.otherCategoryName || 'Other'}" submitted. Waiting for Admin review before payment.`
+          : 'Application submitted. Waiting for Admin verification before payment request.',
+        applicationId: appId,
+        categoryRequest: isOther
+          ? {
+              requestedName: answers.otherCategoryName || answers.otherCategory || 'Other',
+              description: answers.otherCategoryDescription || answers.otherPurpose || '',
+              status: 'PENDING',
+            }
+          : null,
+        refreshing: false,
+      });
+      go(3);
+    });
+  }
+
+  async function refreshApprovalStatus() {
+    setApprovalInfo((prev) => ({ ...prev, refreshing: true }));
+    try {
+      const liveRes = activeToken ? await fetchLiveUser(activeToken).catch(() => null) : null;
+      const u = liveRes?.success && liveRes.data ? liveRes.data : null;
+      const appId = approvalInfo.applicationId;
+      let appData = null;
+      if (appId && activeToken) {
+        const r = await fetch(`${getBaseUrl()}/api/v1/applications/${encodeURIComponent(appId)}`, {
+          headers: { Authorization: `Bearer ${activeToken}` },
+        }).then((resp) => resp.json()).catch(() => null);
+        appData = r?.data || r?.application || null;
+      }
+
+      const nextApproved = Boolean(
+        isSeller
+          ? (u?.sellerApproved || appData?.sellerApproved)
+          : (u?.buyerApproved || appData?.buyerApproved)
+      );
+      const nextStatus = isSeller
+        ? (appData?.sellerStatus || u?.sellerStatus || approvalInfo.status || 'Pending Review')
+        : (appData?.buyerStatus || u?.buyerStatus || approvalInfo.status || 'Pending Review');
+
+      setApprovalInfo((prev) => ({
+        ...prev,
+        onboarded: true,
+        approved: nextApproved,
+        status: nextStatus,
+        comments: appData?.adminComments || prev.comments,
+        categoryRequest: appData?.categoryRequest ?? prev.categoryRequest,
+        refreshing: false,
+      }));
+    } catch {
+      setApprovalInfo((prev) => ({ ...prev, refreshing: false }));
+    }
   }
 
   function buildSellerDataPayload() {
@@ -1033,9 +1165,9 @@ export default function BuyerOnboarding({
           </View>
           <View style={s.row}>
             <Text style={s.headerTitle}>Create your account</Text>
-            <Text style={s.muted}>Step {step + 1} of 4</Text>
+            <Text style={s.muted}>Step {step + 1} of 5</Text>
           </View>
-          {/* 4 Step Navigation Tabs (clickable) */}
+          {/* 5 Step Navigation Tabs (clickable with validation guard) */}
           <View style={s.tabs}>
             {steps.map((name, i) => (
               <Pressable
@@ -1043,13 +1175,27 @@ export default function BuyerOnboarding({
                 style={s.tab}
                 onPress={() => {
                   if (busy || receipt || i === step) return;
+                  const normStatus = String(approvalInfo.status || '').trim().toLowerCase();
+                  const isDeclined = normStatus === 'rejected' || normStatus === 'suspended';
+                  if (i === 4) {
+                    if (approvalInfo.approved) go(4);
+                    return;
+                  }
+                  if (i === 3) {
+                    if (approvalInfo.onboarded) go(3);
+                    return;
+                  }
+                  if (approvalInfo.onboarded && !isDeclined && i < 3) {
+                    return;
+                  }
                   if (i < step) {
                     go(i);
                   } else if (step === 0) {
-                    continueProfile();
-                  } else if (step === 1) {
+                    if (i === 1) continueProfile();
+                    else setError('Please complete Profile Details and Document Upload first.');
+                  } else if (step === 1 && i === 2) {
                     continueDocuments();
-                  } else if (step === 2) {
+                  } else if (step === 2 && i === 3) {
                     proceed();
                   }
                 }}
@@ -1189,6 +1335,63 @@ export default function BuyerOnboarding({
                     );
                   })}
 
+                  {String(profile.buyerType || '').trim().toLowerCase() === 'other' && (
+                    <View style={s.farmPanel}>
+                      <View style={s.row}>
+                        <Text style={s.farmHeading}>Custom Buyer Classification Request</Text>
+                        <Text style={[s.pill, { fontSize: 10 }]}>Admin Review</Text>
+                      </View>
+                      <Text style={s.subtitle}>
+                        Tell us your exact buying or sourcing classification. Admin will verify your request before payment opens.
+                      </Text>
+                      <Field
+                        label="Proposed Classification Name"
+                        required
+                        placeholder="e.g. Export House / Institutional Caterer"
+                        value={answers.otherCategoryName || answers.otherCategory || ''}
+                        onChangeText={(v) => {
+                          editAnswer('otherCategoryName', v);
+                          editAnswer('otherCategory', v);
+                        }}
+                      />
+                      <Field
+                        label="Sourcing / Activity Description"
+                        required
+                        placeholder="e.g. Bulk procurement of millets and spices"
+                        value={answers.otherCategoryDescription || answers.otherPurpose || ''}
+                        onChangeText={(v) => {
+                          editAnswer('otherCategoryDescription', v);
+                          editAnswer('otherPurpose', v);
+                        }}
+                      />
+                      <View style={s.field}>
+                        <Text style={s.label}>Are you GST Registered?</Text>
+                        <View style={s.radioRow}>
+                          {['Yes', 'No'].map((option) => (
+                            <Pressable
+                              key={option}
+                              accessibilityRole="radio"
+                              style={s.radioOption}
+                              onPress={() => editAnswer('otherIsGst', option)}
+                            >
+                              <Text style={s.radioMark}>{(answers.otherIsGst || 'No') === option ? '◉' : '○'}</Text>
+                              <Text style={s.value}>{option}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                      {answers.otherIsGst === 'Yes' && (
+                        <Field
+                          label="GSTIN"
+                          required
+                          placeholder="e.g. 33AABCU9603R1ZM"
+                          value={answers.otherGstin || ''}
+                          onChangeText={(v) => editAnswer('otherGstin', v.toUpperCase())}
+                        />
+                      )}
+                    </View>
+                  )}
+
                   <Text style={s.section}>Location Details</Text>
                   <Field
                     label="Street Address"
@@ -1230,7 +1433,7 @@ export default function BuyerOnboarding({
                 documentType={code || name}
                 title={name}
                 description={description}
-                required={isSeller ? isDocReq !== false : false}
+                required={isDocReq !== false}
                 uploadedDoc={files[name] || null}
                 token={activeToken}
                 disabled={busy}
@@ -1351,9 +1554,70 @@ export default function BuyerOnboarding({
           )}
 
           {/* ==================================================== */}
-          {/* STEP 4: PAYMENT & PLAN ACTIVATION                   */}
+          {/* STEP 4: ADMIN APPROVAL                               */}
           {/* ==================================================== */}
-          {step === 3 && (
+          {step === 3 && (() => {
+            const normSt = String(approvalInfo.status || '').trim().toLowerCase();
+            const isApproved = Boolean(approvalInfo.approved || normSt === 'approved' || normSt === 'verified');
+            const isDeclined = normSt === 'rejected' || normSt === 'suspended';
+            return (
+              <View style={s.card}>
+                <View style={s.row}>
+                  <Text style={s.cardTitle}>
+                    {isApproved ? 'Admin Approval Complete!' : isDeclined ? 'Verification Declined' : 'Pending Admin Review'}
+                  </Text>
+                  <Text style={s.pill}>
+                    {isApproved ? 'Approved' : isDeclined ? approvalInfo.status : 'Pending'}
+                  </Text>
+                </View>
+                <Text style={s.subtitle}>
+                  {isApproved
+                    ? `Your ${isSeller ? 'Seller' : 'Buyer'} profile and documents have been verified. Proceed to Step 5 Payment to activate.`
+                    : isDeclined
+                      ? 'Your submission was not approved by Admin. Edit and resubmit your details.'
+                      : 'Your onboarding details are under Admin verification. Once approved, Step 5 Payment will unlock.'}
+                </Text>
+
+                <Detail
+                  label="Classification"
+                  value={isSeller ? (sellerTypes.join(', ') || 'Seller') : (profile.buyerType || 'Buyer')}
+                />
+                {approvalInfo.applicationId ? (
+                  <Detail label="Application Reference" value={approvalInfo.applicationId} />
+                ) : null}
+                {approvalInfo.categoryRequest && (
+                  <Detail
+                    label="Custom Request"
+                    value={`${approvalInfo.categoryRequest.requestedName} (${approvalInfo.categoryRequest.status || 'PENDING'})`}
+                  />
+                )}
+                {approvalInfo.comments ? (
+                  <Detail label="Admin Remarks" value={approvalInfo.comments} />
+                ) : null}
+
+                <View style={{ marginTop: 18, gap: 10 }}>
+                  {isApproved ? (
+                    <Action onPress={() => go(4)}>
+                      Proceed to Payment (Step 5)  →
+                    </Action>
+                  ) : isDeclined ? (
+                    <Action onPress={() => go(0)}>
+                      Edit &amp; Resubmit Application  →
+                    </Action>
+                  ) : (
+                    <Action disabled={approvalInfo.refreshing} onPress={refreshApprovalStatus}>
+                      {approvalInfo.refreshing ? 'Checking Status…' : 'Refresh Approval Status'}
+                    </Action>
+                  )}
+                </View>
+              </View>
+            );
+          })()}
+
+          {/* ==================================================== */}
+          {/* STEP 5: PAYMENT & PLAN ACTIVATION                   */}
+          {/* ==================================================== */}
+          {step === 4 && (
             receipt ? (() => {
               const postPayPayload = buildCompletionPayload(receipt, verifiedLiveUser);
               const postPayApproval = resolveRoleApproval(postPayPayload, isSeller ? 'seller' : 'buyer');
@@ -1478,7 +1742,7 @@ export default function BuyerOnboarding({
           {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
 
           {/* Bottom Footer Actions */}
-          {!receipt && (
+          {!receipt && step !== 3 && (
             <View style={s.footer}>
               {step < 3 && (
                 <Action
@@ -1489,13 +1753,13 @@ export default function BuyerOnboarding({
                     ? 'Syncing saved data…'
                     : isUploadingAny
                       ? 'Uploading document…'
-                      : ['Continue to documents', 'Continue to review', 'Proceed to Payment'][step] + '  →'}
+                      : ['Continue to documents', 'Continue to review', 'Submit for Admin Approval'][step] + '  →'}
                 </Action>
               )}
               <Action secondary disabled={busy} onPress={back}>
-                ←  {['Change Role', 'Back to profile', 'Back to Documents', 'Back to Review'][step]}
+                ←  {['Change Role', 'Back to profile', 'Back to Documents', 'Back to Review', 'Back to Approval'][step]}
               </Action>
-              {step === 3 && <Text style={s.center}>🔒 Encrypted &amp; Secure Payment</Text>}
+              {step === 4 && <Text style={s.center}>🔒 Encrypted &amp; Secure Payment</Text>}
             </View>
           )}
         </View>

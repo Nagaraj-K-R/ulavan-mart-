@@ -300,6 +300,18 @@ export default function SellerPortal({
     setRefreshing(false);
   };
 
+  useEffect(() => {
+    if (activeTab !== 'enquiries') return;
+    const timer = setInterval(async () => {
+      const sellerId = mergedUser?.id || mergedUser?.userId || user?.id;
+      const enqList = await fetchSellerEnquiries(sellerId, activeToken).catch(() => null);
+      if (Array.isArray(enqList)) {
+        setEnquiries(enqList);
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [activeTab, activeToken, mergedUser?.id, mergedUser?.userId, user?.id]);
+
   const handleLogout = () => {
     clearSessionCache();
     onLogout?.();

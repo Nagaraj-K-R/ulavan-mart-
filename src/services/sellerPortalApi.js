@@ -1076,6 +1076,9 @@ export async function fetchMarketplaceProducts(filters = {}, token) {
   if (filters.category && filters.category !== 'All') {
     params.push(`category=${encodeURIComponent(filters.category)}`);
   }
+  if (filters.location && filters.location !== 'All' && filters.location !== 'All Locations') {
+    params.push(`location=${encodeURIComponent(filters.location)}`);
+  }
   if (filters.search && String(filters.search).trim()) {
     params.push(`search=${encodeURIComponent(String(filters.search).trim())}`);
   }
@@ -1220,6 +1223,14 @@ export async function createBuyerTopupOrder(token) {
   });
 }
 
+export async function createBuyerMonthlyRenewalOrder(token) {
+  return apiRequest('/api/v1/payments/create-order', {
+    method: 'POST',
+    body: { planId: 'BUYER_ANNUAL' },
+    token,
+  });
+}
+
 export async function fetchBuyerEnquiries(token) {
   const res = await apiRequest('/api/v1/buyer/enquiries', { token });
   const list = Array.isArray(res.data)
@@ -1230,6 +1241,34 @@ export async function fetchBuyerEnquiries(token) {
   return {
     success: Boolean(res.success),
     enquiries: list,
+    error: res.error || '',
+  };
+}
+
+export async function fetchProductReviews(productId, token) {
+  const res = await apiRequest(`/api/v1/marketplace/products/${encodeURIComponent(productId)}/reviews`, { token });
+  const raw = res.raw || res;
+  return {
+    success: Boolean(res.success),
+    averageRating: Number(raw?.averageRating || 0),
+    totalCount: Number(raw?.totalCount || 0),
+    reviews: Array.isArray(raw?.reviews) ? raw.reviews : [],
+    error: res.error || '',
+  };
+}
+
+export async function submitProductReview(productId, { rating, comment }, token) {
+  const res = await apiRequest(`/api/v1/marketplace/products/${encodeURIComponent(productId)}/reviews`, {
+    method: 'POST',
+    body: { rating, comment },
+    token,
+  });
+  const raw = res.raw || res;
+  return {
+    success: Boolean(res.success),
+    averageRating: Number(raw?.averageRating || 0),
+    totalCount: Number(raw?.totalCount || 0),
+    reviews: Array.isArray(raw?.reviews) ? raw.reviews : [],
     error: res.error || '',
   };
 }

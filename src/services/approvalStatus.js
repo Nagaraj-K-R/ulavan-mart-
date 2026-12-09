@@ -34,7 +34,7 @@ export function resolveRoleApproval(user, role = 'seller') {
         : rawStatus || 'Pending Review';
 
     const buttonText = !onboarded
-      ? 'Complete Seller Form (4 Steps)'
+      ? 'Complete Seller Form (5 Steps)'
       : approved
         ? 'Open Seller Dashboard'
         : isRejected
@@ -58,7 +58,7 @@ export function resolveRoleApproval(user, role = 'seller') {
       isSuspended,
       status,
       badgeText: !onboarded
-        ? 'Step 1 to 4 Required'
+        ? 'Step 1 to 5 Required'
         : approved
           ? 'Verified Plan Active'
           : rawStatus || 'Pending Review',
@@ -87,9 +87,10 @@ export function resolveRoleApproval(user, role = 'seller') {
   const isRejected = normStatus === 'rejected';
   const isSuspended = normStatus === 'suspended';
   const onboarded = Boolean(
-    user?.buyerPaid ||
+    user?.buyerOnboarded ||
+      user?.buyerPaid ||
       user?.buyerApproved === true ||
-      ['approved', 'active'].includes(normStatus) ||
+      ['approved', 'active', 'pending review', 'pending_review'].includes(normStatus) ||
       isRejected ||
       isSuspended
   );
@@ -109,9 +110,9 @@ export function resolveRoleApproval(user, role = 'seller') {
       : rawStatus || 'Pending Review';
 
   const buttonText = !onboarded
-    ? 'Complete Buyer Form (4 Steps)'
+    ? 'Complete Buyer Form (5 Steps)'
     : approved
-      ? 'Explore Marketplace'
+      ? (user?.buyerPaid ? 'Explore Marketplace' : 'Proceed to Payment (Step 5)')
       : isRejected
         ? 'Application Rejected'
         : isSuspended
