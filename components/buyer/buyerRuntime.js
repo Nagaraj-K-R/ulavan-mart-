@@ -791,60 +791,78 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         var heroWrap = document.createElement("section");
         heroWrap.className = "hero-section";
         heroWrap.setAttribute("data-pibi-hero", "1");
+        var defSlides = window.__LIVE_DEFAULT_SLIDES__ || {};
+        var renderDefMedia = function (slot, fallbackSrc, altTxt) {
+          var custom = defSlides[String(slot)];
+          var url = (custom && custom.sideMediaUrl) || fallbackSrc;
+          var isVid = custom && (custom.sideMediaType === "video" || /\.(mp4|webm|mov)(\?.*)?$/i.test(String(url)));
+          if (isVid) {
+            return '<video class="hero-img" src="' + esc(url) + '" autoplay loop muted playsinline></video>';
+          }
+          return '<img class="hero-img" src="' + esc(url) + '" alt="' + esc(altTxt) + '" />';
+        };
+        var defVal = function (slot, field, fallback) {
+          var custom = defSlides[String(slot)];
+          return (custom && custom[field]) ? custom[field] : fallback;
+        };
         heroWrap.innerHTML =
           '<div class="hero-carousel" onmouseenter="window.__PIBI_HERO_PAUSED__=true" onmouseleave="window.__PIBI_HERO_PAUSED__=false">' +
             '<div class="hero-track" id="pibiHeroTrack" style="transform:translateX(-' + (curSlide * 100) + '%)">' +
               '<div class="hero-slide">' +
                 '<div class="hero-content">' +
-                  '<span class="hero-eyebrow">Centralized Agricultural Marketplace</span>' +
-                  '<h1 class="hero-title">Farm-Fresh Produce.<br /><span class="hero-title-green">Direct From Producers.</span></h1>' +
-                  '<p class="hero-subtitle">Discover verified agricultural produce and certified organic products with transparent origin, quality grade, and MOQ.</p>' +
+                  '<span class="hero-eyebrow">' + esc(defVal(1, "eyebrow", "Centralized Agricultural Marketplace")) + '</span>' +
+                  '<h1 class="hero-title">' + esc(defVal(1, "title", "Farm-Fresh Produce. Direct From Producers.")) + '</h1>' +
+                  '<p class="hero-subtitle">' + esc(defVal(1, "subtitle", "Discover verified agricultural produce and certified organic products with transparent origin, quality grade, and MOQ.")) + '</p>' +
                   '<div class="hero-actions">' +
-                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'agri\')">Agricultural Products →</button>' +
+                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'agri\')">' + esc(defVal(1, "ctaText", "Agricultural Products →")) + '</button>' +
                     '<button type="button" class="hero-link hero-link-btn" onclick="window.__filterHeroCat(\'organic\')">Organic Products ›</button>' +
                   '</div>' +
                 '</div>' +
                 '<div class="hero-media">' + curveSvg +
-                  '<img class="hero-img" src="/images/pibi/hero-1.jpg" alt="Farm-Fresh Produce" />' +
-                  '<div class="hero-badge">Origin &amp; Grade Verified</div>' +
+                  renderDefMedia(1, "/images/pibi/hero-1.jpg", "Farm-Fresh Produce") +
+                  '<div class="hero-badge">' + esc(defVal(1, "badgeText", "Origin & Grade Verified")) + '</div>' +
                 '</div>' +
               '</div>' +
               '<div class="hero-slide">' +
                 '<div class="hero-content">' +
-                  '<span class="hero-eyebrow">Raw Materials &amp; Derived Ingredients</span>' +
-                  '<h2 class="hero-title">Source Raw Materials.<br /><span class="hero-title-green">Power Your Production.</span></h2>' +
-                  '<p class="hero-subtitle">Find graded grains, flours, spices, starches, and natural ingredients for food processing, baking, and manufacturing.</p>' +
+                  '<span class="hero-eyebrow">' + esc(defVal(2, "eyebrow", "Raw Materials & Derived Ingredients")) + '</span>' +
+                  '<h2 class="hero-title">' + esc(defVal(2, "title", "Source Raw Materials. Power Your Production.")) + '</h2>' +
+                  '<p class="hero-subtitle">' + esc(defVal(2, "subtitle", "Find graded grains, flours, spices, starches, and natural ingredients for food processing, baking, and manufacturing.")) + '</p>' +
                   '<div class="hero-actions">' +
-                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'raw\')">Raw Materials →</button>' +
+                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'raw\')">' + esc(defVal(2, "ctaText", "Raw Materials →")) + '</button>' +
                     '<button type="button" class="hero-link hero-link-btn" onclick="window.__filterHeroCat(\'derived\')">Derived Ingredients ›</button>' +
                   '</div>' +
                 '</div>' +
                 '<div class="hero-media">' + curveSvg +
-                  '<img class="hero-img" src="/images/pibi/hero-2.jpg" alt="Source Raw Materials" />' +
-                  '<div class="hero-badge">For Processing &amp; Baking</div>' +
+                  renderDefMedia(2, "/images/pibi/hero-2.jpg", "Source Raw Materials") +
+                  '<div class="hero-badge">' + esc(defVal(2, "badgeText", "For Processing & Baking")) + '</div>' +
                 '</div>' +
               '</div>' +
               '<div class="hero-slide">' +
                 '<div class="hero-content">' +
-                  '<span class="hero-eyebrow">Value-Added &amp; Direct Connections</span>' +
-                  '<h2 class="hero-title">Value-Added Products.<br /><span class="hero-title-green">Connect With Sellers.</span></h2>' +
-                  '<p class="hero-subtitle">Explore millet-based foods, cold-pressed oils, and FSSAI-certified finished goods—evaluate specs and approach Sellers directly.</p>' +
+                  '<span class="hero-eyebrow">' + esc(defVal(3, "eyebrow", "Value-Added & Direct Connections")) + '</span>' +
+                  '<h2 class="hero-title">' + esc(defVal(3, "title", "Value-Added Products. Connect With Sellers.")) + '</h2>' +
+                  '<p class="hero-subtitle">' + esc(defVal(3, "subtitle", "Explore millet-based foods, cold-pressed oils, and FSSAI-certified finished goods—evaluate specs and approach Sellers directly.")) + '</p>' +
                   '<div class="hero-actions">' +
-                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'value\')">Value-Added Products →</button>' +
+                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'value\')">' + esc(defVal(3, "ctaText", "Value-Added Products →")) + '</button>' +
                     '<button type="button" class="hero-link hero-link-btn" onclick="go(\'access\')">Buyer Access Plan ›</button>' +
                   '</div>' +
                 '</div>' +
                 '<div class="hero-media">' + curveSvg +
-                  '<img class="hero-img" src="/images/pibi/hero-3.jpg" alt="Value-Added Products" />' +
-                  '<div class="hero-badge">Direct Buyer-Seller Connect</div>' +
+                  renderDefMedia(3, "/images/pibi/hero-3.jpg", "Value-Added Products") +
+                  '<div class="hero-badge">' + esc(defVal(3, "badgeText", "Direct Buyer-Seller Connect")) + '</div>' +
                 '</div>' +
               '</div>' +
               (function () {
                 var extraBanners = Array.isArray(window.__LIVE_HERO_BANNERS__) ? window.__LIVE_HERO_BANNERS__ : [];
                 return extraBanners.map(function (b) {
-                  var bgStyle = b.bgImageUrl
+                  var isBgVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(String(b.bgImageUrl || ""));
+                  var bgStyle = b.bgImageUrl && !isBgVideo
                     ? 'background-image:url(\'' + esc(b.bgImageUrl) + '\');background-size:cover;background-position:center;'
                     : 'background:linear-gradient(120deg,#1a4d2b 0%,#0f2e19 100%);';
+                  var bgVideoHtml = isBgVideo
+                    ? '<video class="hero-bg-video" src="' + esc(b.bgImageUrl) + '" autoplay loop muted playsinline></video>'
+                    : '';
                   var txtCol = esc(b.textColor || "#FFFFFF");
                   var catArg = String(b.ctaCategory || "").replace(/'/g, "\\'");
                   var btnClick = catArg
@@ -852,7 +870,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                     : "go('discover')";
                   var sideHtml = "";
                   if (b.sideMediaUrl) {
-                    if (b.sideMediaType === "video") {
+                    if (b.sideMediaType === "video" || /\.(mp4|webm|mov)(\?.*)?$/i.test(String(b.sideMediaUrl))) {
                       sideHtml = '<div class="hero-media-custom"><video class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" autoplay loop muted playsinline></video></div>';
                     } else {
                       sideHtml = '<div class="hero-media-custom"><img class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" alt="' + esc(b.title || "Banner") + '" /></div>';
@@ -860,6 +878,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                   }
                   return (
                     '<div class="hero-slide hero-slide-custom" style="' + bgStyle + '">' +
+                      bgVideoHtml +
                       '<div class="hero-content hero-content-custom">' +
                         '<h2 class="hero-title" style="color:' + txtCol + '">' + esc(b.title || "") + '</h2>' +
                         (b.subtitle ? '<p class="hero-subtitle" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
@@ -1845,6 +1864,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     window.__LIVE_HERO_BANNERS__ = bannerRes && bannerRes.success && Array.isArray(bannerRes.banners)
       ? bannerRes.banners
       : [];
+    window.__LIVE_DEFAULT_SLIDES__ = bannerRes && bannerRes.success && bannerRes.defaultSlides
+      ? bannerRes.defaultSlides
+      : {};
     window.__BUYER_APPLY_DATA__(bundle);
     window.__BUYER_ALREADY_HYDRATED__ = true;
     try { window.dispatchEvent(new Event("buyer:hydrated")); } catch (err) {}
