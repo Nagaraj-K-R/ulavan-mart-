@@ -5,6 +5,8 @@ import multer from 'multer';
 import { supabase } from '../config/supabase.js';
 import {
   findAllHeroBanners,
+  findDefaultHeroSlides,
+  upsertDefaultHeroSlide,
   createHeroBanner,
   updateHeroBanner,
   deleteHeroBanner,
@@ -121,8 +123,11 @@ export const serveBannerMedia = async (req, res, next) => {
 
 export const listPublicHeroBanners = async (_req, res, next) => {
   try {
-    const banners = await findAllHeroBanners({ activeOnly: true });
-    res.json({ success: true, banners });
+    const [banners, defaultSlides] = await Promise.all([
+      findAllHeroBanners({ activeOnly: true }),
+      findDefaultHeroSlides(),
+    ]);
+    res.json({ success: true, banners, defaultSlides });
   } catch (err) {
     next(err);
   }
@@ -130,8 +135,36 @@ export const listPublicHeroBanners = async (_req, res, next) => {
 
 export const listAdminHeroBanners = async (_req, res, next) => {
   try {
-    const banners = await findAllHeroBanners({ activeOnly: false });
-    res.json({ success: true, banners });
+    const [banners, defaultSlides] = await Promise.all([
+      findAllHeroBanners({ activeOnly: false }),
+      findDefaultHeroSlides(),
+    ]);
+    res.json({ success: true, banners, defaultSlides });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateDefaultSlideHandler = async (req, res, next) => {
+  try {
+    const slide = await upsertDefaultHeroSlide(req.params.slot, req.body || {});
+    if (!slide) {
+      return res.status(400).json({ success: false, message: 'Invalid slide slot (must be 1, 2, or 3).' });
+    }
+    res.json({ success: true, slide });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const resetDefaultSlideHandler = async (req, res, next) => {
+  try {
+    const slot = ['1', '2', '3'].includes(String(req.params.slot)) ? String(req.params.slot) : null;
+    if (!slot) {
+      return res.status(400).json({ success: false, message: 'Invalid slide slot.' });
+    }
+    await deleteHeroBanner(`default_slide_${slot}`);
+    res.json({ success: true });
   } catch (err) {
     next(err);
   }

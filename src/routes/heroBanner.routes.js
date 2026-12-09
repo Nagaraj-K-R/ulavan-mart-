@@ -5,6 +5,8 @@ import {
   serveBannerMedia,
   listPublicHeroBanners,
   listAdminHeroBanners,
+  updateDefaultSlideHandler,
+  resetDefaultSlideHandler,
   createHeroBannerHandler,
   updateHeroBannerHandler,
   deleteHeroBannerHandler,
@@ -19,6 +21,8 @@ router.get('/media/:filename', serveBannerMedia);
 // Admin CRUD & Media Upload endpoints (mounted on both /hero-banners and /admin/hero-banners)
 router.get('/admin/all', listAdminHeroBanners);
 router.post('/upload', bannerMediaUpload.single('file'), uploadBannerMedia);
+router.put('/default/:slot', updateDefaultSlideHandler);
+router.delete('/default/:slot', resetDefaultSlideHandler);
 router.post('/', createHeroBannerHandler);
 router.put('/:id', updateHeroBannerHandler);
 router.patch('/:id', updateHeroBannerHandler);
