@@ -421,6 +421,31 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         B.openSellerPortal();
       };
     }
+
+    var hrEl = document.querySelector("#hd .hr");
+    if (hrEl && !document.getElementById("pibiMobSearchBtn")) {
+      var mobSearchBtn = document.createElement("button");
+      mobSearchBtn.type = "button";
+      mobSearchBtn.id = "pibiMobSearchBtn";
+      mobSearchBtn.className = "lm ic pibi-mob-search-btn";
+      mobSearchBtn.setAttribute("aria-label", "Search products");
+      mobSearchBtn.innerHTML =
+        '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+      mobSearchBtn.onclick = function () {
+        var sbEl = document.querySelector("#hd .sb");
+        if (!sbEl) return;
+        var willOpen = !sbEl.classList.contains("mob-search-open");
+        sbEl.classList.toggle("mob-search-open", willOpen);
+        mobSearchBtn.classList.toggle("on", willOpen);
+        if (willOpen) {
+          var qInput = document.getElementById("q");
+          if (qInput) {
+            setTimeout(function () { qInput.focus(); }, 30);
+          }
+        }
+      };
+      hrEl.appendChild(mobSearchBtn);
+    }
   };
 
   var origPlan = window.plan;
@@ -1540,6 +1565,46 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
             '</div>' +
           '</div>';
         heroEl.replaceWith(heroWrap);
+        var carouselEl = heroWrap.querySelector(".hero-carousel");
+        if (carouselEl && !carouselEl.getAttribute("data-swipe-bound")) {
+          carouselEl.setAttribute("data-swipe-bound", "1");
+          var swipeStartX = 0;
+          var swipeStartY = 0;
+          var isDragging = false;
+
+          carouselEl.addEventListener("touchstart", function (ev) {
+            if (!ev.touches || !ev.touches[0]) return;
+            swipeStartX = ev.touches[0].clientX;
+            swipeStartY = ev.touches[0].clientY;
+            window.__PIBI_HERO_PAUSED__ = true;
+          }, { passive: true });
+
+          carouselEl.addEventListener("touchend", function (ev) {
+            if (!ev.changedTouches || !ev.changedTouches[0]) return;
+            var dx = ev.changedTouches[0].clientX - swipeStartX;
+            var dy = ev.changedTouches[0].clientY - swipeStartY;
+            if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+              setHeroSlide((window.__PIBI_HERO_IDX__ || 0) + (dx < 0 ? 1 : -1));
+            }
+            window.__PIBI_HERO_PAUSED__ = false;
+          }, { passive: true });
+
+          carouselEl.addEventListener("mousedown", function (ev) {
+            isDragging = true;
+            swipeStartX = ev.clientX;
+            window.__PIBI_HERO_PAUSED__ = true;
+          });
+
+          carouselEl.addEventListener("mouseup", function (ev) {
+            if (!isDragging) return;
+            isDragging = false;
+            var dx = ev.clientX - swipeStartX;
+            if (Math.abs(dx) > 40) {
+              setHeroSlide((window.__PIBI_HERO_IDX__ || 0) + (dx < 0 ? 1 : -1));
+            }
+            window.__PIBI_HERO_PAUSED__ = false;
+          });
+        }
         startHeroAuto();
         if (!document.getElementById("pibiAccessBanner")) {
           var accessBanner = document.createElement("div");

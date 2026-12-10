@@ -238,55 +238,70 @@ function enhanceProfile(root) {
 
   root.classList.add("m-profile-page");
 
-  const cards = root.querySelectorAll(":scope > .card");
-  cards.forEach((card, idx) => {
-    if (idx === 0 && !card.querySelector(".f2")) {
-      card.classList.add("m-prof-nav");
-      return;
-    }
-    card.classList.add("m-prof-card");
-  });
-
-  const businessCard = root.querySelector(":scope > .card.m-prof-card");
-  if (businessCard && !businessCard.querySelector(".m-check-group")) {
-    const inlineChecks = Array.from(
-      businessCard.querySelectorAll(':scope > label:has(input[type="checkbox"])')
-    );
-    if (inlineChecks.length) {
-      const group = document.createElement("div");
-      group.className = "m-check-group";
-      inlineChecks[0].before(group);
-      inlineChecks.forEach((lbl) => {
-        lbl.removeAttribute("style");
-        group.appendChild(lbl);
+  const grid = root.querySelector(".pibi-profile-grid");
+  if (grid && !root.querySelector(".m-prof-seg")) {
+    const seg = document.createElement("div");
+    seg.className = "m-prof-seg";
+    const tabs = [
+      { id: "details", label: "Details" },
+      { id: "plan", label: "My Plan" },
+      { id: "settings", label: "Settings" },
+    ];
+    const activeTab = window.__M_PROF_TAB__ || "details";
+    const setTab = (tabId) => {
+      window.__M_PROF_TAB__ = tabId;
+      grid.classList.remove("m-tab-details", "m-tab-plan", "m-tab-settings");
+      grid.classList.add(`m-tab-${tabId}`);
+      seg.querySelectorAll("button").forEach((b) => {
+        b.classList.toggle("on", b.dataset.tab === tabId);
       });
-    }
-  }
+    };
 
-  const accountCard = cards[cards.length - 1];
-  if (accountCard) {
-    accountCard.querySelectorAll(":scope > p").forEach((p) => {
-      if (p.querySelector(".tag")) {
-        p.classList.add("m-verify-row");
-      } else if (p.querySelector('input[type="checkbox"]')) {
-        p.classList.add("m-check-group");
-      } else if (p.querySelector("a")) {
-        p.classList.add("m-prof-links");
-      }
+    tabs.forEach((t) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.tab = t.id;
+      btn.textContent = t.label;
+      btn.addEventListener("click", () => setTab(t.id));
+      seg.appendChild(btn);
     });
 
-    const bottomBtns = Array.from(accountCard.querySelectorAll(":scope > button.btn")).filter(
-      (b) => !b.previousElementSibling?.classList?.contains("f2")
-    );
-    if (bottomBtns.length >= 2 && !accountCard.querySelector(".m-prof-actions")) {
-      const wrap = document.createElement("div");
-      wrap.className = "m-prof-actions";
-      bottomBtns[0].before(wrap);
-      bottomBtns.forEach((btn) => wrap.appendChild(btn));
-    }
+    grid.before(seg);
+    setTab(activeTab);
   }
 
   enhanceMobileSelects(root);
+}
+
+function enhanceMobileFooter() {
+  const footer = document.querySelector("footer");
+  if (!footer || footer.dataset.mFooterBound === "1") return;
+  footer.dataset.mFooterBound = "1";
+
+  const cols = footer.querySelectorAll(".in > div");
+  cols.forEach((col, idx) => {
+    const heading = col.querySelector("h5");
+    const hasLinks = col.querySelectorAll("a").length > 0;
+    if (!heading || !hasLinks) {
+      col.classList.add("m-footer-brand");
+      return;
+    }
+    col.classList.add("m-footer-acc");
+    if (idx === 0) col.classList.add("m-open");
+    heading.setAttribute("role", "button");
+    heading.setAttribute("tabindex", "0");
+    const toggle = () => {
+      if (window.innerWidth > 640) return;
+      col.classList.toggle("m-open");
+    };
+    heading.addEventListener("click", toggle);
+    heading.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggle();
+      }
+    });
+  });
 }
 
 export function enhanceBuyerView() {
@@ -297,6 +312,7 @@ export function enhanceBuyerView() {
   root.classList.remove("m-access-page", "m-profile-page");
   closeSelectSheet();
   enhanceHome(root);
+  enhanceMobileFooter();
 
   if (isMobileViewport()) {
     enhanceNotifications(root);
