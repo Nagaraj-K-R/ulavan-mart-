@@ -140,7 +140,7 @@ export default function SettingsTab({ onNotify }) {
                 </span>
               </div>
               <p className="text-xs text-gray-600 mt-1 max-w-2xl leading-relaxed">
-                When <strong>ON</strong>, the Bot automatically inspects every Seller/Buyer onboarding application (Name, Email, Mobile, District, GSTIN &amp; required Supabase documents) and every submitted Product (Images, MOQ, Origin &amp; Description). Complete entries are <strong>Auto-Approved</strong>; incomplete or invalid entries are <strong>Auto-Rejected</strong> with exact reasons. Turn <strong>OFF</strong> for manual Admin approval.
+                When <strong>ON</strong>, the Bot automatically inspects every Seller/Buyer onboarding application and submitted Product and marks them as <strong>Auto-Approved</strong>. Turn <strong>OFF</strong> for manual Admin approval.
               </p>
             </div>
           </div>
