@@ -69,12 +69,13 @@ export const createEnquiryService = async ({
     const msgToAppend = isDifferentProduct
       ? `[Regarding: ${resolvedTitle}] ${cleanMessage}`
       : cleanMessage;
-    await enquiryRepository.appendMessage({
+    const appended = await enquiryRepository.appendMessage({
       enquiryId: existing.id,
       senderId: buyerId,
       senderRole: 'BUYER',
       message: msgToAppend,
       nextStatus: 'SENT',
+      ...(isDifferentProduct ? { productId, productTitle: resolvedTitle, productCategory: resolvedCategory } : {}),
     });
     const allMessages = await enquiryRepository.findMessagesByEnquiryId(existing.id);
     return {
@@ -83,7 +84,7 @@ export const createEnquiryService = async ({
       reusedThread: true,
       access: accessState,
       data: {
-        ...existing,
+        ...(appended?.enquiry || existing),
         messages: allMessages,
       },
     };

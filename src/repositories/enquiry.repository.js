@@ -195,7 +195,7 @@ export const findByParticipant = async ({ userId, role }) => {
 /**
  * Append a message to an existing enquiry thread and update enquiry status/timestamp
  */
-export const appendMessage = async ({ enquiryId, senderId, senderRole, message, nextStatus }) => {
+export const appendMessage = async ({ enquiryId, senderId, senderRole, message, nextStatus, productId, productTitle, productCategory }) => {
   const now = new Date();
   const [msg] = await db
     .insert(enquiryMessages)
@@ -213,6 +213,9 @@ export const appendMessage = async ({ enquiryId, senderId, senderRole, message, 
   if (nextStatus) {
     updateFields.status = nextStatus;
   }
+  if (productId) updateFields.productId = productId;
+  if (productTitle) updateFields.productTitle = productTitle;
+  if (productCategory) updateFields.productCategory = productCategory;
 
   const [updatedEnquiry] = await db
     .update(enquiries)
