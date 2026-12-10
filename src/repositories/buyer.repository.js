@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { eq, and, desc } from 'drizzle-orm';
-import { db } from '../config/db.js';
+import { db, queryClient } from '../config/db.js';
 import {
   users,
   buyerProfiles,
@@ -8,12 +8,24 @@ import {
   buyerSavedProducts,
 } from '../models/schema.js';
 
+let slotsSchemaEnsured = false;
+export const ensureBuyerSlotsColumns = async () => {
+  if (slotsSchemaEnsured) return;
+  await queryClient.unsafe(`
+    ALTER TABLE public.buyer_profiles
+      ADD COLUMN IF NOT EXISTS seller_slots_limit INTEGER NOT NULL DEFAULT 10,
+      ADD COLUMN IF NOT EXISTS plan_expires_at TIMESTAMP WITH TIME ZONE;
+  `);
+  slotsSchemaEnsured = true;
+};
+
 /**
  * Fetch complete Buyer access & seller-slot entitlement state from PostgreSQL.
  * @param {string} buyerId
  * @returns {Promise<object>}
  */
 export const getBuyerAccessState = async (buyerId) => {
+  await ensureBuyerSlotsColumns();
   const [userRow] = await db
     .select({
       id: users.id,
@@ -202,4 +214,103 @@ export const toggleSavedProduct = async (buyerId, productId) => {
 
   const savedProductIds = await getSavedProductIds(buyerId);
   return { saved, savedProductIds };
+};
+
+/**
+ * Add extra seller enquiry slots to a Buyer profile after ₹10 top-up payment.
+ * Persists the incremented seller_slots_limit and top-up audit trail in PostgreSQL.
+ * @param {object} params
+ * @returns {Promise<object>}
+ */
+export const addExtraBuyerSellerSlots = async ({
+  buyerId,
+  extraSlots = 10,
+  paymentId = null,
+  planId = 'BUYER_TOPUP_10',
+}) => {
+  await ensureBuyerSlotsColumns();
+  const now = new Date();
+  const oneYearLater = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+  const incrementBy = Math.max(1, Number(extraSlots || 10));
+
+  const [existing] = await db
+    .select()
+    .from(buyerProfiles)
+    .where(eq(buyerProfiles.userId, buyerId))
+    .limit(1);
+
+  if (existing) {
+    const currentLimit = Number(existing.sellerSlotsLimit || 10);
+    const newLimit = currentLimit + incrementBy;
+    const prevExp = existing.planExpiresAt ? new Date(existing.planExpiresAt) : null;
+    const isCurrentlyExpired = prevExp ? prevExp.getTime() <= now.getTime() : false;
+    const prevDetails =
+      existing.categoryDetails && typeof existing.categoryDetails === 'object'
+        ? existing.categoryDetails
+        : {};
+    const prevTopups = Array.isArray(prevDetails.slotTopups) ? prevDetails.slotTopups : [];
+
+    const [updated] = await db
+      .update(buyerProfiles)
+      .set({
+        sellerSlotsLimit: newLimit,
+        planExpiresAt: !isCurrentlyExpired && prevExp ? prevExp : oneYearLater,
+        categoryDetails: {
+          ...prevDetails,
+          slotTopups: [
+            ...prevTopups,
+            {
+              planId,
+              paymentId,
+              addedSlots: incrementBy,
+              previousLimit: currentLimit,
+              newLimit,
+              addedAt: now.toISOString(),
+            },
+          ],
+        },
+        updatedAt: now,
+      })
+      .where(eq(buyerProfiles.userId, buyerId))
+      .returning();
+
+    return updated;
+  }
+
+  const [buyerUser] = await db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(eq(users.id, buyerId))
+    .limit(1);
+
+  const initialLimit = 10 + incrementBy;
+  const [created] = await db
+    .insert(buyerProfiles)
+    .values({
+      id: `BP_${crypto.randomInt(100000, 999999)}`,
+      userId: buyerId,
+      buyerType: 'Individual',
+      businessName: buyerUser?.name?.trim() || null,
+      district: 'Tamil Nadu',
+      sellerSlotsLimit: initialLimit,
+      planExpiresAt: oneYearLater,
+      categoryDetails: {
+        planStartedAt: now.toISOString(),
+        slotTopups: [
+          {
+            planId,
+            paymentId,
+            addedSlots: incrementBy,
+            previousLimit: 10,
+            newLimit: initialLimit,
+            addedAt: now.toISOString(),
+          },
+        ],
+      },
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  return created;
 };

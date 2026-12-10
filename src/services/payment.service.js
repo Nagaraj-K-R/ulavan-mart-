@@ -14,48 +14,66 @@ import * as profileRepository from '../repositories/profile.repository.js';
 import * as buyerRepository from '../repositories/buyer.repository.js';
 import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
 
-const activateBuyerPlanAccess = async (userId, planId) => {
+let topupPlanEnsured = false;
+const ensureBuyerTopupPlanExists = async () => {
+  if (topupPlanEnsured) return;
+  await planRepository.create({
+    id: 'BUYER_TOPUP_10',
+    name: 'Additional 10 Seller Access Pack',
+    role: 'BUYER',
+    priceInPaise: 1000,
+    currency: 'INR',
+    durationDays: 365,
+    description: 'Unlock access to 10 additional verified Sellers on Ulavan Santhai.',
+    features: ['+10 unique Seller enquiry slots', 'No extra expiry penalty'],
+    isActive: true,
+  });
+  topupPlanEnsured = true;
+};
+
+const activateBuyerPlanAccess = async (userId, planId, paymentId = null) => {
   await userRepository.update(userId, {
     buyerOnboarded: true,
     buyerPaid: true,
   });
 
+  const isTopup = String(planId || '').toUpperCase() === 'BUYER_TOPUP_10';
+  if (isTopup) {
+    await buyerRepository.addExtraBuyerSellerSlots({
+      buyerId: userId,
+      extraSlots: 10,
+      paymentId,
+      planId: 'BUYER_TOPUP_10',
+    });
+    return;
+  }
+
+  await buyerRepository.ensureBuyerSlotsColumns();
   const existingBuyerProfile = await profileRepository.findBuyerByUserId(userId);
   const now = new Date();
   const oneYearLater = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
-  const isTopup = String(planId || '').toUpperCase() === 'BUYER_TOPUP_10';
 
   if (existingBuyerProfile) {
-    const currentLimit = Number(existingBuyerProfile.sellerSlotsLimit || 10);
-    const prevExp = existingBuyerProfile.planExpiresAt ? new Date(existingBuyerProfile.planExpiresAt) : null;
-    const isCurrentlyExpired = prevExp ? prevExp.getTime() <= now.getTime() : false;
     const prevDetails = existingBuyerProfile.categoryDetails && typeof existingBuyerProfile.categoryDetails === 'object'
       ? existingBuyerProfile.categoryDetails
       : {};
 
-    if (isTopup) {
-      await profileRepository.upsertBuyer(userId, {
-        sellerSlotsLimit: currentLimit + 10,
-        planExpiresAt: !isCurrentlyExpired && prevExp ? prevExp : oneYearLater,
-      });
-    } else {
-      // Annual ₹365 plan activation/renewal: reset slots to 10 and start fresh 1-year (365-day) window
-      await profileRepository.upsertBuyer(userId, {
-        sellerSlotsLimit: 10,
-        planExpiresAt: oneYearLater,
-        categoryDetails: {
-          ...prevDetails,
-          planStartedAt: now.toISOString(),
-        },
-      });
-    }
+    // Annual ₹365 plan activation/renewal: reset slots to 10 and start fresh 1-year (365-day) window
+    await profileRepository.upsertBuyer(userId, {
+      sellerSlotsLimit: 10,
+      planExpiresAt: oneYearLater,
+      categoryDetails: {
+        ...prevDetails,
+        planStartedAt: now.toISOString(),
+      },
+    });
   } else {
     const buyerUser = await userRepository.findById(userId);
     await profileRepository.upsertBuyer(userId, {
       buyerType: 'Individual',
       businessName: buyerUser?.name?.trim() || null,
       district: 'Tamil Nadu',
-      sellerSlotsLimit: isTopup ? 20 : 10,
+      sellerSlotsLimit: 10,
       planExpiresAt: oneYearLater,
       categoryDetails: {
         planStartedAt: now.toISOString(),
@@ -102,7 +120,7 @@ const confirmOrderAndActivateRole = async (paymentRecord, { transactionId, signa
   });
 
   if (paymentRecord.role === 'BUYER') {
-    await activateBuyerPlanAccess(paymentRecord.userId, paymentRecord.planId);
+    await activateBuyerPlanAccess(paymentRecord.userId, paymentRecord.planId, confirmedPayment.id);
     await applicationRepository.promotePendingApplication(paymentRecord.userId, 'BUYER', 'APPROVED');
     console.log(`[PAYMENT] Updated BUYER access (${paymentRecord.planId}) for user ${paymentRecord.userId}.`);
   } else if (paymentRecord.role === 'SELLER') {
@@ -261,11 +279,15 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
 
   if (isBuyerPlan) {
     const buyerAccessState = await buyerRepository.getBuyerAccessState(userId);
-    if (requestedPlanId === 'BUYER_TOPUP_10' && (!user.buyerPaid || buyerAccessState.isExpired)) {
-      const error = new Error('Your 1-month ₹365 Buyer plan has expired. Please renew your ₹365 monthly plan first.');
-      error.statusCode = 403;
-      error.code = 'BUYER_PLAN_EXPIRED';
-      throw error;
+    if (requestedPlanId === 'BUYER_TOPUP_10') {
+      await ensureBuyerTopupPlanExists();
+      const hasBuyerAccess = Boolean(user.buyerPaid || user.buyerOnboarded || buyerAccessState.profile);
+      if (!hasBuyerAccess || buyerAccessState.isExpired) {
+        const error = new Error('Your 1-year ₹365 Buyer plan has expired or is inactive. Please renew your ₹365 plan first.');
+        error.statusCode = 403;
+        error.code = 'BUYER_PLAN_EXPIRED';
+        throw error;
+      }
     }
 
     if (requestedPlanId === 'BUYER_ANNUAL') {
@@ -638,9 +660,13 @@ export const verifyRazorpayPaymentService = async ({
 
   // 3. Idempotency Check: If already confirmed, return success immediately
   if (paymentRecord.status === 'CONFIRMED') {
+    const accessState = paymentRecord.role === 'BUYER'
+      ? await buyerRepository.getBuyerAccessState(userId).catch(() => null)
+      : null;
     return {
       success: true,
       message: 'Payment has already been verified and confirmed.',
+      ...(accessState ? { accessState } : {}),
       payment: {
         id: paymentRecord.id,
         orderId: paymentRecord.orderId,
@@ -696,6 +722,9 @@ export const verifyRazorpayPaymentService = async ({
   console.log(`[PAYMENT] Confirmed payment ${confirmedPayment.id} for user ${userId}. Txn: ${razorpayPaymentId}`);
 
   const invoiceNumber = `INV-US-${new Date().getFullYear()}-${confirmedPayment.id.slice(-6).toUpperCase()}`;
+  const accessState = paymentRecord.role === 'BUYER'
+    ? await buyerRepository.getBuyerAccessState(userId).catch(() => null)
+    : null;
 
   return {
     success: true,
@@ -704,6 +733,7 @@ export const verifyRazorpayPaymentService = async ({
       : 'Payment verified and membership confirmed successfully.',
     invoiceNumber,
     paymentId: razorpayPaymentId,
+    ...(accessState ? { accessState } : {}),
     payment: {
       id: confirmedPayment.id,
       orderId: confirmedPayment.orderId,
