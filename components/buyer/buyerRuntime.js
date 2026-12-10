@@ -330,10 +330,11 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         } else {
           S.slotsLimit = Number(S.slotsLimit || 10) + 10;
         }
+        S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 10));
         await window.__BUYER_HYDRATE__();
         render();
         open_(
-          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>10 more seller slots added (Total: ' + cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
+          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>10 more seller slots added (Total: ' + window.cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
             '<div class=row><button class=btn onclick="close_()">Close</button>' +
             (id ? '<button class="btn pr" ' + GB + ' onclick="close_();openEnq(\'' + id + '\')">Continue to enquiry</button>' : '') +
             '</div></div>',
@@ -1583,7 +1584,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         var usageBarEl = document.getElementById("pibiAccessBarFill");
         if (usageTxtEl && usageBarEl) {
           var usedCount = sellersUsed().size;
-          var limitCount = cap();
+          var limitCount = window.cap();
           var pct = limitCount > 0 ? Math.min(100, Math.round((usedCount / limitCount) * 100)) : 0;
           usageTxtEl.innerHTML = "<strong>" + usedCount + " / " + limitCount + "</strong> Sellers viewed";
           usageBarEl.style.width = pct + "%";
@@ -2274,6 +2275,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.saved = savedIds;
     S.unlockedSellers = Array.isArray(access.unlockedSellerIds) ? access.unlockedSellerIds : [];
     S.slotsLimit = Number(access.sellerSlotsLimit || 10);
+    S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 10));
     S.daysRemaining = Number(access.daysRemaining != null ? access.daysRemaining : 30);
     S.planExpiresAt = access.planExpiresAt || null;
     S.isExpired = Boolean(access.isExpired);
