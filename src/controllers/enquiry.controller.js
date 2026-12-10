@@ -78,3 +78,23 @@ export const updateEnquiryStatus = async (req, res) => {
     });
   }
 };
+
+export const updateReviewAccess = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const allowReview = req.body?.allowReview !== undefined
+      ? Boolean(req.body.allowReview)
+      : Boolean(req.body?.delivered);
+    const result = await enquiryService.updateReviewAccessService({
+      enquiryId: req.params.id,
+      userId: authUser.id,
+      allowReview,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to update review access.',
+    });
+  }
+};

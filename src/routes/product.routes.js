@@ -16,6 +16,7 @@ import {
   getAdminAllProducts,
   getProductReviews,
   submitProductReview,
+  uploadReviewImage,
 } from '../controllers/product.controller.js';
 
 const router = Router();
@@ -25,9 +26,10 @@ const router = Router();
 router.get('/categories', getCategories);
 
 // 2. Fetch Public Approved Products & Reviews
-router.get('/public/:id/reviews', getProductReviews);
+router.post('/reviews/upload-image', optionalVerifyToken, upload.single('file'), uploadReviewImage);
+router.get('/public/:id/reviews', optionalVerifyToken, getProductReviews);
 router.post('/public/:id/reviews', optionalVerifyToken, submitProductReview);
-router.get('/:id/reviews', getProductReviews);
+router.get('/:id/reviews', optionalVerifyToken, getProductReviews);
 router.post('/:id/reviews', optionalVerifyToken, submitProductReview);
 router.get('/public/:id', getPublicMarketplaceProductById);
 router.get('/public', getPublicMarketplaceProducts);

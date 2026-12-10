@@ -22,7 +22,9 @@ const buildPlanJoinSelect = (table, includeTimestamps = false) => ({
   planId: table.planId,
   subcategories: table.subcategories,
   requiredDocuments: table.requiredDocuments,
-  ...(table === productCategories ? { formSchema: productCategories.formSchema } : {}),
+  ...(table === productCategories
+    ? { formSchema: productCategories.formSchema, imageUrl: productCategories.imageUrl }
+    : {}),
   onboardingSchema: table.onboardingSchema,
   ...(table === buyerCategories
     ? { requiresBusinessName: buyerCategories.requiresBusinessName }

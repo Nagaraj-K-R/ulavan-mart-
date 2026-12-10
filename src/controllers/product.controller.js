@@ -1,5 +1,8 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
 import * as productService from '../services/product.service.js';
 import * as productRepository from '../repositories/product.repository.js';
+import { supabase } from '../config/supabase.js';
 import { assertAuthenticated } from '../utils/authGuard.js';
 import { db } from '../config/db.js';
 import { users } from '../models/schema.js';
@@ -285,7 +288,8 @@ export const getCategories = async (req, res) => {
 
 export const getProductReviews = async (req, res) => {
   try {
-    const data = await productRepository.getProductReviews(req.params.id);
+    const viewerId = req.user?.id || null;
+    const data = await productRepository.getProductReviews(req.params.id, viewerId);
     return res.status(200).json({ success: true, ...data });
   } catch (err) {
     return res.status(err.statusCode || 500).json({
@@ -295,11 +299,48 @@ export const getProductReviews = async (req, res) => {
   }
 };
 
+export const uploadReviewImage = async (req, res) => {
+  try {
+    assertAuthenticated(req);
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'No review image provided.' });
+    }
+    const ext = path.extname(req.file.originalname || '').toLowerCase() || '.jpg';
+    const safeExt = ext.replace(/[^a-z0-9.]/g, '') || '.jpg';
+    const fileName = `rev_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`;
+
+    const { data: bucket } = await supabase.storage.getBucket('review_images');
+    if (!bucket) {
+      await supabase.storage.createBucket('review_images', { public: true });
+    }
+
+    const { error: uploadErr } = await supabase.storage
+      .from('review_images')
+      .upload(fileName, req.file.buffer, {
+        contentType: req.file.mimetype || 'image/jpeg',
+        upsert: true,
+      });
+
+    if (uploadErr) {
+      return res.status(500).json({ success: false, message: `Review image upload failed: ${uploadErr.message}` });
+    }
+
+    const { data: pub } = supabase.storage.from('review_images').getPublicUrl(fileName);
+    return res.status(201).json({ success: true, url: pub?.publicUrl || '', fileName });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to upload review image.',
+    });
+  }
+};
+
 export const submitProductReview = async (req, res) => {
   try {
     const authUser = assertAuthenticated(req);
     const rating = Number(req.body?.rating);
     const comment = String(req.body?.comment || '').trim();
+    const images = Array.isArray(req.body?.images) ? req.body.images : [];
     if (!rating || rating < 1 || rating > 5) {
       return res.status(400).json({ success: false, message: 'Please select a star rating between 1 and 5.' });
     }
@@ -311,6 +352,7 @@ export const submitProductReview = async (req, res) => {
       buyerId: authUser.id,
       rating,
       comment,
+      images,
     });
     return res.status(201).json({ success: true, message: 'Review submitted successfully.', ...data });
   } catch (err) {

@@ -147,7 +147,10 @@ export const createCategoryService = async (payload = {}, roleInput) => {
     subcategories,
     requiredDocuments,
     ...(role === 'seller'
-      ? { formSchema: normalizeFormSchema(payload.formSchema) }
+      ? {
+          formSchema: normalizeFormSchema(payload.formSchema),
+          imageUrl: payload.imageUrl ? String(payload.imageUrl).trim() : '',
+        }
       : {
           requiresBusinessName:
             payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
@@ -186,6 +189,9 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
   }
   if (role === 'seller' && Array.isArray(payload.formSchema)) {
     updates.formSchema = normalizeFormSchema(payload.formSchema);
+  }
+  if (role === 'seller' && payload.imageUrl !== undefined) {
+    updates.imageUrl = String(payload.imageUrl || '').trim();
   }
   if (role === 'buyer' && payload.requiresBusinessName !== undefined) {
     updates.requiresBusinessName = Boolean(payload.requiresBusinessName);

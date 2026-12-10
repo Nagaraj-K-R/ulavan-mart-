@@ -60,32 +60,33 @@ export const createEnquiryService = async ({
     sellerId: resolvedSellerId,
   });
 
-  if (productId) {
-    const existing = await enquiryRepository.findExistingThread({
-      buyerId,
-      sellerId: resolvedSellerId,
-      productId,
+  const existing = await enquiryRepository.findExistingThread({
+    buyerId,
+    sellerId: resolvedSellerId,
+  });
+  if (existing) {
+    const isDifferentProduct = productId && existing.productId !== productId && resolvedTitle;
+    const msgToAppend = isDifferentProduct
+      ? `[Regarding: ${resolvedTitle}] ${cleanMessage}`
+      : cleanMessage;
+    await enquiryRepository.appendMessage({
+      enquiryId: existing.id,
+      senderId: buyerId,
+      senderRole: 'BUYER',
+      message: msgToAppend,
+      nextStatus: 'SENT',
     });
-    if (existing) {
-      await enquiryRepository.appendMessage({
-        enquiryId: existing.id,
-        senderId: buyerId,
-        senderRole: 'BUYER',
-        message: cleanMessage,
-        nextStatus: 'SENT',
-      });
-      const allMessages = await enquiryRepository.findMessagesByEnquiryId(existing.id);
-      return {
-        success: true,
-        alreadyUnlocked,
-        reusedThread: true,
-        access: accessState,
-        data: {
-          ...existing,
-          messages: allMessages,
-        },
-      };
-    }
+    const allMessages = await enquiryRepository.findMessagesByEnquiryId(existing.id);
+    return {
+      success: true,
+      alreadyUnlocked,
+      reusedThread: true,
+      access: accessState,
+      data: {
+        ...existing,
+        messages: allMessages,
+      },
+    };
   }
 
   const { enquiry, messages } = await enquiryRepository.createEnquiryWithMessage({
@@ -196,4 +197,28 @@ export const updateEnquiryStatusService = async ({ enquiryId, userId, status }) 
 
   const updated = await enquiryRepository.updateStatus(enquiryId, normalized);
   return { success: true, data: updated };
+};
+
+export const updateReviewAccessService = async ({ enquiryId, userId, allowReview }) => {
+  const enquiry = await enquiryRepository.findById(enquiryId);
+  if (!enquiry) {
+    const error = new Error('Enquiry not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  if (enquiry.sellerId !== userId) {
+    const error = new Error('Only the seller of this enquiry can grant or pause buyer review access.');
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const updated = await enquiryRepository.updateReviewAccess(enquiryId, Boolean(allowReview));
+  return {
+    success: true,
+    data: {
+      ...updated,
+      reviewAccessGranted: Boolean(updated?.reviewAllowed),
+      canReview: Boolean(updated?.reviewAllowed),
+    },
+  };
 };

@@ -52,18 +52,17 @@ export const createEnquiryWithMessage = async (data) => {
 };
 
 /**
- * Find existing enquiry thread for a Buyer + Seller + Product combination
+ * Find existing enquiry thread for a Buyer + Seller pair (unified single chat per Seller)
  */
-export const findExistingThread = async ({ buyerId, sellerId, productId }) => {
-  if (!buyerId || !sellerId || !productId) return null;
+export const findExistingThread = async ({ buyerId, sellerId }) => {
+  if (!buyerId || !sellerId) return null;
   const [row] = await db
     .select()
     .from(enquiries)
     .where(
       and(
         eq(enquiries.buyerId, buyerId),
-        eq(enquiries.sellerId, sellerId),
-        eq(enquiries.productId, productId)
+        eq(enquiries.sellerId, sellerId)
       )
     )
     .orderBy(desc(enquiries.updatedAt))
@@ -185,6 +184,9 @@ export const findByParticipant = async ({ userId, role }) => {
       sellerName: sellerInfo.sellerName,
       sellerType: sellerInfo.sellerType,
       sellerDistrict: sellerInfo.sellerDistrict,
+      reviewAllowed: Boolean(e.reviewAllowed),
+      reviewAccessGranted: Boolean(e.reviewAllowed),
+      canReview: Boolean(e.reviewAllowed),
       messages: msgMap.get(e.id) || [],
     };
   });
@@ -228,6 +230,23 @@ export const updateStatus = async (enquiryId, status) => {
   const [updated] = await db
     .update(enquiries)
     .set({ status, updatedAt: new Date() })
+    .where(eq(enquiries.id, enquiryId))
+    .returning();
+  return updated || null;
+};
+
+/**
+ * Grant or revoke buyer review & photo upload access for an enquiry thread
+ */
+export const updateReviewAccess = async (enquiryId, allowReview) => {
+  const now = new Date();
+  const [updated] = await db
+    .update(enquiries)
+    .set({
+      reviewAllowed: Boolean(allowReview),
+      reviewAllowedAt: allowReview ? now : null,
+      updatedAt: now,
+    })
     .where(eq(enquiries.id, enquiryId))
     .returning();
   return updated || null;

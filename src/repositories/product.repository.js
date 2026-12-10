@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { eq, and, desc, ilike, or, inArray, sql } from 'drizzle-orm';
 import { db, queryClient } from '../config/db.js';
-import { products, productCategories, productReviews, sellerProfiles, buyerProfiles, users } from '../models/schema.js';
+import { products, productCategories, productReviews, enquiries, sellerProfiles, buyerProfiles, users } from '../models/schema.js';
 
 /**
  * Repository: Product Data Access Layer
@@ -375,23 +375,49 @@ const ensureProductReviewsTable = async () => {
       buyer_location VARCHAR(150),
       rating INTEGER NOT NULL,
       comment TEXT NOT NULL,
+      images JSONB NOT NULL DEFAULT '[]'::jsonb,
       created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
       updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
     );
+    ALTER TABLE public.product_reviews
+    ADD COLUMN IF NOT EXISTS images JSONB NOT NULL DEFAULT '[]'::jsonb;
   `);
   reviewsTableEnsured = true;
+};
+
+export const hasBuyerReviewAccess = async (productId, buyerId) => {
+  if (!productId || !buyerId) return false;
+  const prod = await findById(productId);
+  const matchCondition = prod?.sellerId
+    ? or(eq(enquiries.productId, productId), eq(enquiries.sellerId, prod.sellerId))
+    : eq(enquiries.productId, productId);
+  const rows = await db
+    .select({ id: enquiries.id })
+    .from(enquiries)
+    .where(
+      and(
+        eq(enquiries.buyerId, buyerId),
+        eq(enquiries.reviewAllowed, true),
+        matchCondition
+      )
+    )
+    .limit(1);
+  return Boolean(rows[0]);
 };
 
 /**
  * Fetch all reviews + rating summary for a product
  */
-export const getProductReviews = async (productId) => {
+export const getProductReviews = async (productId, viewerUserId = null) => {
   await ensureProductReviewsTable();
-  const rows = await db
-    .select()
-    .from(productReviews)
-    .where(eq(productReviews.productId, productId))
-    .orderBy(desc(productReviews.updatedAt));
+  const [rows, canReview] = await Promise.all([
+    db
+      .select()
+      .from(productReviews)
+      .where(eq(productReviews.productId, productId))
+      .orderBy(desc(productReviews.updatedAt)),
+    viewerUserId ? hasBuyerReviewAccess(productId, viewerUserId) : Promise.resolve(false),
+  ]);
 
   const totalCount = rows.length;
   const sum = rows.reduce((acc, r) => acc + Number(r.rating || 0), 0);
@@ -408,19 +434,30 @@ export const getProductReviews = async (productId) => {
     totalCount,
     distribution,
     reviews: rows,
+    canReview: Boolean(canReview),
+    reviewAllowed: Boolean(canReview),
+    reviewAccessGranted: Boolean(canReview),
   };
 };
 
 /**
- * Insert or update a Buyer's review for a product
+ * Insert a verified Buyer's review (with optional photos) for a product
  */
-export const upsertProductReview = async ({ productId, buyerId, rating, comment }) => {
+export const upsertProductReview = async ({ productId, buyerId, rating, comment, images = [] }) => {
   await ensureProductReviewsTable();
 
   const product = await findById(productId);
   if (!product) {
     const err = new Error('Product not found.');
     err.statusCode = 404;
+    throw err;
+  }
+
+  const allowed = await hasBuyerReviewAccess(productId, buyerId);
+  if (!allowed) {
+    const err = new Error('Review access is locked. Only buyers confirmed by the seller in Enquiries chat can post a review.');
+    err.statusCode = 403;
+    err.code = 'REVIEW_ACCESS_REQUIRED';
     throw err;
   }
 
@@ -442,6 +479,10 @@ export const upsertProductReview = async ({ productId, buyerId, rating, comment 
   const cleanComment = String(comment || '').trim();
   const now = new Date();
 
+  const cleanImages = Array.isArray(images)
+    ? images.map((u) => String(u || '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+
   await db.insert(productReviews).values({
     id: `REV_${Date.now()}_${crypto.randomInt(1000, 9999)}`,
     productId,
@@ -451,9 +492,10 @@ export const upsertProductReview = async ({ productId, buyerId, rating, comment 
     buyerLocation,
     rating: cleanRating,
     comment: cleanComment,
+    images: cleanImages,
     createdAt: now,
     updatedAt: now,
   });
 
-  return getProductReviews(productId);
+  return getProductReviews(productId, buyerId);
 };

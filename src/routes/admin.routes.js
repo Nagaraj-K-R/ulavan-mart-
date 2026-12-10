@@ -11,12 +11,14 @@ import {
 } from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
+import { upload } from '../middleware/upload.middleware.js';
 // Add to imports at top of src/routes/admin.routes.js
 import {
   getAllCategoriesAdmin,
   createCategory,
   updateCategory,
   toggleCategoryStatus,
+  uploadCategoryImage,
 } from '../controllers/category.controller.js';
 
 
@@ -64,6 +66,7 @@ router.get('/payments', getAllPayments);
 // Add before export default router;
 // Route: Admin Category & Dynamic Form Schema Management
 router.get('/categories', getAllCategoriesAdmin);
+router.post('/categories/upload-image', upload.single('file'), uploadCategoryImage);
 router.post('/categories', createCategory);
 router.put('/categories/:id', updateCategory);
 router.patch('/categories/:id/status', toggleCategoryStatus);

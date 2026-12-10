@@ -240,6 +240,7 @@ export const productCategories = pgTable('product_categories', {
   onboardingSchema: jsonb('onboarding_schema').default([]).notNull(),
   // Controls display order in Onboarding, Add Product, and Buyer filters
   sortOrder: integer('sort_order').default(0).notNull(),
+  imageUrl: text('image_url').default('').notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -389,6 +390,8 @@ export const enquiries = pgTable('enquiries', {
   targetPrice: varchar('target_price', { length: 100 }),
   message: text('message').notNull(),
   status: varchar('status', { length: 30 }).default('SENT').notNull(),
+  reviewAllowed: boolean('review_allowed').default(false).notNull(),
+  reviewAllowedAt: timestamp('review_allowed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -442,6 +445,7 @@ export const productReviews = pgTable('product_reviews', {
   buyerLocation: varchar('buyer_location', { length: 150 }),
   rating: integer('rating').notNull(),
   comment: text('comment').notNull(),
+  images: jsonb('images').default([]).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

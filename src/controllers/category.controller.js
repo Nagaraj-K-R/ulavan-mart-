@@ -1,4 +1,9 @@
+import path from 'node:path';
+import crypto from 'node:crypto';
 import * as categoryService from '../services/category.service.js';
+import { supabase } from '../config/supabase.js';
+
+const CATEGORY_IMAGES_BUCKET = 'category_images';
 
 /**
  * GET /api/v1/categories (Public/Authenticated)
@@ -92,6 +97,55 @@ export const toggleCategoryStatus = async (req, res) => {
         return res.status(err.statusCode || 500).json({
             success: false,
             message: err.message || 'Failed to update category status.',
+        });
+    }
+};
+
+/**
+ * POST /api/v1/admin/categories/upload-image (Admin Portal)
+ * Uploads a category thumbnail image to Supabase Storage 'category_images' bucket
+ */
+export const uploadCategoryImage = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ success: false, message: 'No image file provided.' });
+        }
+        const ext = path.extname(req.file.originalname || '').toLowerCase() || '.jpg';
+        const safeExt = ext.replace(/[^a-z0-9.]/g, '') || '.jpg';
+        const fileName = `cat_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`;
+
+        const { data: bucket } = await supabase.storage.getBucket(CATEGORY_IMAGES_BUCKET);
+        if (!bucket) {
+            await supabase.storage.createBucket(CATEGORY_IMAGES_BUCKET, { public: true });
+        }
+
+        const { error: uploadErr } = await supabase.storage
+            .from(CATEGORY_IMAGES_BUCKET)
+            .upload(fileName, req.file.buffer, {
+                contentType: req.file.mimetype || 'image/jpeg',
+                upsert: true,
+            });
+
+        if (uploadErr) {
+            return res.status(500).json({
+                success: false,
+                message: `Failed to upload category image: ${uploadErr.message}`,
+            });
+        }
+
+        const { data: pub } = supabase.storage
+            .from(CATEGORY_IMAGES_BUCKET)
+            .getPublicUrl(fileName);
+
+        return res.status(201).json({
+            success: true,
+            url: pub?.publicUrl || '',
+            fileName,
+        });
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message: err.message || 'Failed to upload category image.',
         });
     }
 };
