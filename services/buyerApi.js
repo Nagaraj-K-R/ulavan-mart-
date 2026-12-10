@@ -79,45 +79,10 @@ export async function submitProductReview(productId, { rating, comment, images }
   });
 }
 
-function compressImageToDataUrl(file, maxDim = 900, quality = 0.78) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          if (width >= height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(reader.result);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.onerror = () => reject(new Error("Invalid image file"));
-      img.src = reader.result;
-    };
-    reader.onerror = () => reject(new Error("Could not read image file"));
-    reader.readAsDataURL(file);
-  });
-}
-
 export async function uploadReviewImage(file) {
   if (!file) return { success: false, error: "No image selected" };
-  if (file.size > 8 * 1024 * 1024) {
-    return { success: false, error: "Image must be under 8 MB" };
+  if (file.size > 5 * 1024 * 1024) {
+    return { success: false, error: "Image must be under 5 MB" };
   }
 
   try {
@@ -134,26 +99,18 @@ export async function uploadReviewImage(file) {
       if (token) headers["Authorization"] = `Bearer ${token}`;
     }
 
-    const endpoints = [
-      "/api/v1/marketplace/products/reviews/upload-image",
-      "/api/v1/seller/products/upload-image",
-    ];
-    for (const ep of endpoints) {
-      const res = await fetch(ep, { method: "POST", headers, body: formData }).catch(() => null);
-      if (res && res.ok) {
-        const json = await res.json().catch(() => null);
-        const url = json?.data?.url || json?.url;
-        if (url) return { success: true, url };
-      }
+    const res = await fetch("/api/v1/marketplace/products/reviews/upload-image", {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    const json = await res.json().catch(() => null);
+    const url = json?.data?.url || json?.url;
+    if (res.ok && json?.success && url) {
+      return { success: true, url };
     }
-  } catch {
-    // Fallback to client-compressed data URL
-  }
-
-  try {
-    const dataUrl = await compressImageToDataUrl(file);
-    return { success: true, url: dataUrl, isInline: true };
+    return { success: false, error: json?.message || "Failed to upload review image." };
   } catch (err) {
-    return { success: false, error: err?.message || "Failed to process image" };
+    return { success: false, error: err?.message || "Failed to upload review image." };
   }
 }

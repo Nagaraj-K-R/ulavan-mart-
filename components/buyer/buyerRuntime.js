@@ -152,9 +152,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
-    if (S.enqIdByProduct && S.enqIdByProduct[id]) {
-      S.cp = id;
-      S.soloNext = id;
+    var existingPid = (S.enqIdByProduct && S.enqIdByProduct[id]) ? id : (S.pidBySeller && S.pidBySeller[p[3]]);
+    if (existingPid) {
+      S.cp = existingPid;
+      S.soloNext = existingPid;
       close_();
       go("enquiries");
       setTimeout(function () {
@@ -172,10 +173,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
-    var started = S.ch[id] && S.enq.some(function (e) { return e[0] == id; });
-    if (started) {
-      S.cp = id;
-      S.soloNext = id;
+    var existingPid = (S.ch[id] && S.enq.some(function (e) { return e[0] == id; })) ? id : (S.pidBySeller && S.pidBySeller[p[3]]);
+    if (existingPid) {
+      S.cp = existingPid;
+      S.soloNext = existingPid;
       close_();
       go("enquiries");
       return;
@@ -251,8 +252,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     close_();
     S.pq = 0;
     await window.__BUYER_HYDRATE__();
-    S.cp = id;
-    S.soloNext = id;
+    var targetPid = (res.data && res.data.productId) || (S.pidBySeller && S.pidBySeller[p[3]]) || id;
+    S.cp = targetPid;
+    S.soloNext = targetPid;
     go("enquiries");
     toast("Enquiry sent to " + (SEL[p[3]] ? SEL[p[3]][0] : "Seller"));
   };
@@ -504,7 +506,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
   };
 
-  var FRONTEND_PREVIEW_UNLOCK_REVIEWS = true;
+  var FRONTEND_PREVIEW_UNLOCK_REVIEWS = false;
 
   var canWriteReview = function (pid, data) {
     if (FRONTEND_PREVIEW_UNLOCK_REVIEWS) return true;
@@ -947,7 +949,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       : "We are sorry to hear that. Let us know what can be improved.";
 
     var writeBoxHtml = "";
-    if (writeOpen) {
+    if (hasAccess) {
       var tabsHtml =
         '<div class="rv-tabs-bar">' +
           [
@@ -1037,7 +1039,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         '<div id="rv-write-box" class="rv-write-box">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
             '<span style="color:#152B1E;font-size:13px;font-weight:700">Rate &amp; Review</span>' +
-            '<button type="button" onclick="window.__toggleWriteReview(\'' + safePid + '\', false)" aria-label="Close review box" style="background:none;border:0;color:#64748B;font-size:14px;cursor:pointer;padding:0 4px;line-height:1">✕</button>' +
           '</div>' +
           tabsHtml +
           stepBodyHtml +
@@ -1045,25 +1046,13 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
 
     var peopleIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#1C8B48"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>';
-    var pencilIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
     var chatIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#1C8B48"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM7 9h10v2H7V9zm6 5H7v-2h6v2zm4-6H7V6h10v2z"/></svg>';
     var leafIcon = '<svg width="24" height="24" viewBox="0 0 24 24" fill="#68B82B"><path d="M17 8C8 10 5.9 16.17 3.82 21.34L5.71 22l1-2.3A4.49 4.49 0 0 0 8 20C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75"/></svg>';
     var lockIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#156D3B" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
-    var hasEnqForProduct = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]);
+    var hasEnqForProduct = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]) || Boolean(p && S.pidBySeller && S.pidBySeller[p[3]]);
     var ctaBannerHtml = hasAccess
-      ? (
-        '<div class="rv-cta-banner">' +
-          '<div style="display:flex;align-items:center;gap:10px">' +
-            leafIcon +
-            '<div>' +
-              '<div style="font-weight:700;font-size:14px;color:#152B1E">Share your experience</div>' +
-              '<div style="font-size:12px;color:#586B5E">Seller confirmed delivery — rate &amp; upload product photos!</div>' +
-            '</div>' +
-          '</div>' +
-          '<button type="button" class="btn pr" style="border-radius:999px;padding:9px 18px;background:#14532D" onclick="window.__toggleWriteReview(\'' + safePid + '\', true)">Write a Review</button>' +
-        '</div>'
-      )
+      ? ""
       : (
         '<div class="rv-locked-banner">' +
           '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:200px">' +
@@ -1072,7 +1061,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
               '<div style="font-weight:700;font-size:13.5px;color:#152B1E">Verified Buyer Reviews Only</div>' +
               '<div style="font-size:12px;color:#586B5E">' +
                 (hasEnqForProduct
-                  ? "Write a review &amp; photo upload opens once the seller marks your product as delivered."
+                  ? "Rate &amp; Review opens automatically once the seller marks your product as delivered."
                   : "Enquire and receive the product from the seller — the seller will grant review access after delivery.") +
               '</div>' +
             '</div>' +
@@ -1084,11 +1073,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       );
 
     var headerWriteActionHtml = hasAccess
-      ? (
-        '<button type="button" class="rv-pill-btn' + (writeOpen ? ' active' : '') + '" onclick="window.__toggleWriteReview(\'' + safePid + '\')">' +
-          pencilIcon + '<span>Write a Review</span>' +
-        '</button>'
-      )
+      ? '<span class="rv-sample-tag" style="color:#15803D;background:#ECFDF5;border:1px solid #A7F3D0">✓ Verified Buyer</span>'
       : '<span class="rv-sample-tag" style="color:#4E6D45">Delivery Required to Review</span>';
 
     var leftCardHtml =
@@ -2285,6 +2270,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.enq = [];
     S.ch = {};
     S.enqIdByProduct = {};
+    S.pidBySeller = {};
     S.reviewAccessByProduct = {};
 
     // Sort oldest -> newest so buyerScripts.js chats().reverse() displays most recent chat FIRST
@@ -2327,6 +2313,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       ]);
 
       S.enqIdByProduct[pid] = e.id;
+      if (e.sellerId && !S.pidBySeller[e.sellerId]) S.pidBySeller[e.sellerId] = pid;
       if (typeof B.hasReviewAccessFromEnquiry === "function" && B.hasReviewAccessFromEnquiry(e)) {
         S.reviewAccessByProduct[pid] = true;
       }
@@ -2415,6 +2402,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.enq = [];
     S.ch = {};
     S.enqIdByProduct = {};
+    S.pidBySeller = {};
     S.reviewAccessByProduct = {};
 
     // Sort oldest -> newest so buyerScripts.js chats().reverse() displays most recent chat FIRST
@@ -2456,6 +2444,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         e.requestedQuantity || "—",
       ]);
       S.enqIdByProduct[pid] = e.id;
+      if (e.sellerId && !S.pidBySeller[e.sellerId]) S.pidBySeller[e.sellerId] = pid;
       if (typeof B.hasReviewAccessFromEnquiry === "function" && B.hasReviewAccessFromEnquiry(e)) {
         S.reviewAccessByProduct[pid] = true;
       }

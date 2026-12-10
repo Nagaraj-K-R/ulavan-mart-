@@ -155,34 +155,12 @@ export const REVIEW_REVOKE_MARKER = "review access paused by seller";
  */
 export function hasReviewAccessFromEnquiry(enquiry) {
   if (!enquiry) return false;
-  if (
+  return Boolean(
     enquiry.reviewAllowed === true ||
     enquiry.canReview === true ||
     enquiry.reviewAccessGranted === true ||
     enquiry.delivered === true
-  ) {
-    return true;
-  }
-
-  const st = String(enquiry.status || "").trim().toUpperCase();
-  if (["DELIVERED", "COMPLETED", "REVIEW_ENABLED"].includes(st)) {
-    return true;
-  }
-
-  const msgs = Array.isArray(enquiry.messages) ? enquiry.messages : [];
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const m = msgs[i];
-    if (String(m?.senderRole || "").toUpperCase() !== "SELLER") continue;
-    const text = String(m?.message || "").toLowerCase();
-    if (text.includes(REVIEW_GRANT_MARKER) || text.includes("review access granted")) {
-      return true;
-    }
-    if (text.includes(REVIEW_REVOKE_MARKER) || text.includes("review access revoked")) {
-      return false;
-    }
-  }
-
-  return false;
+  );
 }
 
 /**
@@ -193,15 +171,8 @@ export async function grantBuyerReviewAccess(enquiryId, grant = true) {
     return { success: false, error: "Enquiry ID is required." };
   }
 
-  // Try dedicated backend endpoint if supported, without failing if not yet mounted
-  await apiFetch(`/api/v1/enquiries/${encodeURIComponent(enquiryId)}/review-access`, {
+  return apiFetch(`/api/v1/enquiries/${encodeURIComponent(enquiryId)}/review-access`, {
     method: "PATCH",
     body: JSON.stringify({ allowReview: Boolean(grant), delivered: Boolean(grant) }),
-  }).catch(() => null);
-
-  const msg = grant
-    ? "✅ Product marked as delivered — Buyer review & photo upload access granted."
-    : "🔒 Product review access paused by seller.";
-
-  return respondToEnquiry(enquiryId, msg);
+  });
 }
