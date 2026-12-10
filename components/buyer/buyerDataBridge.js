@@ -10,11 +10,13 @@ import {
   updateBuyerProfile,
   fetchProductReviews,
   submitProductReview,
+  uploadReviewImage,
 } from "@/services/buyerApi";
 import {
   createEnquiry,
   getBuyerEnquiries,
   replyToEnquiryAsBuyer,
+  hasReviewAccessFromEnquiry,
 } from "@/services/enquiryApi";
 import {
   createRazorpayOrder,
@@ -277,5 +279,7 @@ export function createBuyerBackendBridge(navigate) {
     openSellerPortal,
     fetchReviews: fetchProductReviews,
     submitReview: submitProductReview,
+    uploadReviewImage,
+    hasReviewAccessFromEnquiry,
   };
 }

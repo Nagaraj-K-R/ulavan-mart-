@@ -4,7 +4,12 @@ import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { Search } from "lucide-react";
 import EnquiryList from "@/components/seller/enquiries/EnquiryList";
 import EnquiryDetail from "@/components/seller/enquiries/EnquiryDetail";
-import { getSellerEnquiries, respondToEnquiry } from "@/services/enquiryApi";
+import {
+  getSellerEnquiries,
+  respondToEnquiry,
+  grantBuyerReviewAccess,
+  hasReviewAccessFromEnquiry,
+} from "@/services/enquiryApi";
 
 function mapDbEnquiryToSellerUi(row) {
   const rawStatus = String(row.status || "SENT").toUpperCase();
@@ -24,6 +29,7 @@ function mapDbEnquiryToSellerUi(row) {
     buyerLocation: row.buyerLocation || row.deliveryLocation || "India",
     buyerEmail: row.buyerEmail || "",
     buyerMobile: row.buyerMobile || "",
+    productId: row.productId || "",
     productName: row.productTitle || "Product Enquiry",
     enquiryType: row.productCategory || "Sourcing",
     message: row.message || "",
@@ -32,6 +38,7 @@ function mapDbEnquiryToSellerUi(row) {
     receivedDate: dateLabel,
     timeAgo: timeLabel,
     status,
+    reviewAccessGranted: hasReviewAccessFromEnquiry(row),
     messages: Array.isArray(row.messages) ? row.messages : [],
   };
 }
@@ -44,6 +51,7 @@ export default function BuyerEnquiriesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [replyText, setReplyText] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [isUpdatingReviewAccess, setIsUpdatingReviewAccess] = useState(false);
   const [feedbackNotice, setFeedbackNotice] = useState("");
 
   const loadEnquiries = useCallback(async () => {
@@ -114,6 +122,25 @@ export default function BuyerEnquiriesPage() {
     if (!replyText.trim()) return;
     setFeedbackNotice("Draft ready. Click Send response when ready to deliver.");
     setTimeout(() => setFeedbackNotice(""), 3000);
+  };
+
+  const handleToggleReviewAccess = async (grant) => {
+    if (!selectedEnquiry || isUpdatingReviewAccess) return;
+    setIsUpdatingReviewAccess(true);
+    const res = await grantBuyerReviewAccess(selectedEnquiry.id, grant);
+    setIsUpdatingReviewAccess(false);
+    if (res?.success) {
+      setFeedbackNotice(
+        grant
+          ? "Product marked as delivered. Buyer can now write a review and upload photos!"
+          : "Buyer review access paused."
+      );
+      await loadEnquiries();
+      setTimeout(() => setFeedbackNotice(""), 4000);
+    } else {
+      setFeedbackNotice(res?.error || "Could not update review access.");
+      setTimeout(() => setFeedbackNotice(""), 4000);
+    }
   };
 
   const newCount = enquiries.filter((e) => e.status === "New").length;
@@ -203,6 +230,8 @@ export default function BuyerEnquiriesPage() {
               feedbackNotice={feedbackNotice}
               onSaveDraft={handleSaveDraft}
               onSendResponse={handleSendResponse}
+              onToggleReviewAccess={handleToggleReviewAccess}
+              isUpdatingReviewAccess={isUpdatingReviewAccess}
             />
           </div>
         </div>

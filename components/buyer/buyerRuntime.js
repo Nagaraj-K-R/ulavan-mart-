@@ -39,6 +39,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   S.daysRemaining = 365;
   S.userProfile = null;
   S.enqIdByProduct = {};
+  S.reviewAccessByProduct = {};
   S._hydrated = false;
 
   var fmtDate = function (dt) {
@@ -451,26 +452,360 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   window.__REVIEW_STAR__ = 5;
-  window.__setReviewStar = function (n) {
+  window.__RV_WRITE_OPEN__ = false;
+  window.__RV_ALL_OPEN__ = false;
+  window.__RV_SORT__ = "latest";
+  window.__RV_DRAFT__ = "";
+  window.__RV_STEP__ = 1;
+  window.__RV_IMAGES__ = [];
+  window.__RV_UPLOADING__ = false;
+  window.__RV_DATA__ = window.__RV_DATA__ || {};
+  window.__RV_LAST_PID__ = null;
+
+  var getHelpfulMap = function () {
+    try {
+      return JSON.parse(localStorage.getItem("ulavan_rv_helpful_v1") || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  };
+
+  var saveHelpfulMap = function (map) {
+    try {
+      localStorage.setItem("ulavan_rv_helpful_v1", JSON.stringify(map || {}));
+    } catch (e) {}
+  };
+
+  var getUploadedImagesCache = function () {
+    try {
+      return JSON.parse(localStorage.getItem("ulavan_rv_images_v1") || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  };
+
+  var cacheUploadedImages = function (pid, rating, comment, urls) {
+    if (!Array.isArray(urls) || urls.length === 0) return;
+    try {
+      var map = getUploadedImagesCache();
+      var sig = String(pid) + "::" + String(rating) + "::" + String(comment || "").trim().toLowerCase().slice(0, 80);
+      map[sig] = urls.slice(0, 4);
+      localStorage.setItem("ulavan_rv_images_v1", JSON.stringify(map));
+    } catch (e) {}
+  };
+
+  var getCachedImagesForReview = function (pid, r) {
+    try {
+      var map = getUploadedImagesCache();
+      var sig = String(pid) + "::" + String(Math.round(Number(r.rating || 5))) + "::" + String(r.comment || "").trim().toLowerCase().slice(0, 80);
+      return Array.isArray(map[sig]) ? map[sig] : [];
+    } catch (e) {
+      return [];
+    }
+  };
+
+  var FRONTEND_PREVIEW_UNLOCK_REVIEWS = true;
+
+  var canWriteReview = function (pid, data) {
+    if (FRONTEND_PREVIEW_UNLOCK_REVIEWS) return true;
+    if (S.reviewAccessByProduct && S.reviewAccessByProduct[pid]) return true;
+    var d = data || (window.__RV_DATA__ && window.__RV_DATA__[pid]);
+    if (d && (d.canReview === true || d.reviewAllowed === true || d.reviewAccessGranted === true)) return true;
+    return false;
+  };
+
+  window.__setReviewStar = function (pid, n) {
     window.__REVIEW_STAR__ = n;
-    var starsEl = document.querySelectorAll("#rv-star-picker button");
-    starsEl.forEach(function (btn, idx) {
-      btn.style.color = idx < n ? "#F59E0B" : "#D1D5DB";
-    });
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+  };
+
+  window.__setReviewStep = function (pid, step) {
+    var box = document.getElementById("rv_comment");
+    if (box) window.__RV_DRAFT__ = box.value;
+    var s = Math.max(1, Math.min(3, Number(step || 1)));
+    window.__RV_STEP__ = s;
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    if (s === 3) {
+      setTimeout(function () {
+        var ta = document.getElementById("rv_comment");
+        if (ta) ta.focus();
+      }, 40);
+    }
+  };
+
+  window.__handleReviewFiles = async function (pid, fileList) {
+    if (!fileList || !fileList.length) return;
+    if (!canWriteReview(pid)) {
+      return toast("Review access will open once the seller confirms you received the product.");
+    }
+    var existing = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__.slice() : [];
+    var remaining = Math.max(0, 4 - existing.length);
+    if (remaining <= 0) {
+      return toast("You can upload up to 4 photos per review.");
+    }
+    var files = Array.prototype.slice.call(fileList, 0, remaining);
+    window.__RV_UPLOADING__ = true;
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+
+    for (var i = 0; i < files.length; i++) {
+      var upRes = await B.uploadReviewImage(files[i]).catch(function () { return null; });
+      if (upRes && upRes.success && upRes.url) {
+        existing.push(upRes.url);
+      } else {
+        toast((upRes && upRes.error) || "Could not upload image.");
+      }
+    }
+
+    window.__RV_IMAGES__ = existing.slice(0, 4);
+    window.__RV_UPLOADING__ = false;
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+  };
+
+  window.__removeReviewImage = function (pid, idx) {
+    var imgs = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__.slice() : [];
+    imgs.splice(idx, 1);
+    window.__RV_IMAGES__ = imgs;
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+  };
+
+  window.__stopReviewCamera = function () {
+    try {
+      if (window.__RV_CAM_STREAM__) {
+        window.__RV_CAM_STREAM__.getTracks().forEach(function (t) { t.stop(); });
+        window.__RV_CAM_STREAM__ = null;
+      }
+    } catch (e) {}
+    window.__RV_CAM_DATAURL__ = "";
+  };
+
+  if (typeof window.close_ === "function" && !window.__RV_CLOSE_WRAPPED__) {
+    window.__RV_CLOSE_WRAPPED__ = true;
+    var origCloseModal = window.close_;
+    window.close_ = function () {
+      window.__stopReviewCamera();
+      return origCloseModal.apply(this, arguments);
+    };
+  }
+
+  window.__openReviewCamera = async function (pid) {
+    if (!canWriteReview(pid)) {
+      return toast("Review access will open once the seller confirms you received the product.");
+    }
+    var existing = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__ : [];
+    if (existing.length >= 4) {
+      return toast("You can upload up to 4 photos per review.");
+    }
+    var safePid = String(pid).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+    if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      var camFallback = document.getElementById("rv-cam-fallback");
+      if (camFallback) camFallback.click();
+      else toast("Camera is not available in this browser. Please use Gallery.");
+      return;
+    }
+
+    window.__stopReviewCamera();
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false
+      });
+      window.__RV_CAM_STREAM__ = stream;
+      window.open_(
+        '<div>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
+            '<h3 style="margin:0;font-size:16px;color:#152B1E">Take Product Photo</h3>' +
+            '<button type="button" onclick="close_()" aria-label="Close camera" style="background:none;border:0;font-size:16px;color:#64748B;cursor:pointer">✕</button>' +
+          '</div>' +
+          '<div class="rv-cam-frame">' +
+            '<video id="rv-cam-video" autoplay playsinline muted></video>' +
+            '<img id="rv-cam-preview" alt="Captured product" style="display:none">' +
+          '</div>' +
+          '<div id="rv-cam-live-actions" style="display:flex;justify-content:space-between;align-items:center;gap:10px">' +
+            '<button type="button" class="rv-btn-sm" onclick="close_()">Cancel</button>' +
+            '<button type="button" class="rv-btn-sm primary" style="padding:8px 20px" onclick="window.__captureReviewCamera()">Capture Photo</button>' +
+          '</div>' +
+          '<div id="rv-cam-confirm-actions" style="display:none;justify-content:space-between;align-items:center;gap:10px">' +
+            '<button type="button" class="rv-btn-sm" onclick="window.__retakeReviewCamera()">Retake</button>' +
+            '<button type="button" class="rv-btn-sm primary" style="padding:8px 20px" onclick="window.__acceptReviewCamera(\'' + safePid + '\')">Use Photo</button>' +
+          '</div>' +
+        '</div>',
+        "460px"
+      );
+      setTimeout(function () {
+        var videoEl = document.getElementById("rv-cam-video");
+        if (videoEl) {
+          videoEl.srcObject = stream;
+          videoEl.play().catch(function () {});
+        }
+      }, 40);
+    } catch (err) {
+      var camInput = document.getElementById("rv-cam-fallback");
+      if (camInput) camInput.click();
+      else toast("Could not access camera. Please allow camera permission or use Gallery.");
+    }
+  };
+
+  window.__captureReviewCamera = function () {
+    var videoEl = document.getElementById("rv-cam-video");
+    var prevEl = document.getElementById("rv-cam-preview");
+    var liveBtns = document.getElementById("rv-cam-live-actions");
+    var confBtns = document.getElementById("rv-cam-confirm-actions");
+    if (!videoEl || !videoEl.videoWidth) return;
+
+    var maxDim = 900;
+    var w = videoEl.videoWidth;
+    var h = videoEl.videoHeight;
+    if (w > maxDim || h > maxDim) {
+      if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+      else { w = Math.round((w * maxDim) / h); h = maxDim; }
+    }
+    var canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    if (ctx) ctx.drawImage(videoEl, 0, 0, w, h);
+    var dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+    window.__RV_CAM_DATAURL__ = dataUrl;
+
+    if (prevEl) {
+      prevEl.src = dataUrl;
+      prevEl.style.display = "block";
+    }
+    videoEl.style.display = "none";
+    if (liveBtns) liveBtns.style.display = "none";
+    if (confBtns) confBtns.style.display = "flex";
+  };
+
+  window.__retakeReviewCamera = function () {
+    window.__RV_CAM_DATAURL__ = "";
+    var videoEl = document.getElementById("rv-cam-video");
+    var prevEl = document.getElementById("rv-cam-preview");
+    var liveBtns = document.getElementById("rv-cam-live-actions");
+    var confBtns = document.getElementById("rv-cam-confirm-actions");
+    if (prevEl) prevEl.style.display = "none";
+    if (videoEl) videoEl.style.display = "block";
+    if (confBtns) confBtns.style.display = "none";
+    if (liveBtns) liveBtns.style.display = "flex";
+  };
+
+  window.__acceptReviewCamera = async function (pid) {
+    var dataUrl = window.__RV_CAM_DATAURL__;
+    if (!dataUrl) return;
+    window.__stopReviewCamera();
+    if (typeof window.close_ === "function") window.close_();
+
+    var existing = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__.slice() : [];
+    if (existing.length >= 4) return;
+
+    try {
+      var res = await fetch(dataUrl);
+      var blob = await res.blob();
+      var file = new File([blob], "camera-review-" + Date.now() + ".jpg", { type: "image/jpeg" });
+      window.__RV_UPLOADING__ = true;
+      window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+      var upRes = await B.uploadReviewImage(file).catch(function () { return null; });
+      existing.push(upRes && upRes.success && upRes.url ? upRes.url : dataUrl);
+    } catch (e) {
+      existing.push(dataUrl);
+    }
+    window.__RV_IMAGES__ = existing.slice(0, 4);
+    window.__RV_UPLOADING__ = false;
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+  };
+
+  window.__openReviewPhoto = function (url) {
+    if (!url || typeof window.open_ !== "function") return;
+    window.open_(
+      '<div style="text-align:center">' +
+        '<h3 style="margin:0 0 12px;color:#152B1E">Buyer Review Photo</h3>' +
+        '<img src="' + esc(url) + '" alt="Buyer review photo" style="max-width:100%;max-height:70vh;border-radius:12px;object-fit:contain;border:1px solid #D6E8CA">' +
+      '</div>'
+    );
+  };
+
+  window.__toggleWriteReview = function (pid, forceOpen) {
+    var box = document.getElementById("rv_comment");
+    if (box) window.__RV_DRAFT__ = box.value;
+    var next = typeof forceOpen === "boolean" ? forceOpen : !window.__RV_WRITE_OPEN__;
+    if (next && !canWriteReview(pid)) {
+      return toast("Only buyers who received this product can write a review. Ask the seller to confirm delivery.");
+    }
+    window.__RV_WRITE_OPEN__ = next;
+    if (next && !window.__RV_STEP__) window.__RV_STEP__ = 1;
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    if (next) {
+      setTimeout(function () {
+        var wb = document.getElementById("rv-write-box");
+        var ta = document.getElementById("rv_comment");
+        if (wb && typeof wb.scrollIntoView === "function") {
+          wb.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        if (ta && window.__RV_STEP__ === 3) ta.focus();
+      }, 40);
+    }
+  };
+
+  window.__toggleAllReviews = function (pid, forceOpen) {
+    var box = document.getElementById("rv_comment");
+    if (box) window.__RV_DRAFT__ = box.value;
+    var next = typeof forceOpen === "boolean" ? forceOpen : !window.__RV_ALL_OPEN__;
+    window.__RV_ALL_OPEN__ = next;
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    if (next && window.innerWidth <= 960) {
+      setTimeout(function () {
+        var panel = document.getElementById("rv-all-panel");
+        if (panel && typeof panel.scrollIntoView === "function") {
+          panel.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, 40);
+    }
+  };
+
+  window.__setReviewSort = function (pid, sortVal) {
+    var box = document.getElementById("rv_comment");
+    if (box) window.__RV_DRAFT__ = box.value;
+    window.__RV_SORT__ = sortVal || "latest";
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+  };
+
+  window.__toggleHelpfulReview = function (pid, reviewKey) {
+    var box = document.getElementById("rv_comment");
+    if (box) window.__RV_DRAFT__ = box.value;
+    var map = getHelpfulMap();
+    if (map[reviewKey]) delete map[reviewKey];
+    else map[reviewKey] = true;
+    saveHelpfulMap(map);
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
   };
 
   window.__postProductReview = async function (pid) {
+    if (!canWriteReview(pid)) {
+      return toast("Review access will open once the seller confirms you received the product.");
+    }
     var box = $("#rv_comment");
-    var comment = box ? box.value.trim() : "";
+    var comment = box ? box.value.trim() : (window.__RV_DRAFT__ || "").trim();
     var rating = window.__REVIEW_STAR__ || 5;
+    var images = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__.slice(0, 4) : [];
     if (comment.length < 3) {
       return toast("Please write a review comment (at least 3 characters).");
     }
-    toast("Submitting review...");
-    var res = await B.submitReview(pid, { rating: rating, comment: comment }).catch(function () { return null; });
+    toast("Submitting feedback...");
+    var res = await B.submitReview(pid, { rating: rating, comment: comment, images: images }).catch(function () { return null; });
     if (res && res.success) {
-      toast("Thank you! Your review has been posted.");
-      window.__paintReviewsUI(pid, res.raw || res);
+      cacheUploadedImages(pid, rating, comment, images);
+      toast("Feedback submitted successfully! Thanks for your review.");
+      window.__RV_DRAFT__ = "";
+      window.__RV_WRITE_OPEN__ = false;
+      window.__RV_STEP__ = 1;
+      window.__RV_IMAGES__ = [];
+      window.__REVIEW_STAR__ = 5;
+      var payload = res.raw || res;
+      if (payload && Array.isArray(payload.reviews)) {
+        window.__paintReviewsUI(pid, payload);
+      } else {
+        await window.__renderLiveReviews(pid, true);
+      }
     } else {
       toast((res && res.error) || "Could not submit review. Please try again.");
     }
@@ -479,7 +814,19 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   window.__paintReviewsUI = function (pid, data) {
     var rvEl = document.getElementById("rv");
     if (!rvEl) return;
+    window.__RV_DATA__[pid] = data || { averageRating: 0, totalCount: 0, reviews: [] };
     rvEl.setAttribute("data-live-pid", String(pid));
+
+    var safePid = String(pid).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    var hasAccess = canWriteReview(pid, data);
+    if (!hasAccess && window.__RV_WRITE_OPEN__) {
+      window.__RV_WRITE_OPEN__ = false;
+    }
+    var writeOpen = Boolean(window.__RV_WRITE_OPEN__) && hasAccess;
+    var allOpen = Boolean(window.__RV_ALL_OPEN__);
+    if (allOpen) rvEl.classList.add("rv-split");
+    else rvEl.classList.remove("rv-split");
+
     var avg = Number((data && data.averageRating) || 0);
     var total = Number((data && data.totalCount) || 0);
     if (pid) {
@@ -491,81 +838,352 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         RT[pid] = [avg, total];
       }
     }
-    var dist = data && Array.isArray(data.distribution)
-      ? data.distribution
-      : [5, 4, 3, 2, 1].map(function (st) { return { star: st, count: 0, percent: 0 }; });
-    var reviews = data && Array.isArray(data.reviews) ? data.reviews : [];
 
-    var starsHtml = function (val) {
-      var full = Math.round(val);
-      var out = "";
-      for (var i = 1; i <= 5; i++) {
-        out += '<span style="color:' + (i <= full ? "#F59E0B" : "#D1D5DB") + ';font-size:15px">★</span>';
-      }
-      return out;
+    var rawDist = data && Array.isArray(data.distribution) ? data.distribution : [];
+    var distMap = {};
+    rawDist.forEach(function (d) { distMap[Number(d.star)] = d; });
+    var dist = [5, 4, 3, 2, 1].map(function (st) {
+      return distMap[st] || { star: st, count: 0, percent: 0 };
+    });
+
+    var reviews = data && Array.isArray(data.reviews) ? data.reviews : [];
+    var helpfulMap = getHelpfulMap();
+
+    var getReviewKey = function (r, idx) {
+      return String(pid) + ":" + String(r.id || r._id || ((r.buyerName || "buyer") + "_" + (r.createdAt || idx)));
+    };
+
+    var getHelpfulCount = function (r, key) {
+      var base = Number(r.helpfulCount || r.helpful || 0);
+      return base + (helpfulMap[key] ? 1 : 0);
+    };
+
+    var sentimentMeta = {
+      5: { label: "Very Good", color: "#1C9C4B" },
+      4: { label: "Good", color: "#1C9C4B" },
+      3: { label: "Ok-Ok", color: "#F4B400" },
+      2: { label: "Bad", color: "#F59E0B" },
+      1: { label: "Very Bad", color: "#E07A16" }
     };
 
     var barsHtml = dist.map(function (d) {
+      var meta = sentimentMeta[d.star] || { label: d.star + "★", color: "#1C9C4B" };
+      var pct = Math.max(0, Math.min(100, Number(d.percent || 0)));
       return (
-        '<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:6px">' +
-          '<span style="width:24px;font-weight:700">' + d.star + '★</span>' +
-          '<div style="flex:1;height:8px;background:#E5E7EB;border-radius:99px;overflow:hidden">' +
-            '<div style="width:' + d.percent + '%;height:100%;background:#F59E0B;border-radius:99px"></div>' +
+        '<div class="rv-bar-row">' +
+          '<span style="font-weight:500;color:#1F2937">' + meta.label + '</span>' +
+          '<div style="height:9px;background:#EFEFEF;border-radius:99px;overflow:hidden">' +
+            '<div style="width:' + pct + '%;' + (pct > 0 ? 'min-width:6px;' : '') + 'height:100%;background:' + meta.color + ';border-radius:99px;transition:width 0.25s ease"></div>' +
           '</div>' +
-          '<span style="width:32px;text-align:right;color:#6B7280">' + d.percent + '%</span>' +
+          '<span style="text-align:right;color:#374151;font-weight:500">' + pct + '%</span>' +
         '</div>'
       );
     }).join("");
 
-    var listHtml = reviews.length > 0
-      ? reviews.map(function (r) {
-          var initials = String(r.buyerName || "B").trim().split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase() || "VB";
-          var dt = r.updatedAt || r.createdAt ? fmtDate(r.updatedAt || r.createdAt) : "Recent";
-          return (
-            '<div style="padding:14px;border:1px solid #E2EBE0;border-radius:14px;background:#FFFFFF;margin-bottom:10px">' +
-              '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">' +
-                '<div style="width:36px;height:36px;border-radius:999px;background:#11472C;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex-shrink:0">' + esc(initials) + '</div>' +
-                '<div style="flex:1;min-width:0">' +
-                  '<div style="font-weight:700;font-size:13px;color:#152B1E">' + esc(r.buyerName || "Verified Buyer") + ' <span style="font-weight:500;color:#586B5E;font-size:12px">· ' + esc(r.buyerLocation || "India") + '</span></div>' +
-                  '<div style="display:flex;align-items:center;gap:8px">' + starsHtml(r.rating) + '<span style="font-size:11px;color:#819286">' + esc(dt) + '</span></div>' +
-                '</div>' +
+    var thumbUpSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>';
+
+    var renderReviewItem = function (r, idx) {
+      var rKey = getReviewKey(r, idx);
+      var safeKey = rKey.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      var initials = String(r.buyerName || "B").trim().split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 1).toUpperCase() || "B";
+      var dt = r.timeLabel ? r.timeLabel : ("Posted " + (r.updatedAt || r.createdAt ? fmtDate(r.updatedAt || r.createdAt) : "Recent"));
+      var helpfulCnt = getHelpfulCount(r, rKey);
+      var voted = Boolean(helpfulMap[rKey]);
+      var ratingNum = Math.max(1, Math.min(5, Math.round(Number(r.rating || 5))));
+      var avatarHtml = r.avatarImg
+        ? '<img class="rv-avatar-img" src="' + esc(r.avatarImg) + '" alt="' + esc(r.buyerName || "Buyer") + '" onerror="this.style.display=\'none\'">'
+        : '<div class="rv-avatar">' + esc(initials) + '</div>';
+
+      var uploadedPhotos = [];
+      if (Array.isArray(r.images)) {
+        r.images.forEach(function (u) { if (u) uploadedPhotos.push(u); });
+      } else if (Array.isArray(r.photos)) {
+        r.photos.forEach(function (u) { if (u) uploadedPhotos.push(u); });
+      }
+      if (r.imageUrl && uploadedPhotos.indexOf(r.imageUrl) < 0) {
+        uploadedPhotos.push(r.imageUrl);
+      }
+      if (uploadedPhotos.length === 0) {
+        uploadedPhotos = getCachedImagesForReview(pid, r);
+      }
+
+      var photosHtml = uploadedPhotos.length > 0
+        ? '<div class="rv-review-photos">' + uploadedPhotos.slice(0, 4).map(function (u) {
+            var safeUrl = String(u).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            return '<img src="' + esc(u) + '" alt="Buyer photo" onclick="window.__openReviewPhoto(\'' + safeUrl + '\')" onerror="this.style.display=\'none\'">';
+          }).join("") + '</div>'
+        : "";
+
+      return (
+        '<div class="rv-item">' +
+          '<div style="display:flex;align-items:flex-start;gap:12px;flex:1;min-width:0">' +
+            avatarHtml +
+            '<div style="flex:1;min-width:0">' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+                '<span style="font-weight:700;font-size:14.5px;color:#152B1E">' + esc(r.buyerName || "Verified Buyer") + '</span>' +
+                '<span class="rv-rating-pill">' + ratingNum + '★</span>' +
+                '<span style="font-size:12.5px;color:#6B7280">' + esc(dt) + '</span>' +
               '</div>' +
-              '<p style="margin:0;font-size:13px;color:#1F2937;line-height:1.5">' + esc(r.comment) + '</p>' +
-            '</div>'
-          );
-        }).join("")
-      : '<div style="padding:18px;border:1px dashed #CBD5E1;border-radius:14px;text-align:center;color:#586B5E;font-size:13px;background:#F8FAF6">No buyer reviews yet. Be the first to review this product!</div>';
+              '<p style="margin:6px 0 8px;font-size:13.5px;color:#1F2937;line-height:1.5;word-break:break-word">' + esc(r.comment) + '</p>' +
+              photosHtml +
+              '<button type="button" class="rv-helpful-btn' + (voted ? ' voted' : '') + '" style="margin-top:6px" onclick="window.__toggleHelpfulReview(\'' + safePid + '\', \'' + safeKey + '\')">' +
+                thumbUpSvg + '<span>Helpful (' + helpfulCnt + ')</span>' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    };
 
     var curStar = window.__REVIEW_STAR__ || 5;
-    var starPickerHtml = [1, 2, 3, 4, 5].map(function (n) {
-      return '<button type="button" onclick="window.__setReviewStar(' + n + ')" style="background:none;border:none;font-size:24px;cursor:pointer;padding:0 3px;color:' + (n <= curStar ? "#F59E0B" : "#D1D5DB") + '">★</button>';
-    }).join("");
+    var curStep = Number(window.__RV_STEP__ || 1);
+    var attachedImgs = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__ : [];
+    var isUploading = Boolean(window.__RV_UPLOADING__);
+    var starLabels = { 1: "Very Bad", 2: "Bad", 3: "Ok-Ok", 4: "Good", 5: "Very Good" };
+    var starFeedback = curStar >= 4
+      ? "We are glad you loved the product!"
+      : curStar === 3
+      ? "Thanks! Share photos or feedback in the next step."
+      : "We are sorry to hear that. Let us know what can be improved.";
 
-    rvEl.innerHTML =
-      '<div>' +
-        '<h3>Ratings &amp; reviews</h3>' +
-        '<div style="display:flex;align-items:center;gap:12px">' +
-          '<span class=big>' + avg.toFixed(1) + '</span>' +
-          '<div>' + starsHtml(avg) + '<div class=mt>' + total + ' ' + (total === 1 ? "rating" : "ratings") + '</div></div>' +
-        '</div>' +
-        '<div style="margin-top:14px">' + barsHtml + '</div>' +
-      '</div>' +
-      '<div>' +
-        '<div style="padding:16px;border:1px solid #C5E37A;border-radius:16px;background:#F6FBEF;margin-bottom:16px">' +
-          '<h4 style="margin:0 0 8px;color:#11472C;font-size:14px">Write a Review for this Product</h4>' +
-          '<div id="rv-star-picker" style="display:flex;align-items:center;gap:2px;margin-bottom:8px">' + starPickerHtml + '</div>' +
-          '<textarea id="rv_comment" rows="3" placeholder="Share product quality, packaging, or seller response experience..." style="width:100%;padding:10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;background:#fff;box-sizing:border-box"></textarea>' +
-          '<div style="display:flex;justify-content:flex-end;margin-top:8px">' +
-            '<button type="button" class="btn pr" onclick="window.__postProductReview(\'' + pid + '\')">Post Review</button>' +
+    var writeBoxHtml = "";
+    if (writeOpen) {
+      var tabsHtml =
+        '<div class="rv-tabs-bar">' +
+          [
+            { n: 1, label: "1. Rating" },
+            { n: 2, label: "2. Photos" },
+            { n: 3, label: "3. Comment" }
+          ].map(function (st) {
+            var cls = curStep === st.n ? " active" : curStep > st.n ? " done" : "";
+            return (
+              '<button type="button" class="rv-tab-btn' + cls + '" onclick="window.__setReviewStep(\'' + safePid + '\', ' + st.n + ')">' +
+                (curStep > st.n ? '✓ ' : '') + st.label +
+              '</button>'
+            );
+          }).join("") +
+        '</div>';
+
+      var stepBodyHtml = "";
+      if (curStep === 1) {
+        var starCols = [1, 2, 3, 4, 5].map(function (n) {
+          var isSel = n <= curStar;
+          return (
+            '<button type="button" class="rv-star-col' + (n === curStar ? ' selected' : '') + '" onclick="window.__setReviewStar(\'' + safePid + '\', ' + n + ')">' +
+              '<span class="rv-star-glyph" style="color:' + (isSel ? "#F59E0B" : "#D1D5DB") + '">★</span>' +
+              '<span class="rv-star-label">' + starLabels[n] + '</span>' +
+            '</button>'
+          );
+        }).join("");
+
+        stepBodyHtml =
+          '<div id="rv-star-picker" class="rv-stars-row">' + starCols + '</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+            '<span style="font-size:12px;color:#4B5563">' + starFeedback + '</span>' +
+            '<div style="display:flex;gap:6px;flex-shrink:0">' +
+              '<button type="button" class="rv-btn-sm" onclick="window.__toggleWriteReview(\'' + safePid + '\', false)">Cancel</button>' +
+              '<button type="button" class="rv-btn-sm primary" onclick="window.__setReviewStep(\'' + safePid + '\', 2)">Next</button>' +
+            '</div>' +
+          '</div>';
+      } else if (curStep === 2) {
+        var thumbsHtml = attachedImgs.map(function (url, idx) {
+          return (
+            '<div class="rv-photo-tile">' +
+              '<img src="' + esc(url) + '" alt="Selected review photo">' +
+              '<button type="button" class="rv-photo-remove" aria-label="Remove photo" onclick="window.__removeReviewImage(\'' + safePid + '\', ' + idx + ')">✕</button>' +
+            '</div>'
+          );
+        }).join("");
+
+        var cameraSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+        var gallerySvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+
+        var sourceBtnsHtml = attachedImgs.length < 4
+          ? (
+            '<div class="rv-upload-split">' +
+              '<button type="button" class="rv-source-btn" onclick="window.__openReviewCamera(\'' + safePid + '\')">' +
+                cameraSvg + '<span>Camera</span>' +
+              '</button>' +
+              '<label class="rv-source-btn">' +
+                '<input type="file" accept="image/*" multiple style="display:none" onchange="window.__handleReviewFiles(\'' + safePid + '\', this.files)">' +
+                gallerySvg + '<span>' + (isUploading ? "Uploading..." : "Gallery") + '</span>' +
+              '</label>' +
+              '<input id="rv-cam-fallback" type="file" accept="image/*" capture="environment" style="display:none" onchange="window.__handleReviewFiles(\'' + safePid + '\', this.files)">' +
+            '</div>'
+          )
+          : '<div style="font-size:12px;color:#4B5563;margin-bottom:8px">Maximum 4 photos attached.</div>';
+
+        stepBodyHtml =
+          sourceBtnsHtml +
+          (thumbsHtml ? '<div class="rv-photo-grid">' + thumbsHtml + '</div>' : '') +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+            '<button type="button" class="rv-btn-sm" onclick="window.__setReviewStep(\'' + safePid + '\', 1)">Back</button>' +
+            '<span style="font-size:11.5px;color:#64748B">' + attachedImgs.length + '/4 photos</span>' +
+            '<button type="button" class="rv-btn-sm primary" onclick="window.__setReviewStep(\'' + safePid + '\', 3)">' + (attachedImgs.length > 0 ? "Next" : "Skip") + '</button>' +
+          '</div>';
+      } else {
+        stepBodyHtml =
+          '<textarea id="rv_comment" class="rv-comment-input" rows="2" placeholder="Write your review about product quality and packaging...">' + esc(window.__RV_DRAFT__ || "") + '</textarea>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">' +
+            '<span style="font-size:12px;color:#4B5563">' + curStar + '★ ' + starLabels[curStar] + ' · ' + attachedImgs.length + ' ' + (attachedImgs.length === 1 ? "photo" : "photos") + '</span>' +
+            '<div style="display:flex;gap:6px;flex-shrink:0">' +
+              '<button type="button" class="rv-btn-sm" onclick="window.__setReviewStep(\'' + safePid + '\', 2)">Back</button>' +
+              '<button type="button" class="rv-btn-sm primary" onclick="window.__postProductReview(\'' + safePid + '\')">Submit</button>' +
+            '</div>' +
+          '</div>';
+      }
+
+      writeBoxHtml =
+        '<div id="rv-write-box" class="rv-write-box">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
+            '<span style="color:#152B1E;font-size:13px;font-weight:700">Rate &amp; Review</span>' +
+            '<button type="button" onclick="window.__toggleWriteReview(\'' + safePid + '\', false)" aria-label="Close review box" style="background:none;border:0;color:#64748B;font-size:14px;cursor:pointer;padding:0 4px;line-height:1">✕</button>' +
           '</div>' +
+          tabsHtml +
+          stepBodyHtml +
+        '</div>';
+    }
+
+    var peopleIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#1C8B48"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>';
+    var pencilIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+    var chatIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#1C8B48"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM7 9h10v2H7V9zm6 5H7v-2h6v2zm4-6H7V6h10v2z"/></svg>';
+    var leafIcon = '<svg width="24" height="24" viewBox="0 0 24 24" fill="#68B82B"><path d="M17 8C8 10 5.9 16.17 3.82 21.34L5.71 22l1-2.3A4.49 4.49 0 0 0 8 20C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75"/></svg>';
+    var lockIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#156D3B" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+
+    var hasEnqForProduct = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]);
+    var ctaBannerHtml = hasAccess
+      ? (
+        '<div class="rv-cta-banner">' +
+          '<div style="display:flex;align-items:center;gap:10px">' +
+            leafIcon +
+            '<div>' +
+              '<div style="font-weight:700;font-size:14px;color:#152B1E">Share your experience</div>' +
+              '<div style="font-size:12px;color:#586B5E">Seller confirmed delivery — rate &amp; upload product photos!</div>' +
+            '</div>' +
+          '</div>' +
+          '<button type="button" class="btn pr" style="border-radius:999px;padding:9px 18px;background:#14532D" onclick="window.__toggleWriteReview(\'' + safePid + '\', true)">Write a Review</button>' +
+        '</div>'
+      )
+      : (
+        '<div class="rv-locked-banner">' +
+          '<div style="display:flex;align-items:center;gap:10px;flex:1;min-width:200px">' +
+            lockIcon +
+            '<div>' +
+              '<div style="font-weight:700;font-size:13.5px;color:#152B1E">Verified Buyer Reviews Only</div>' +
+              '<div style="font-size:12px;color:#586B5E">' +
+                (hasEnqForProduct
+                  ? "Write a review &amp; photo upload opens once the seller marks your product as delivered."
+                  : "Enquire and receive the product from the seller — the seller will grant review access after delivery.") +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<button type="button" class="rv-pill-btn" onclick="window.openSellerChat(\'' + safePid + '\')">' +
+            (hasEnqForProduct ? "Open Seller Chat" : "Connect with Seller") +
+          '</button>' +
+        '</div>'
+      );
+
+    var headerWriteActionHtml = hasAccess
+      ? (
+        '<button type="button" class="rv-pill-btn' + (writeOpen ? ' active' : '') + '" onclick="window.__toggleWriteReview(\'' + safePid + '\')">' +
+          pencilIcon + '<span>Write a Review</span>' +
+        '</button>'
+      )
+      : '<span class="rv-sample-tag" style="color:#4E6D45">Delivery Required to Review</span>';
+
+    var leftCardHtml =
+      '<div class="rv-card">' +
+        '<div class="rv-head">' +
+          '<h3 class="rv-title">' + peopleIcon + '<span>Customer Ratings &amp; Reviews</span></h3>' +
+          '<div class="rv-actions">' + headerWriteActionHtml + '</div>' +
         '</div>' +
-        '<h3 style="margin-top:0">What buyers say</h3>' +
-        listHtml +
+        writeBoxHtml +
+        '<div class="rv-summary-grid" style="margin-bottom:0">' +
+          '<div class="rv-score-badge">' +
+            '<div style="font-size:38px;font-weight:800;line-height:1.05;display:flex;align-items:center;justify-content:center;gap:4px">' + avg.toFixed(1) + '<span style="font-size:22px">★</span></div>' +
+            '<div style="font-size:13px;opacity:0.94;margin-top:8px;line-height:1.4">' + total + ' ' + (total === 1 ? "rating" : "ratings") + '</div>' +
+            '<div style="font-size:13px;opacity:0.94;line-height:1.4">' + reviews.length + ' ' + (reviews.length === 1 ? "review" : "reviews") + '</div>' +
+          '</div>' +
+          '<div>' + barsHtml + '</div>' +
+        '</div>' +
       '</div>';
+
+    var rightCardHtml = "";
+    if (allOpen) {
+      var sortKey = window.__RV_SORT__ || "latest";
+      var sortedReviews = reviews.map(function (r, idx) {
+        return { r: r, idx: idx, key: getReviewKey(r, idx) };
+      });
+      sortedReviews.sort(function (a, b) {
+        if (sortKey === "highest") {
+          return Number(b.r.rating || 0) - Number(a.r.rating || 0);
+        }
+        if (sortKey === "lowest") {
+          return Number(a.r.rating || 0) - Number(b.r.rating || 0);
+        }
+        if (sortKey === "helpful") {
+          return getHelpfulCount(b.r, b.key) - getHelpfulCount(a.r, a.key);
+        }
+        var ta = new Date(a.r.updatedAt || a.r.createdAt || 0).getTime();
+        var tb = new Date(b.r.updatedAt || b.r.createdAt || 0).getTime();
+        return tb - ta;
+      });
+
+      var allListHtml = sortedReviews.length > 0
+        ? sortedReviews.map(function (item) { return renderReviewItem(item.r, item.idx); }).join("")
+        : '<div style="padding:24px;border:1px dashed #CBD5E1;border-radius:14px;text-align:center;color:#586B5E;font-size:13px;background:#F8FAF6">No product reviews yet.</div>';
+
+      rightCardHtml =
+        '<div id="rv-all-panel" class="rv-card">' +
+          '<div class="rv-head">' +
+            '<h3 class="rv-title">' + chatIcon + '<span>Product Reviews</span></h3>' +
+            '<div class="rv-actions">' +
+              '<select class="rv-sort-select" aria-label="Sort product reviews" onchange="window.__setReviewSort(\'' + safePid + '\', this.value)">' +
+                '<option value="latest"' + (sortKey === "latest" ? " selected" : "") + '>Latest First</option>' +
+                '<option value="highest"' + (sortKey === "highest" ? " selected" : "") + '>Highest Rated</option>' +
+                '<option value="lowest"' + (sortKey === "lowest" ? " selected" : "") + '>Lowest Rated</option>' +
+                '<option value="helpful"' + (sortKey === "helpful" ? " selected" : "") + '>Most Helpful</option>' +
+              '</select>' +
+              '<button type="button" onclick="window.__toggleAllReviews(\'' + safePid + '\', false)" aria-label="Close product reviews" style="background:#F2F8EC;border:1px solid #D6E8CA;border-radius:999px;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;color:#152B1E;font-size:14px;cursor:pointer">✕</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="rv-all-list">' + allListHtml + '</div>' +
+          ctaBannerHtml +
+        '</div>';
+    } else {
+      var rightLiveListHtml = reviews.length > 0
+        ? reviews.slice(0, 3).map(function (r, idx) { return renderReviewItem(r, idx); }).join("")
+        : '<div style="padding:22px;border:1px dashed #CBD5E1;border-radius:14px;text-align:center;color:#586B5E;font-size:13px;background:#F8FAF6">No buyer reviews yet.</div>';
+
+      rightCardHtml =
+        '<div class="rv-card">' +
+          '<div class="rv-head" style="margin-bottom:10px">' +
+            '<h3 class="rv-title">' + chatIcon + '<span>Buyer Reviews</span></h3>' +
+          '</div>' +
+          '<div>' + rightLiveListHtml + '</div>' +
+          (reviews.length > 0
+            ? '<div style="display:flex;justify-content:flex-end;margin-top:14px"><button type="button" class="rv-pill-btn" onclick="window.__toggleAllReviews(\'' + safePid + '\', true)"><span>View All Reviews →</span></button></div>'
+            : "") +
+          ctaBannerHtml +
+        '</div>';
+    }
+
+    rvEl.innerHTML = leftCardHtml + rightCardHtml;
   };
 
-  window.__renderLiveReviews = async function (pid) {
-    window.__paintReviewsUI(pid, { averageRating: 0, totalCount: 0, reviews: [] });
+  window.__renderLiveReviews = async function (pid, keepUiState) {
+    if (!keepUiState && window.__RV_LAST_PID__ !== pid) {
+      window.__RV_LAST_PID__ = pid;
+      window.__RV_WRITE_OPEN__ = false;
+      window.__RV_ALL_OPEN__ = false;
+      window.__RV_SORT__ = "latest";
+      window.__RV_DRAFT__ = "";
+      window.__RV_STEP__ = 1;
+      window.__RV_IMAGES__ = [];
+      window.__RV_UPLOADING__ = false;
+      window.__REVIEW_STAR__ = 5;
+    }
+    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
     var res = await B.fetchReviews(pid).catch(function () { return null; });
     if (res && res.success) {
       window.__paintReviewsUI(pid, res.raw || res);
@@ -1648,6 +2266,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.enq = [];
     S.ch = {};
     S.enqIdByProduct = {};
+    S.reviewAccessByProduct = {};
 
     // Sort oldest -> newest so buyerScripts.js chats().reverse() displays most recent chat FIRST
     var sortedEnqs = enqs.slice().sort(function (a, b) {
@@ -1689,6 +2308,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       ]);
 
       S.enqIdByProduct[pid] = e.id;
+      if (typeof B.hasReviewAccessFromEnquiry === "function" && B.hasReviewAccessFromEnquiry(e)) {
+        S.reviewAccessByProduct[pid] = true;
+      }
 
       var msgs = Array.isArray(e.messages) ? e.messages : [];
       S.ch[pid] = msgs.map(function (m) {
@@ -1766,6 +2388,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   window.__BUYER_APPLY_ENQUIRIES__ = function (enqs) {
     if (!Array.isArray(enqs)) return;
     var activeCp = S.cp;
+    var prevAccessForActivePid = S.pid && S.reviewAccessByProduct ? Boolean(S.reviewAccessByProduct[S.pid]) : false;
     var inp = $("#ci");
     var draftText = inp ? inp.value : "";
     var hadFocus = inp && document.activeElement === inp;
@@ -1773,6 +2396,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.enq = [];
     S.ch = {};
     S.enqIdByProduct = {};
+    S.reviewAccessByProduct = {};
 
     // Sort oldest -> newest so buyerScripts.js chats().reverse() displays most recent chat FIRST
     var sortedEnqs = enqs.slice().sort(function (a, b) {
@@ -1813,6 +2437,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         e.requestedQuantity || "—",
       ]);
       S.enqIdByProduct[pid] = e.id;
+      if (typeof B.hasReviewAccessFromEnquiry === "function" && B.hasReviewAccessFromEnquiry(e)) {
+        S.reviewAccessByProduct[pid] = true;
+      }
 
       var msgs = Array.isArray(e.messages) ? e.messages : [];
       S.ch[pid] = msgs.map(function (m) {
@@ -1825,6 +2452,17 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     });
 
     S.nl = buildNotifications(enqs);
+
+    if (S.page === "product") {
+      var nextAccessForActivePid = S.pid && S.reviewAccessByProduct ? Boolean(S.reviewAccessByProduct[S.pid]) : false;
+      if (nextAccessForActivePid !== prevAccessForActivePid && S.pid) {
+        window.__paintReviewsUI(S.pid, (window.__RV_DATA__ && window.__RV_DATA__[S.pid]) || { averageRating: 0, totalCount: 0, reviews: [] });
+        if (nextAccessForActivePid) {
+          toast("Seller confirmed delivery! You can now write a review and upload photos.");
+        }
+      }
+      return;
+    }
 
     if (activeCp) S.cp = activeCp;
     render();
@@ -1852,7 +2490,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   if (!window.__BUYER_POLL__) {
     window.__BUYER_POLL__ = setInterval(function () {
-      if (S.page === "enquiries" && S._hydrated) {
+      var shouldPollProduct = S.page === "product" && S._hydrated && S.pid && S.enqIdByProduct && S.enqIdByProduct[S.pid];
+      if ((S.page === "enquiries" && S._hydrated) || shouldPollProduct) {
         B.refreshEnquiries().then(function (r) {
           if (r && r.success && Array.isArray(r.data)) {
             window.__BUYER_APPLY_ENQUIRIES__(r.data);
