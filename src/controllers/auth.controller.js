@@ -85,3 +85,33 @@ export const login = async (req, res, next) => {
     });
   }
 };
+
+/**
+ * Controller: Change Password for Authenticated User
+ * @route POST|PUT /api/auth/change-password & /api/v1/seller/change-password
+ */
+export const changePassword = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authentication required.',
+      });
+    }
+
+    const result = await authService.changePasswordService({
+      userId,
+      currentPassword: req.body?.currentPassword,
+      newPassword: req.body?.newPassword,
+      confirmPassword: req.body?.confirmPassword,
+    });
+
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: formatAuthErrorMessage(err, 'Failed to update password.'),
+    });
+  }
+};

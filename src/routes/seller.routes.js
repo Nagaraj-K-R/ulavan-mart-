@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { verifyToken } from '../middleware/auth.middleware.js';
+import { changePassword } from '../controllers/auth.controller.js';
 
 import {
   getDashboard,
@@ -38,6 +39,10 @@ router.get('/enquiries', verifyToken, getSellerEnquiries);
 // Route: Seller Notifications & Read State
 router.get('/notifications', verifyToken, getSellerNotifications);
 router.patch('/notifications/read', verifyToken, markSellerNotificationsRead);
+
+// Route: Change Seller Password
+router.post('/change-password', verifyToken, changePassword);
+router.put('/change-password', verifyToken, changePassword);
 
 // Route: All Sellers Query (for Admin Portal)
 // Endpoints: GET /api/v1/seller/all & GET /api/v1/seller/sellers

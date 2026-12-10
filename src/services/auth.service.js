@@ -600,3 +600,70 @@ export const loginUserService = async ({ email, identifier, password } = {}) => 
     },
   };
 };
+
+/**
+ * Service: Change Authenticated User Password
+ * Verifies current password with bcrypt and persists new bcrypt hash in public.users.
+ */
+export const changePasswordService = async ({
+  userId,
+  currentPassword,
+  newPassword,
+  confirmPassword,
+} = {}) => {
+  if (!userId) {
+    const error = new Error('Authentication required.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const cur = String(currentPassword || '');
+  const next = String(newPassword || '');
+  const conf = confirmPassword !== undefined ? String(confirmPassword) : next;
+
+  if (!cur || !next) {
+    const error = new Error('Current password and new password are required.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (next.length < 8) {
+    const error = new Error('New password must be at least 8 characters long.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (next !== conf) {
+    const error = new Error('New password and confirmation do not match.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (cur === next) {
+    const error = new Error('New password must be different from your current password.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await userRepository.findById(userId);
+  if (!user) {
+    const error = new Error('User account not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const isMatch = await bcrypt.compare(cur, user.password);
+  if (!isMatch) {
+    const error = new Error('Current password is incorrect.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const hashedPassword = await bcrypt.hash(next, BCRYPT_ROUNDS);
+  await userRepository.update(userId, { password: hashedPassword });
+
+  return {
+    success: true,
+    message: 'Password updated successfully.',
+  };
+};

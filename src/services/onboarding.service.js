@@ -573,6 +573,39 @@ export const updateSellerProfileService = async (userId, updatedFields = {}) => 
   const subType = updatedFields.sellerType || existing.sellerType;
   const sellerPayload = await extractSellerProfile(subType, mergedData);
 
+  const prevCatDetails =
+    existing.categoryDetails && typeof existing.categoryDetails === 'object'
+      ? existing.categoryDetails
+      : {};
+  const nextCatDetails =
+    sellerPayload.categoryDetails && typeof sellerPayload.categoryDetails === 'object'
+      ? sellerPayload.categoryDetails
+      : {};
+
+  sellerPayload.categoryDetails = {
+    ...prevCatDetails,
+    ...nextCatDetails,
+    ...(updatedFields.useAsBuyerToo !== undefined
+      ? { useAsBuyerToo: Boolean(updatedFields.useAsBuyerToo) }
+      : {}),
+    ...(updatedFields.notificationChannels && typeof updatedFields.notificationChannels === 'object'
+      ? {
+          notificationChannels: {
+            ...(prevCatDetails.notificationChannels || {}),
+            ...updatedFields.notificationChannels,
+          },
+        }
+      : {}),
+    ...(updatedFields.preferences && typeof updatedFields.preferences === 'object'
+      ? {
+          preferences: {
+            ...(prevCatDetails.preferences || {}),
+            ...updatedFields.preferences,
+          },
+        }
+      : {}),
+  };
+
   const updatedProfile = await profileRepository.upsertSeller(userId, sellerPayload);
   const { categoryDetails, ...baseProfile } = updatedProfile;
   const unpackedFields = flattenSellerCategoryDetails(categoryDetails);

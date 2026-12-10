@@ -4,7 +4,9 @@ import {
   verifyEmailOtp,
   resendEmailOtp,
   login,
+  changePassword,
 } from '../controllers/auth.controller.js';
+import { verifyToken } from '../middleware/auth.middleware.js';
 import {
   loginRateLimiter,
   registerRateLimiter,
@@ -29,5 +31,9 @@ router.post('/resend', resendEmailOtp);
 // Route 4: User Login (Rate Limited: 5/min/IP)
 // Endpoints: POST /api/auth/login & POST /api/v1/auth/login
 router.post('/login', loginRateLimiter, login);
+
+// Route 5: Change Password (Authenticated)
+router.post('/change-password', verifyToken, changePassword);
+router.put('/change-password', verifyToken, changePassword);
 
 export default router;
