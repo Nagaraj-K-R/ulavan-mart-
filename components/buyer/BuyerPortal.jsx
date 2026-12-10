@@ -24,12 +24,26 @@ export default function BuyerPortal({ initialPage = "home", initialProductId = n
 
   return (
     <>
-      {hydrating && <HandshakeLoader fullscreen />}
-      <header id="hd"></header>
-      <main>
+      {hydrating && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "linear-gradient(180deg, #F4FCEB 0%, #E6F6D5 50%, #F1FAE8 100%)",
+          }}
+        >
+          <HandshakeLoader fullscreen={false} />
+        </div>
+      )}
+      <header id="hd" style={{ display: hydrating ? "none" : undefined }}></header>
+      <main style={{ display: hydrating ? "none" : undefined }}>
         <div id="v"></div>
       </main>
-      <footer>
+      <footer style={{ display: hydrating ? "none" : undefined }}>
         <div className="in">
           <div>
             <h5>About</h5>

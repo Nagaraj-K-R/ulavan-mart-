@@ -1572,11 +1572,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           if (h3) h3.innerHTML = '🌿 Explore Categories';
           var seeAll = catHead.querySelector("a");
           if (seeAll) {
-            seeAll.outerHTML =
-              '<div class="cat-scroll-controls">' +
-                '<button type="button" class="cat-nav-btn" aria-label="Scroll categories left" onclick="document.querySelector(\'#v .ct\').scrollBy({left:-280,behavior:\'smooth\'})">‹</button>' +
-                '<button type="button" class="cat-nav-btn" aria-label="Scroll categories right" onclick="document.querySelector(\'#v .ct\').scrollBy({left:280,behavior:\'smooth\'})">›</button>' +
-              '</div>';
+            seeAll.remove();
           }
         }
         var catCardsHtml = CAT.map(function (c, i) {
@@ -1589,28 +1585,45 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           );
         }).join("");
         catTrack.innerHTML = CAT.length > 1 ? catCardsHtml + catCardsHtml : catCardsHtml;
+        if (catTrack.parentNode && !catTrack.parentElement.classList.contains("cat-marquee-wrap")) {
+          var catWrap = document.createElement("div");
+          catWrap.className = "cat-marquee-wrap";
+          catTrack.parentNode.insertBefore(catWrap, catTrack);
+          catWrap.appendChild(catTrack);
+
+          var prevBtn = document.createElement("button");
+          prevBtn.type = "button";
+          prevBtn.className = "cat-nav-btn cat-nav-prev";
+          prevBtn.setAttribute("aria-label", "Scroll categories left");
+          prevBtn.innerHTML = "‹";
+          prevBtn.onclick = function () {
+            catTrack.scrollBy({ left: -280, behavior: "smooth" });
+          };
+
+          var nextBtn = document.createElement("button");
+          nextBtn.type = "button";
+          nextBtn.className = "cat-nav-btn cat-nav-next";
+          nextBtn.setAttribute("aria-label", "Scroll categories right");
+          nextBtn.innerHTML = "›";
+          nextBtn.onclick = function () {
+            catTrack.scrollBy({ left: 280, behavior: "smooth" });
+          };
+
+          catWrap.appendChild(prevBtn);
+          catWrap.appendChild(nextBtn);
+        }
         startCatAutoScroll();
       }
 
       if (vRoot && catTrack && !vRoot.querySelector(".pibi-products-grid")) {
-        while (catTrack.nextSibling) {
-          catTrack.nextSibling.remove();
+        var catAnchor = catTrack.closest(".cat-marquee-wrap") || catTrack;
+        while (catAnchor.nextSibling) {
+          catAnchor.nextSibling.remove();
         }
-        var featHead = document.createElement("div");
-        featHead.className = "sx";
-        featHead.innerHTML = '<h3>🌿 Featured Products</h3><a onclick="go(\'discover\')">Discover all →</a>';
-        vRoot.appendChild(featHead);
-
-        var featGrid = document.createElement("div");
-        featGrid.className = "pibi-products-grid";
-        featGrid.innerHTML = PIBI_STATIC_PRODUCTS.map(renderPibiStaticCard).join("");
-        vRoot.appendChild(featGrid);
-
         if (P.length > 0) {
           var liveHead = document.createElement("div");
           liveHead.className = "sx";
-          liveHead.style.marginTop = "26px";
-          liveHead.innerHTML = '<h3>🌿 Seller Products (' + P.length + ')</h3><a onclick="go(\'discover\')">View all in Discover →</a>';
+          liveHead.innerHTML = '<h3>🌿 Featured Products (' + P.length + ')</h3><a onclick="go(\'discover\')">Discover all →</a>';
           vRoot.appendChild(liveHead);
 
           var sortByRating = function (arr) {
@@ -1631,28 +1644,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           liveGrid.innerHTML = sortByRating(P).map(renderPibiLiveProductCard).join("");
           vRoot.appendChild(liveGrid);
         }
-
-        var bulk = document.createElement("div");
-        bulk.id = "pibiBulkBanner";
-        bulk.className = "bulk-banner";
-        bulk.innerHTML =
-          '<div class="bulk-banner-left">' +
-            '<img src="/images/pibi/bulk-banner.jpg" alt="Bulk Agricultural Supplies" />' +
-            '<div class="bulk-divider"></div>' +
-          '</div>' +
-          '<div class="bulk-banner-center">' +
-            '<div class="bulk-leaf-badge" aria-hidden="true">' +
-              '<svg width="24" height="24" viewBox="0 0 24 24" fill="#68B82B"><path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66l.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8Z"/></svg>' +
-            '</div>' +
-            '<div>' +
-              '<h3>Looking for bulk agricultural supplies?</h3>' +
-              '<p>Connect with verified producers, raw-material suppliers, and manufacturers for your business requirements.</p>' +
-            '</div>' +
-          '</div>' +
-          '<div class="bulk-banner-right">' +
-            '<button type="button" class="btn-dark-green" onclick="go(\'discover\')">Find a Seller →</button>' +
-          '</div>';
-        vRoot.appendChild(bulk);
       }
     }
     if (S.page === "product" && S._hydrated && S.pid) {
@@ -1714,11 +1705,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         empBox.setAttribute("data-pibi-emp", "1");
         var qSearchEl = document.getElementById("q");
         var qStr = (qSearchEl && qSearchEl.value ? qSearchEl.value : "").trim().toLowerCase();
-        var staticMatches = qStr
-          ? PIBI_STATIC_PRODUCTS.filter(function (sp) {
-              return (sp.name + " " + sp.cat + " " + sp.origin + " " + sp.desc).toLowerCase().indexOf(qStr) >= 0;
-            })
-          : [];
+        var staticMatches = [];
         if (staticMatches.length > 0) {
           empBox.outerHTML =
             '<div class="pibi-products-grid">' +
@@ -1783,9 +1770,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         .filter(Boolean);
       var staticSavedIds = [];
       try { staticSavedIds = JSON.parse(localStorage.getItem("pibi_saved_ids") || "[]"); } catch (e) {}
-      var staticSaved = PIBI_STATIC_PRODUCTS
-        .map(function (sp, idx) { return { item: sp, idx: idx }; })
-        .filter(function (x) { return staticSavedIds.indexOf(x.item.id) >= 0; });
+      var staticSaved = [];
       var totalSaved = liveSaved.length + staticSaved.length;
       $("#v").innerHTML =
         '<div class=pbk><button class=bkb onclick="back()" aria-label="Go back">' + ic("back", 20) + '</button><span style="cursor:pointer" onclick="back()">Back</span></div>' +
