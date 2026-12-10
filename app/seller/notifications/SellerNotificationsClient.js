@@ -1,12 +1,52 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import NotificationList from "@/components/seller/notifications/NotificationList";
 import EventsCoveredCard from "@/components/seller/notifications/EventsCoveredCard";
+
+function getAuthHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  if (typeof window !== "undefined") {
+    const token =
+      sessionStorage.getItem("ulavan_auth_token") ||
+      localStorage.getItem("ulavan_auth_token") ||
+      sessionStorage.getItem("token") ||
+      localStorage.getItem("token");
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState([]);
   const [activeTab, setActiveTab] = useState("All");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchNotifs = async () => {
+      try {
+        const res = await fetch("/api/v1/seller/notifications", {
+          headers: getAuthHeaders(),
+          cache: "no-store",
+        });
+        const json = await res.json().catch(() => null);
+        if (!cancelled && json?.success && Array.isArray(json.data)) {
+          setNotifications(json.data);
+        }
+      } catch {
+        // ignore network error
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    fetchNotifs();
+    const timer = setInterval(fetchNotifs, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -23,14 +63,28 @@ export default function NotificationsPage() {
     });
   }, [notifications, activeTab]);
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
+    const allIds = notifications.map((n) => n.id);
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+    await fetch("/api/v1/seller/notifications/read", {
+      method: "PATCH",
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ ids: allIds }),
+    }).catch(() => null);
   };
 
-  const handleToggleRead = (id) => {
+  const handleToggleRead = async (id) => {
+    const target = notifications.find((n) => n.id === id);
+    if (!target) return;
+    const nextUnread = !target.unread;
     setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, unread: !n.unread } : n))
+      prev.map((n) => (n.id === id ? { ...n, unread: nextUnread } : n))
     );
+    await fetch("/api/v1/seller/notifications/read", {
+      method: "PATCH",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(nextUnread ? { unreadIds: [id] } : { ids: [id] }),
+    }).catch(() => null);
   };
 
   return (
@@ -82,10 +136,16 @@ export default function NotificationsPage() {
       {/* Split Layout: List & Guide */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         <div className="lg:col-span-8 min-w-0">
-          <NotificationList
-            notifications={filteredNotifications}
-            onToggleRead={handleToggleRead}
-          />
+          {loading ? (
+            <div className="bg-white border border-[#DDE7CE] rounded-2xl p-8 text-center text-xs text-[#4E6D45] shadow-xs">
+              Loading notifications from database...
+            </div>
+          ) : (
+            <NotificationList
+              notifications={filteredNotifications}
+              onToggleRead={handleToggleRead}
+            />
+          )}
         </div>
 
         <div className="lg:col-span-4 min-w-0">
