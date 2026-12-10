@@ -155,7 +155,7 @@ export const reconcilePendingPaymentsForUserService = async (userId, { force = f
   const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
   const recentOrders = pendingOrders
     .filter((o) => !o.createdAt || new Date(o.createdAt).getTime() >= cutoffMs)
-    .slice(0, 2);
+    .slice(0, 5);
 
   let reconciledCount = 0;
 

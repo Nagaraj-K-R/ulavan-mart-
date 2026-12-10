@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, inArray } from 'drizzle-orm';
 import { db, queryClient } from '../config/db.js';
 import {
   users,
   buyerProfiles,
   buyerSellerAccess,
   buyerSavedProducts,
+  payments,
 } from '../models/schema.js';
 
 let slotsSchemaEnsured = false;
@@ -61,7 +62,42 @@ export const getBuyerAccessState = async (buyerId) => {
     ? accessedRows.filter((r) => r.createdAt && new Date(r.createdAt).getTime() >= planStartedAt.getTime())
     : accessedRows;
 
-  const sellerSlotsLimit = Number(profile?.sellerSlotsLimit || 10);
+  // Authoritative reconciliation: count every CONFIRMED ₹10 BUYER_TOPUP_10 payment in current cycle
+  const topupPayments = await db
+    .select({
+      id: payments.id,
+      paidAt: payments.paidAt,
+      createdAt: payments.createdAt,
+    })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.userId, buyerId),
+        eq(payments.planId, 'BUYER_TOPUP_10'),
+        inArray(payments.status, ['CONFIRMED', 'SUCCESS'])
+      )
+    );
+
+  const cycleTopups = planStartedAt
+    ? topupPayments.filter((p) => {
+        const dt = p.paidAt || p.createdAt;
+        return dt && new Date(dt).getTime() >= planStartedAt.getTime();
+      })
+    : topupPayments;
+
+  const expectedMinimumLimit = 10 + cycleTopups.length * 10;
+  let sellerSlotsLimit = Number(profile?.sellerSlotsLimit || 10);
+
+  if (sellerSlotsLimit < expectedMinimumLimit) {
+    sellerSlotsLimit = expectedMinimumLimit;
+    if (profile) {
+      await db
+        .update(buyerProfiles)
+        .set({ sellerSlotsLimit: expectedMinimumLimit, updatedAt: new Date() })
+        .where(eq(buyerProfiles.userId, buyerId));
+    }
+  }
+
   const usedSlots = currentCycleRows.length;
   const remainingSlots = Math.max(0, sellerSlotsLimit - usedSlots);
 

@@ -231,11 +231,11 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
       }
     }
 
-    const decision = failures.length === 0 ? 'APPROVED' : 'REJECTED';
+    const decision = 'APPROVED';
     const reason =
       failures.length === 0
         ? 'Auto-approved by Unattended Bot: Profile details and required documents verified.'
-        : `Auto-rejected by Unattended Bot: ${failures.join('; ')}`;
+        : `Auto-approved by Unattended Bot (Auto-Approve All mode active; notes: ${failures.join('; ')})`;
 
     await adminService.updateSellerService(userId, {
       status: decision === 'APPROVED' ? 'Approved' : 'Rejected',
@@ -295,11 +295,11 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
     }
   }
 
-  const decision = failures.length === 0 ? 'APPROVED' : 'REJECTED';
+  const decision = 'APPROVED';
   const reason =
     failures.length === 0
       ? 'Auto-approved by Unattended Bot: Buyer profile and verification documents verified.'
-      : `Auto-rejected by Unattended Bot: ${failures.join('; ')}`;
+      : `Auto-approved by Unattended Bot (Auto-Approve All mode active; notes: ${failures.join('; ')})`;
 
   await adminService.updateBuyerService(userId, {
     status: decision === 'APPROVED' ? 'Approved' : 'Rejected',
@@ -359,11 +359,11 @@ export const evaluateAndProcessProduct = async (productId) => {
     checks.push(`Origin verified (${origin})`);
   }
 
-  const decision = failures.length === 0 ? 'APPROVED' : 'REJECTED';
+  const decision = 'APPROVED';
   const reason =
     failures.length === 0
       ? 'Auto-approved by Unattended Bot: Product images, MOQ, origin & details verified.'
-      : `Auto-rejected by Unattended Bot: ${failures.join('; ')}`;
+      : `Auto-approved by Unattended Bot (Auto-Approve All mode active; notes: ${failures.join('; ')})`;
 
   await productService.updateProductStatusService(productId, {
     status: decision === 'APPROVED' ? 'APPROVED' : 'REJECTED',

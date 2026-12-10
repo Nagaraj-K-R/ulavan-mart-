@@ -1,6 +1,7 @@
 import * as onboardingService from '../services/onboarding.service.js';
 import * as buyerRepository from '../repositories/buyer.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
+import { reconcilePendingPaymentsForUserService } from '../services/payment.service.js';
 import { assertAuthenticated, assertAuthorized } from '../utils/authGuard.js';
 
 /**
@@ -30,6 +31,7 @@ export const getMarketplace = async (req, res) => {
 export const getBuyerAccess = async (req, res) => {
   try {
     const authUser = assertAuthenticated(req);
+    await reconcilePendingPaymentsForUserService(authUser.id).catch(() => null);
     const accessState = await buyerRepository.getBuyerAccessState(authUser.id);
     return res.status(200).json({
       success: true,
