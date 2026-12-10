@@ -18,6 +18,8 @@ function SellerLayoutShell({ children }) {
 
   const [liveUser, setLiveUser] = useState(null);
   const [isCheckingVerification, setIsCheckingVerification] = useState(true);
+  const [enquiryCount, setEnquiryCount] = useState(0);
+  const [notificationCount, setNotificationCount] = useState(0);
 
   const fetchVerification = useCallback(async () => {
     try {
@@ -37,10 +39,24 @@ function SellerLayoutShell({ children }) {
         "Cache-Control": "no-cache, no-store, must-revalidate",
       };
 
-      const [userRes, sellerRes] = await Promise.all([
+      const [userRes, sellerRes, enqRes, notifRes] = await Promise.all([
         fetch("/api/user/me", { headers, cache: "no-store" }).catch(() => null),
         fetch("/api/v1/seller/profile", { headers, cache: "no-store" }).catch(() => null),
+        fetch("/api/v1/seller/enquiries", { headers, cache: "no-store" }).catch(() => null),
+        fetch("/api/v1/seller/notifications", { headers, cache: "no-store" }).catch(() => null),
       ]);
+
+      if (enqRes && enqRes.ok) {
+        const eJson = await enqRes.json().catch(() => null);
+        const eRows = Array.isArray(eJson?.data) ? eJson.data : [];
+        setEnquiryCount(eRows.length);
+      }
+
+      if (notifRes && notifRes.ok) {
+        const nJson = await notifRes.json().catch(() => null);
+        const nRows = Array.isArray(nJson?.data) ? nJson.data : [];
+        setNotificationCount(nRows.filter((n) => n.unread).length);
+      }
 
       let userData = null;
       if (userRes && userRes.ok) {
@@ -273,6 +289,8 @@ function SellerLayoutShell({ children }) {
         onClose={closeMobileMenu}
         sellerName={profile.businessName || "Seller"}
         sellerType={profile.sellerType || "Farmer"}
+        enquiryCount={enquiryCount}
+        notificationCount={notificationCount}
       />
 
       {/* Main Page Content - Offset by lg:pl-64 so it never overlaps the fixed sidebar */}

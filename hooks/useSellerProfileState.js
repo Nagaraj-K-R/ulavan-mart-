@@ -757,6 +757,20 @@ export function useSellerProfileState() {
         sessionUser?.uploadedDocs ||
         liveProfileUser.documents ||
         null,
+      useAsBuyerToo:
+        sessionUser?.useAsBuyerToo !== undefined
+          ? sessionUser.useAsBuyerToo
+          : liveProfileUser.useAsBuyerToo,
+      notificationChannels: {
+        ...(liveProfileUser.notificationChannels || {}),
+        ...(liveProfileUser.sellerData?.notificationChannels || {}),
+        ...(sessionUser?.notificationChannels || {}),
+      },
+      preferences: {
+        ...(liveProfileUser.preferences || {}),
+        ...(liveProfileUser.sellerData?.preferences || {}),
+        ...(sessionUser?.preferences || {}),
+      },
       sellerData: {
         ...(liveProfileUser.sellerData || {}),
         ...(sessionUser?.sellerData || {}),
