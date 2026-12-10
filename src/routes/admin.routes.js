@@ -8,6 +8,9 @@ import {
   resolveSellerCategoryRequest,
   resolveBuyerCategoryRequest,
   getAllPayments,
+  getAdminSettings,
+  updateAdminSettings,
+  runAdminAutoBot,
 } from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
@@ -61,6 +64,11 @@ router.get('/sellers/:userId/documents', getUserDocuments);
 
 // Route: Get All Payments / Transactions for Admin Portal
 router.get('/payments', getAllPayments);
+
+// Route: Platform Governance Settings & Unattended Auto-Approval Bot
+router.get('/settings', getAdminSettings);
+router.put('/settings', updateAdminSettings);
+router.post('/bot/run', runAdminAutoBot);
 
 
 // Add before export default router;

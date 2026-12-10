@@ -5,6 +5,7 @@ import * as profileRepository from '../repositories/profile.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 import { supabase } from '../config/supabase.js';
+import * as autoBotService from './autoBot.service.js';
 
 const IMAGES_BUCKET = 'product_images';
 const CERTIFICATES_BUCKET = 'product_certificates';
@@ -213,10 +214,26 @@ export const createProductService = async (sellerId, payload = {}) => {
 
   console.log(`[PRODUCT] Created product ${newProduct.id} for seller ${sellerId} with status ${newProduct.status}`);
 
+  let finalProduct = newProduct;
+  if (status === 'SUBMITTED') {
+    const botEnabled = await autoBotService.isAutoApprovalBotEnabled().catch(() => false);
+    if (botEnabled) {
+      const botRes = await autoBotService.evaluateAndProcessProduct(newProduct.id).catch(() => null);
+      if (botRes?.decision === 'APPROVED' || botRes?.decision === 'REJECTED') {
+        finalProduct = (await productRepository.findById(newProduct.id)) || newProduct;
+      }
+    }
+  }
+
   return {
     success: true,
-    message: status === 'SUBMITTED' ? 'Product submitted for review successfully.' : 'Product saved as draft.',
-    product: newProduct,
+    message:
+      finalProduct.status === 'APPROVED'
+        ? 'Product auto-approved and published by Unattended Bot.'
+        : status === 'SUBMITTED'
+          ? 'Product submitted for review successfully.'
+          : 'Product saved as draft.',
+    product: finalProduct,
   };
 };
 

@@ -5,6 +5,7 @@ import * as userRepository from '../repositories/user.repository.js';
 import * as documentRepository from '../repositories/document.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
+import * as autoBotService from './autoBot.service.js';
 
 /**
  * 8 Dynamic Seller Classification Categories
@@ -836,6 +837,15 @@ export const submitApplicationService = async ({
         selectedCategories: cleanSubType,
       },
     });
+  }
+
+  if (!isPaymentPending) {
+    const botEnabled = await autoBotService.isAutoApprovalBotEnabled().catch(() => false);
+    if (botEnabled) {
+      const botRes = await autoBotService.evaluateAndProcessApplication(userId, normalizedRole).catch(() => null);
+      if (botRes?.decision === 'APPROVED') resolvedOverallStatus = 'APPROVED';
+      else if (botRes?.decision === 'REJECTED') resolvedOverallStatus = 'REJECTED';
+    }
   }
 
   return {

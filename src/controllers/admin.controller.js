@@ -1,4 +1,5 @@
 import * as adminService from '../services/admin.service.js';
+import * as autoBotService from '../services/autoBot.service.js';
 
 /**
  * Controller: Admin Login
@@ -177,6 +178,51 @@ export const getAllPayments = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Failed to fetch payments list.',
+    });
+  }
+};
+
+export const getAdminSettings = async (_req, res) => {
+  try {
+    const [settings, logs] = await Promise.all([
+      autoBotService.getGovernanceSettings(),
+      autoBotService.getBotAuditLogs(30),
+    ]);
+    return res.status(200).json({ success: true, settings, logs });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to fetch platform settings.',
+    });
+  }
+};
+
+export const updateAdminSettings = async (req, res) => {
+  try {
+    const settings = await autoBotService.updateGovernanceSettings(req.body || {});
+    let botSummary = null;
+    if (settings.autoApprovalBotEnabled && req.body?.runNow !== false) {
+      botSummary = await autoBotService.runBotOnPendingQueue();
+    }
+    const logs = await autoBotService.getBotAuditLogs(30);
+    return res.status(200).json({ success: true, settings, botSummary, logs });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to save platform settings.',
+    });
+  }
+};
+
+export const runAdminAutoBot = async (_req, res) => {
+  try {
+    const summary = await autoBotService.runBotOnPendingQueue();
+    const logs = await autoBotService.getBotAuditLogs(30);
+    return res.status(200).json({ success: true, summary, logs });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to run Unattended Auto-Approval Bot.',
     });
   }
 };
