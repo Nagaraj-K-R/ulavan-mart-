@@ -186,7 +186,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
     var dup = sellersUsed().has(p[3]);
     var u = sellersUsed().size;
-    var c = cap();
+    var c = window.cap();
     if (!dup && u >= c) return window.pay1(id);
 
     open_(
@@ -296,7 +296,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var p = P.find(function (x) { return x[0] == id; });
     var sellerLabel = p && SEL[p[3]] ? SEL[p[3]][0] : "this seller";
-    var totalLimit = cap();
+    var totalLimit = window.cap();
     open_(
       '<div class=pw><div class=pwi>!</div><h3>Seller limit reached</h3>' +
         '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>10 more sellers for just ₹10</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
@@ -398,7 +398,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       logoImg.setAttribute("src", "/images/ulavan-mart-animated.gif");
     }
     var u = sellersUsed().size;
-    var c = cap();
+    var c = window.cap();
     var buyerDisplayName =
       (S.userProfile &&
         ((S.userProfile.profile && S.userProfile.profile.businessName) ||
@@ -425,7 +425,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   var origPlan = window.plan;
   window.plan = function () {
-    S.pk = Math.max(0, Math.floor((cap() - 10) / 10));
+    S.pk = Math.max(0, Math.floor((window.cap() - 10) / 10));
     if (typeof origPlan === "function") origPlan();
     var expText = S.planExpiresAt ? "Expires on " + fmtDate(S.planExpiresAt) + " (" + S.daysRemaining + " days left)" : "Active · 365 days";
     var cardStat = document.querySelector("#v .stats .card");
@@ -2050,7 +2050,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       var displayName = pObj.businessName || uObj.name || "Buyer Account";
       var initials = String(displayName).trim().split(/\s+/).slice(0, 2).map(function (w) { return w[0] || ""; }).join("").toUpperCase() || "B";
       var usedSlots = sellersUsed().size;
-      var maxSlots = cap();
+      var maxSlots = window.cap();
       var pctUsed = maxSlots > 0 ? Math.min(100, Math.round((usedSlots / maxSlots) * 100)) : 0;
 
       $("#v").innerHTML =
