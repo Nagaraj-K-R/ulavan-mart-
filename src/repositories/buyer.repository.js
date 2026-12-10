@@ -103,7 +103,7 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
   const accessState = await getBuyerAccessState(buyerId);
 
   if (accessState.isExpired) {
-    const error = new Error('Your 1-month Buyer access plan has expired. Please pay ₹365 to renew for this month.');
+    const error = new Error('Your 1-year Buyer access plan has expired. Please pay ₹365 to renew.');
     error.statusCode = 403;
     error.code = 'BUYER_PLAN_EXPIRED';
     throw error;
@@ -120,7 +120,7 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
 
   if (accessState.remainingSlots <= 0) {
     const error = new Error(
-      `You have used all ${accessState.sellerSlotsLimit} Seller access slots for this month. Unlock +10 additional Sellers for ₹10.`
+      `You have used all ${accessState.sellerSlotsLimit} Seller access slots in your plan. Unlock +10 additional Sellers for ₹10.`
     );
     error.statusCode = 403;
     error.code = 'SELLER_SLOTS_EXHAUSTED';
