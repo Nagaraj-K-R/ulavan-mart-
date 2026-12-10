@@ -152,10 +152,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
-    var existingPid = (S.enqIdByProduct && S.enqIdByProduct[id]) ? id : (S.pidBySeller && S.pidBySeller[p[3]]);
-    if (existingPid) {
-      S.cp = existingPid;
-      S.soloNext = existingPid;
+    if (S.enqIdByProduct && S.enqIdByProduct[id]) {
+      window.__ENQ_FILTER__ = "All";
+      window.__ENQ_Q__ = "";
+      window.__ENQ_TARGET_SELLER__ = p[3];
+      S.cp = id;
+      S.soloNext = id;
       close_();
       go("enquiries");
       setTimeout(function () {
@@ -173,10 +175,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
-    var existingPid = (S.ch[id] && S.enq.some(function (e) { return e[0] == id; })) ? id : (S.pidBySeller && S.pidBySeller[p[3]]);
-    if (existingPid) {
-      S.cp = existingPid;
-      S.soloNext = existingPid;
+    var started = S.ch[id] && S.enq.some(function (e) { return e[0] == id; });
+    if (started) {
+      S.cp = id;
+      S.soloNext = id;
       close_();
       go("enquiries");
       return;
@@ -253,6 +255,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.pq = 0;
     await window.__BUYER_HYDRATE__();
     var targetPid = (res.data && res.data.productId) || (S.pidBySeller && S.pidBySeller[p[3]]) || id;
+    window.__ENQ_FILTER__ = "All";
+    window.__ENQ_Q__ = "";
+    window.__ENQ_TARGET_SELLER__ = p[3];
     S.cp = targetPid;
     S.soloNext = targetPid;
     go("enquiries");
@@ -1050,7 +1055,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var leafIcon = '<svg width="24" height="24" viewBox="0 0 24 24" fill="#68B82B"><path d="M17 8C8 10 5.9 16.17 3.82 21.34L5.71 22l1-2.3A4.49 4.49 0 0 0 8 20C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75"/></svg>';
     var lockIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#156D3B" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
-    var hasEnqForProduct = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]) || Boolean(p && S.pidBySeller && S.pidBySeller[p[3]]);
+    var prodObj = P.find(function (x) { return x[0] == pid; });
+    var hasEnqForProduct = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]) || Boolean(prodObj && S.pidBySeller && S.pidBySeller[prodObj[3]]);
     var ctaBannerHtml = hasAccess
       ? ""
       : (
@@ -1860,6 +1866,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         var lastM = msgs.length > 0 ? msgs[msgs.length - 1] : null;
         return {
           pid: String(pid || ""),
+          sellerId: String(prod[3] || ""),
           enqId: String((S.enqIdByProduct && S.enqIdByProduct[pid]) || pid || ""),
           prodName: String(prod[1] || "Product"),
           catName: String(CAT[prod[2]] || prod[8] || "Agricultural Produce"),
@@ -1888,7 +1895,14 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         return true;
       });
 
-      var activeThread = filteredThreads.find(function (t) { return String(t.pid) === String(S.cp); }) || filteredThreads[0] || allThreads[0] || null;
+      var targetSeller = window.__ENQ_TARGET_SELLER__ || "";
+      var activeThread =
+        allThreads.find(function (t) { return String(t.pid) === String(S.cp); }) ||
+        (targetSeller ? allThreads.find(function (t) { return String(t.sellerId) === String(targetSeller); }) : null) ||
+        filteredThreads[0] ||
+        allThreads[0] ||
+        null;
+      window.__ENQ_TARGET_SELLER__ = "";
       if (activeThread) S.cp = activeThread.pid;
 
       var uProf = (S.userProfile && S.userProfile.profile) || {};
