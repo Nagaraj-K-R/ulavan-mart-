@@ -290,6 +290,21 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     render();
   };
 
+  window.pay1 = function (id) {
+    if (S.isExpired) {
+      return window.openMonthlyRenewalModal();
+    }
+    var p = P.find(function (x) { return x[0] == id; });
+    var sellerLabel = p && SEL[p[3]] ? SEL[p[3]][0] : "this seller";
+    var totalLimit = cap();
+    open_(
+      '<div class=pw><div class=pwi>!</div><h3>Seller limit reached</h3>' +
+        '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>10 more sellers for just ₹10</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
+        '<div class=row><button class=btn onclick="close_()">Not now</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹10 &amp; continue</button></div></div>',
+      "440px"
+    );
+  };
+
   window.pay2 = function (id) {
     open_(
       '<h3 style="margin:0 0 4px">Add 10 more sellers</h3>' +
@@ -307,10 +322,18 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     B.upgradeSellerSlots({
       buyerUser: buyerUser,
       onSuccess: async function (info) {
+        if (info && info.accessState) {
+          S.slotsLimit = Number(info.accessState.sellerSlotsLimit || (Number(S.slotsLimit || 10) + 10));
+          if (Array.isArray(info.accessState.unlockedSellerIds)) {
+            S.unlockedSellers = info.accessState.unlockedSellerIds;
+          }
+        } else {
+          S.slotsLimit = Number(S.slotsLimit || 10) + 10;
+        }
         await window.__BUYER_HYDRATE__();
         render();
         open_(
-          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>10 more seller slots added · Ref ' + esc(info.transactionId || "") + '</p>' +
+          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>10 more seller slots added (Total: ' + cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
             '<div class=row><button class=btn onclick="close_()">Close</button>' +
             (id ? '<button class="btn pr" ' + GB + ' onclick="close_();openEnq(\'' + id + '\')">Continue to enquiry</button>' : '') +
             '</div></div>',

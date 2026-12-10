@@ -138,6 +138,10 @@ export function createBuyerBackendBridge(navigate) {
                   response.razorpay_payment_id ||
                   verifyRes?.data?.paymentId ||
                   orderId,
+                accessState:
+                  verifyRes?.data?.accessState ||
+                  verifyRes?.raw?.accessState ||
+                  null,
               });
             }
           } catch (verifyErr) {
