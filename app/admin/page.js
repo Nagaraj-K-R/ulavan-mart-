@@ -270,7 +270,7 @@ function AdminPortalContent() {
     products.filter((p) => p.status === "Under Review" || p.status === "Submitted").length;
 
   return (
-    <div className="min-h-screen bg-[#F8FAF7] text-gray-900 font-sans selection:bg-[#174B35] selection:text-white flex">
+    <div className="min-h-screen bg-[#F5F7F2] text-gray-900 font-sans selection:bg-[#174B35] selection:text-white flex">
       {/* Toast Feedback */}
       <AdminToast message={toastMessage} onClose={() => setToastMessage("")} />
 

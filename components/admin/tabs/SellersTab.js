@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Search, Filter, CheckCircle2, AlertCircle, Eye, FileText, Check, Store, MapPin, X, Shield, CreditCard, ExternalLink, Download, Loader2, User, Mail, ClipboardList, Receipt, Sparkles, GitMerge, PlusCircle } from "lucide-react";
+import { Search, Filter, ListFilter, CheckCircle2, AlertCircle, Eye, FileText, Check, Store, MapPin, X, Shield, CreditCard, ExternalLink, Download, Loader2, User, Mail, ClipboardList, Receipt, Sparkles, GitMerge, PlusCircle, Clock, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { updateAdminSeller, getSellerDocuments, getAdminCategories, resolveSellerCategoryRequest } from "@/services/adminApi";
 
 export const TAMIL_NADU_DISTRICTS = [
@@ -48,6 +48,8 @@ export const TAMIL_NADU_DISTRICTS = [
 export default function SellersTab({ sellers = [], setSellers, transactions = [], onLogAction, onNotify, onCategoriesChanged }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [sortBy, setSortBy] = useState("newest");
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedSeller, setSelectedSeller] = useState(sellers[0] || null);
   const [fullViewSeller, setFullViewSeller] = useState(null);
   const [sellerUserDocs, setSellerUserDocs] = useState([]);
@@ -240,15 +242,39 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
   };
 
   const filteredSellers = sellers.filter((seller) => {
+    const q = searchTerm.toLowerCase();
     const matchesSearch =
-      seller.businessName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      seller.sellerType?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      seller.district?.toLowerCase().includes(searchTerm.toLowerCase());
+      seller.businessName?.toLowerCase().includes(q) ||
+      seller.username?.toLowerCase().includes(q) ||
+      seller.contactName?.toLowerCase().includes(q) ||
+      seller.sellerType?.toLowerCase().includes(q) ||
+      seller.district?.toLowerCase().includes(q);
     const matchesStatus =
       statusFilter === "All" ||
       seller.status?.toLowerCase() === statusFilter.toLowerCase();
     return matchesSearch && matchesStatus;
   });
+
+  const sortedSellers = [...filteredSellers].sort((a, b) => {
+    if (sortBy === "name") {
+      return String(a.businessName || "").localeCompare(String(b.businessName || ""));
+    }
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return sortBy === "oldest" ? ta - tb : tb - ta;
+  });
+
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(sortedSellers.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * PAGE_SIZE;
+  const paginatedSellers = sortedSellers.slice(startIndex, startIndex + PAGE_SIZE);
+
+  const totalSellersCount = sellers.length;
+  const approvedCount = sellers.filter((s) => s.status === "Approved").length;
+  const approvedPct = totalSellersCount > 0 ? Math.round((approvedCount / totalSellersCount) * 100) : 0;
+  const inReviewCount = sellers.filter((s) => s.status === "Pending Review").length;
+  const pendingPaymentCount = sellers.filter((s) => !s.sellerPaid && !s.isPaid).length;
 
   const handleUpdateStatus = (id, newStatus, customComments = "") => {
     let currentName = selectedSeller?.businessName || id;
@@ -337,38 +363,120 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Dark Emerald Glass Verification Workspace matching design */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#071D20] via-[#0F2C2D] to-[#1A4322] p-5 sm:p-7 shadow-2xl border border-[#24523A]/60 space-y-5">
-        {/* Top Filter and Search Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/[0.06] backdrop-blur-md p-3.5 rounded-2xl border border-white/15">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-white/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
+    <div className="space-y-5 animate-in fade-in duration-150">
+      {/* Top KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <Store className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">Total Sellers</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{totalSellersCount}</div>
+            <div className="text-[11px] text-gray-400">Active &amp; registered</div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">Approved</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{approvedCount}</div>
+            <div className="text-[11px] text-gray-400">{approvedPct}% verified</div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">In Review</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{inReviewCount}</div>
+            <div className="text-[11px] text-gray-400">Requires review</div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-gray-50 border border-gray-200/80 text-gray-600 flex items-center justify-center shrink-0">
+            <CreditCard className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">Pending Payment</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{pendingPaymentCount}</div>
+            <div className="text-[11px] text-gray-400">Awaiting clearance</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Clean White Sellers Table Card */}
+      <div className="bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
+        {/* Top Filter, Sort & Search Toolbar */}
+        <div className="p-4 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search business name, owner, category, or district..."
+              placeholder="Search business name, owner, or district..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-white/[0.07] border border-white/15 text-white placeholder:text-white/45 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#A3F738]/40 focus:border-[#A3F738]/60"
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
             />
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex items-center gap-1.5 text-white/70">
-              <Filter className="w-4 h-4" />
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-3 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 cursor-pointer text-gray-700 hover:bg-gray-50"
+            >
+              <option value="All">All Statuses ({sellers.length})</option>
+              <option value="Pending Review">In Review ({inReviewCount})</option>
+              <option value="Approved">Approved ({approvedCount})</option>
+              <option value="Rejected">Rejected ({sellers.filter((s) => s.status === "Rejected").length})</option>
+              <option value="Suspended">Suspended ({sellers.filter((s) => s.status === "Suspended").length})</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm("");
+                setStatusFilter("All");
+                setSortBy("newest");
+                setCurrentPage(1);
+              }}
+              title="Reset Filters"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+            >
+              <ListFilter className="w-3.5 h-3.5 text-gray-500" />
+              <span>Filter</span>
+            </button>
+
+            <div className="relative inline-flex items-center">
               <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-3 py-1.5 text-xs font-semibold bg-[#0C2729] border border-white/20 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#A3F738]/40 cursor-pointer text-white"
+                value={sortBy}
+                onChange={(e) => {
+                  setSortBy(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="appearance-none pl-3 pr-7 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 cursor-pointer text-gray-700 hover:bg-gray-50"
               >
-                <option value="All">All Statuses ({sellers.length})</option>
-                <option value="Pending Review">In Review ({sellers.filter((s) => s.status === "Pending Review").length})</option>
-                <option value="Approved">Approved ({sellers.filter((s) => s.status === "Approved").length})</option>
-                <option value="Rejected">Rejected ({sellers.filter((s) => s.status === "Rejected").length})</option>
-                <option value="Suspended">Suspended ({sellers.filter((s) => s.status === "Suspended").length})</option>
+                <option value="newest">Sort by: Newest</option>
+                <option value="oldest">Sort by: Oldest</option>
+                <option value="name">Sort by: Name A–Z</option>
               </select>
+              <ChevronDown className="w-3.5 h-3.5 text-gray-500 absolute right-2 pointer-events-none" />
             </div>
-            <span className="text-[11px] font-bold text-[#A3F738] bg-[#A3F738]/10 px-3 py-1.5 rounded-xl border border-[#A3F738]/30">
+
+            <span className="text-xs font-medium text-gray-500 pl-1">
               {filteredSellers.length} {filteredSellers.length === 1 ? "Seller" : "Sellers"}
             </span>
           </div>
@@ -376,32 +484,41 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
 
         {/* Main Content */}
         {sellers.length === 0 ? (
-          <div className="bg-white/[0.05] rounded-2xl border border-white/15 p-12 text-center space-y-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#A3F738]/15 text-[#A3F738] mx-auto flex items-center justify-center">
+          <div className="p-12 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-50 text-[#174B35] mx-auto flex items-center justify-center">
               <Store className="w-8 h-8" />
             </div>
             <div className="max-w-md mx-auto">
-              <h3 className="text-base font-extrabold text-white">No Sellers Registered Yet</h3>
-              <p className="text-xs text-white/65 mt-1 leading-relaxed">
+              <h3 className="text-base font-extrabold text-gray-900">No Sellers Registered Yet</h3>
+              <p className="text-xs text-gray-500 mt-1 leading-relaxed">
                 Cultivator and direct farm producer registrations will appear here for verification.
               </p>
             </div>
           </div>
+        ) : filteredSellers.length === 0 ? (
+          <div className="p-12 text-center space-y-2">
+            <p className="text-sm font-bold text-gray-700">No matching sellers found</p>
+            <p className="text-xs text-gray-400">Try adjusting your search or status filter.</p>
+          </div>
         ) : (
-          <div className="w-full rounded-2xl bg-white/[0.04] backdrop-blur-md border border-white/15 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+          <>
+            <div className="w-full">
+              <table className="w-full table-fixed text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-white/10 text-white/55 font-semibold uppercase tracking-[0.14em] text-[11px]">
-                    <th className="py-4 px-5 sm:px-7 w-36">Status</th>
-                    <th className="py-4 px-4 sm:px-6 min-w-[200px]">Business Name</th>
-                    <th className="py-4 px-4 sm:px-5 min-w-[210px]">Payment Details</th>
-                    <th className="py-4 px-4 sm:px-6 min-w-[260px]">Insights</th>
-                    <th className="py-4 px-5 text-right w-32">Actions</th>
+                  <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
+                    <th className="py-3.5 pl-4 pr-2 w-[9%]">ID</th>
+                    <th className="py-3.5 px-2 w-[16%]">Business Name</th>
+                    <th className="py-3.5 px-2 w-[10%]">Owner</th>
+                    <th className="py-3.5 px-2 w-[10%]">Location</th>
+                    <th className="py-3.5 px-2 w-[14%]">Category</th>
+                    <th className="py-3.5 px-2 w-[9%]">Status</th>
+                    <th className="py-3.5 px-2 w-[10%]">Payment</th>
+                    <th className="py-3.5 px-2 w-[12%]">Insights</th>
+                    <th className="py-3.5 pl-2 pr-4 text-right w-[10%]">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.07]">
-                  {filteredSellers.map((seller) => {
+                <tbody className="divide-y divide-gray-100">
+                  {paginatedSellers.map((seller) => {
                     const insight = resolveInsights(seller);
                     const isApproved = seller.status === "Approved";
                     const isReview = seller.status === "Pending Review";
@@ -414,198 +531,207 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                           ? seller.status
                           : "Pending";
 
+                    const fieldCount = Array.isArray(seller?.submittedUserData) ? seller.submittedUserData.length : 0;
+                    const docCount = Array.isArray(seller?.certifications) ? seller.certifications.length : 0;
+                    const totalInsights = Math.max(1, fieldCount + docCount);
+                    const barWidthPct = Math.min(100, Math.max(22, Math.round((totalInsights / 7) * 100)));
+                    const displayId = seller.sellerCode || (seller.id ? String(seller.id).slice(0, 8).toUpperCase() : "—");
+
+                    const attempts = Array.isArray(seller.paymentAttempts) ? seller.paymentAttempts : [];
+                    const failedCount = attempts.filter((a) => String(a.status || "").toUpperCase() === "FAILED").length;
+                    const isPaid = Boolean(seller.sellerPaid || seller.isPaid);
+                    const paidAmt = seller.amount || seller.payment?.amount;
+
                     return (
                       <tr
                         key={seller.id}
                         onClick={() => openSellerDossier(seller)}
-                        className="hover:bg-white/[0.06] transition-colors cursor-pointer group"
+                        className="hover:bg-gray-50/80 transition-colors cursor-pointer group"
                       >
-                        {/* STATUS PILL */}
-                        <td className="py-5 px-5 sm:px-7 align-middle">
+                        {/* ID */}
+                        <td className="py-4 pl-4 pr-2 align-middle">
+                          <span className="block text-xs font-medium text-gray-500 font-mono truncate" title={displayId}>
+                            {displayId}
+                          </span>
+                        </td>
+
+                        {/* BUSINESS NAME */}
+                        <td className="py-4 px-2 align-middle">
+                          <div className="text-xs sm:text-[13px] font-bold text-gray-900 group-hover:text-[#1D7A47] transition-colors flex items-center gap-1.5 flex-wrap">
+                            <span className="truncate max-w-full" title={seller.businessName}>{seller.businessName}</span>
+                            {seller.categoryRequest?.status === "PENDING" && (
+                              <span
+                                title="Other Category Request"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200"
+                              >
+                                <Sparkles className="w-2.5 h-2.5" />
+                                <span>Category Req</span>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* OWNER */}
+                        <td className="py-4 px-2 align-middle">
+                          <span className="block text-xs text-gray-700 truncate" title={seller.username || seller.contactName || "—"}>
+                            {seller.username || seller.contactName || "—"}
+                          </span>
+                        </td>
+
+                        {/* LOCATION */}
+                        <td className="py-4 px-2 align-middle">
+                          <span className="block text-xs text-gray-600 truncate" title={seller.district || "—"}>
+                            {seller.district || "—"}
+                          </span>
+                        </td>
+
+                        {/* CATEGORY */}
+                        <td className="py-4 px-2 align-middle">
                           <span
-                            className={`inline-flex items-center justify-center min-w-[96px] px-4 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold tracking-tight transition-transform group-hover:scale-[1.02] ${
+                            title={seller.sellerType || "—"}
+                            className="inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F1F2E9] text-[#555B44] border border-[#E5E6DC]"
+                          >
+                            {seller.sellerType || "—"}
+                          </span>
+                        </td>
+
+                        {/* STATUS */}
+                        <td className="py-4 px-2 align-middle">
+                          <span
+                            className={`inline-flex items-center justify-center px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${
                               isApproved
-                                ? "bg-[#A3F738] text-[#082214] shadow-sm shadow-[#A3F738]/20"
+                                ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
                                 : isReview
-                                  ? "bg-[#67D4FC] text-[#072638] shadow-sm shadow-[#67D4FC]/20"
+                                  ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
                                   : isRejectedOrSuspended
-                                    ? "bg-rose-500/25 text-rose-200 border border-rose-400/35"
-                                    : "bg-white/15 text-white/55 border border-white/10"
+                                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                    : "bg-gray-100 text-gray-600 border border-gray-200"
                             }`}
                           >
                             {statusBadgeLabel}
                           </span>
                         </td>
 
-                        {/* BUSINESS NAME + CONTEXT */}
-                        <td className="py-5 px-4 sm:px-6 align-middle">
-                          <div className="text-sm sm:text-base font-semibold text-white group-hover:text-[#A3F738] transition-colors flex items-center gap-2 flex-wrap">
-                            <span>{seller.businessName}</span>
-                            {seller.categoryRequest?.status === "PENDING" && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/35">
-                                <Sparkles className="w-2.5 h-2.5" />
-                                <span>Other Category Request</span>
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-white/55 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                            <span>{seller.username || seller.contactName}</span>
-                            <span>&bull;</span>
-                            <span className="text-emerald-200/80">{seller.sellerType}</span>
-                            {seller.district ? (
-                              <>
-                                <span>&bull;</span>
-                                <span>{seller.district}</span>
-                              </>
-                            ) : null}
-                          </div>
-                        </td>
-
-                        {/* DEDICATED PAYMENT DETAILS & HISTORY COLUMN */}
+                        {/* PAYMENT */}
                         <td
-                          className="py-5 px-4 sm:px-5 align-middle"
+                          className="py-4 px-2 align-middle"
                           onClick={(e) => {
                             e.stopPropagation();
                             setPaymentModalSeller(seller);
                           }}
                         >
-                          {(() => {
-                            const attempts = Array.isArray(seller.paymentAttempts) ? seller.paymentAttempts : [];
-                            const failedCount = attempts.filter((a) => String(a.status || "").toUpperCase() === "FAILED").length;
-                            const isPaid = Boolean(seller.sellerPaid || seller.isPaid);
-                            const paidAmt = seller.amount || seller.payment?.amount;
-
-                            return (
-                              <div className="inline-flex flex-col items-start gap-1.5 group/pay cursor-pointer">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
-                                      isPaid
-                                        ? "bg-emerald-400/20 text-[#A3F738] border border-[#A3F738]/35"
-                                        : isApproved
-                                          ? "bg-sky-400/20 text-[#67D4FC] border border-[#67D4FC]/35"
-                                          : failedCount > 0
-                                            ? "bg-rose-500/20 text-rose-200 border border-rose-400/35"
-                                            : "bg-white/10 text-white/65 border border-white/15"
-                                    }`}
-                                  >
-                                    <CreditCard className="w-3 h-3 shrink-0" />
-                                    <span>
-                                      {isPaid
-                                        ? `Paid${paidAmt ? ` · ₹${paidAmt}` : ""}`
-                                        : isApproved
-                                          ? "Payment Requested"
-                                          : failedCount > 0
-                                            ? `Failed (${failedCount})`
-                                            : "Pre-Approval Unpaid"}
-                                    </span>
-                                  </span>
-                                </div>
-
-                                <div className="text-[10px] text-white/50 flex items-center gap-1.5 group-hover/pay:text-[#A3F738] transition-colors">
-                                  {isPaid && seller.transactionId ? (
-                                    <span className="font-mono truncate max-w-[130px]">{seller.transactionId}</span>
-                                  ) : (
-                                    <span>{attempts.length} {attempts.length === 1 ? "attempt" : "attempts"}</span>
-                                  )}
-                                  <span>&bull;</span>
-                                  <span className="underline underline-offset-2 font-semibold">
-                                    View History
-                                  </span>
-                                </div>
-                              </div>
-                            );
-                          })()}
+                          <button
+                            type="button"
+                            title="View Payment History"
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap cursor-pointer transition-opacity hover:opacity-85 ${
+                              isPaid
+                                ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
+                                : isApproved
+                                  ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                                  : failedCount > 0
+                                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                    : "bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]"
+                            }`}
+                          >
+                            {isPaid && <CreditCard className="w-3 h-3 shrink-0" />}
+                            <span>
+                              {isPaid
+                                ? `${paidAmt ? `₹${paidAmt} ` : ""}Paid`
+                                : isApproved
+                                  ? "Requested"
+                                  : failedCount > 0
+                                    ? `Failed (${failedCount})`
+                                    : "Unpaid"}
+                            </span>
+                          </button>
                         </td>
 
-                        {/* INSIGHTS LABEL + PROGRESS BAR */}
-                        <td className="py-5 px-4 sm:px-6 align-middle">
-                          <div className="space-y-2 max-w-md">
-                            <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.08em] uppercase text-white/75">
+                        {/* INSIGHTS */}
+                        <td className="py-4 px-2 align-middle">
+                          <div className="space-y-1.5 w-full">
+                            <div
+                              className={`text-xs font-semibold flex items-center gap-1.5 ${
+                                isApproved
+                                  ? "text-[#1D7A47]"
+                                  : isReview
+                                    ? "text-[#2F66B0]"
+                                    : isRejectedOrSuspended
+                                      ? "text-rose-700"
+                                      : "text-gray-600"
+                              }`}
+                            >
                               {insight.tone === "pending" && (
-                                <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-[#A3F738] border-t-transparent animate-spin shrink-0" />
+                                <span className="inline-block w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin shrink-0" />
                               )}
-                              <span className={insight.tone === "pending" ? "normal-case tracking-normal font-medium text-white/80 text-xs" : ""}>
-                                {insight.countLabel}
-                              </span>
+                              <span className="truncate">{totalInsights} {totalInsights === 1 ? "Insight" : "Insights"}</span>
                             </div>
 
-                            {/* Sleek Progress / Decision Bar */}
-                            <div className="h-3.5 w-full rounded-md bg-white/[0.10] overflow-hidden">
+                            <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
                               <div
-                                className={`h-full rounded-md transition-all duration-500 ${
+                                className={`h-full rounded-full transition-all duration-500 ${
                                   isApproved
-                                    ? "bg-[#A3F738]"
+                                    ? "bg-[#38A169]"
                                     : isReview
-                                      ? "bg-[#67D4FC]"
+                                      ? "bg-[#4A90E2]"
                                       : isRejectedOrSuspended
-                                        ? "bg-rose-400/80"
-                                        : "bg-gradient-to-r from-white/5 via-[#4A7833]/70 to-[#8CD846]"
+                                        ? "bg-rose-500"
+                                        : "bg-amber-400"
                                 }`}
-                                style={{ width: `${insight.progress || 100}%` }}
+                                style={{ width: `${barWidthPct}%` }}
                               />
                             </div>
-
-                            {insight.tone !== "pending" && (
-                              <div className="text-[10px] font-medium text-white/45 flex items-center justify-between gap-2">
-                                <span>{insight.statusCue}</span>
-                                <span className="text-[#A3F738]/80 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  Click to inspect user data &rarr;
-                                </span>
-                              </div>
-                            )}
                           </div>
                         </td>
 
-                        {/* QUICK ACTIONS */}
-                        <td className="py-5 px-5 text-right align-middle">
+                        {/* ACTIONS */}
+                        <td className="py-4 pl-2 pr-4 text-right align-middle">
                           <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               title="Inspect Previously Given User Data"
                               onClick={() => openSellerDossier(seller)}
-                              className="p-2 rounded-xl bg-white/10 border border-white/15 text-white/80 hover:text-[#082214] hover:bg-[#A3F738] transition-all cursor-pointer"
+                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-500 hover:text-gray-900 hover:bg-gray-50 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
 
-                            {seller.status !== "Approved" && (
-                              <button
-                                type="button"
-                                title={
-                                  seller.categoryRequest?.status === "PENDING"
+                            <button
+                              type="button"
+                              disabled={seller.status === "Approved"}
+                              title={
+                                seller.status === "Approved"
+                                  ? "Already Approved"
+                                  : seller.categoryRequest?.status === "PENDING"
                                     ? "Inspect & resolve custom category request first"
                                     : "Approve Seller"
-                                }
-                                onClick={() => {
-                                  if (seller.categoryRequest?.status === "PENDING") {
-                                    openSellerDossier(seller);
-                                    if (onNotify) {
-                                      onNotify(
-                                        `Review "${seller.categoryRequest.requestedName}" classification request first.`,
-                                        "info"
-                                      );
-                                    }
-                                    return;
+                              }
+                              onClick={() => {
+                                if (seller.categoryRequest?.status === "PENDING") {
+                                  openSellerDossier(seller);
+                                  if (onNotify) {
+                                    onNotify(
+                                      `Review "${seller.categoryRequest.requestedName}" classification request first.`,
+                                      "info"
+                                    );
                                   }
-                                  handleUpdateStatus(seller.id, "Approved");
-                                }}
-                                className="p-2 rounded-xl bg-[#A3F738]/15 border border-[#A3F738]/30 text-[#A3F738] hover:bg-[#A3F738] hover:text-[#082214] transition-all cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                                  return;
+                                }
+                                handleUpdateStatus(seller.id, "Approved");
+                              }}
+                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-[#1D7A47] hover:bg-[#E2F5EA] hover:border-[#CBEAD7] disabled:opacity-45 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
 
-                            {seller.status !== "Rejected" && (
-                              <button
-                                type="button"
-                                title="Reject Application"
-                                onClick={() => handleUpdateStatus(seller.id, "Rejected")}
-                                className="p-2 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-300 hover:bg-rose-500 hover:text-white transition-all cursor-pointer"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              disabled={seller.status === "Rejected"}
+                              title={seller.status === "Rejected" ? "Already Rejected" : "Reject Application"}
+                              onClick={() => handleUpdateStatus(seller.id, "Rejected")}
+                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-rose-500 hover:bg-rose-50 hover:border-rose-200 disabled:opacity-45 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -615,13 +741,39 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
               </table>
             </div>
 
-            <div className="py-3.5 px-6 bg-black/20 border-t border-white/10 text-[11px] text-white/55 flex items-center justify-between flex-wrap gap-2">
-              <span>Click any business row to check previously given onboarding data, documents, and payment attempts.</span>
-              <span className="font-bold text-[#A3F738]">
-                {filteredSellers.length} Cultivators Shown
+            {/* Pagination Footer */}
+            <div className="py-3.5 px-5 bg-white border-t border-gray-100 text-xs text-gray-500 flex items-center justify-between flex-wrap gap-3">
+              <span>
+                Showing {startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, sortedSellers.length)} of {sortedSellers.length} Sellers
               </span>
+
+              <div className="flex items-center gap-1">
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`min-w-[28px] h-7 px-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                      pageNum === safePage
+                        ? "bg-white border border-gray-300 text-gray-900 font-bold shadow-2xs"
+                        : "text-gray-500 hover:bg-gray-100"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         )}
       </div>
 

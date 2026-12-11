@@ -152,11 +152,10 @@ function DocumentRequirementsSelector({ role, docs, setDocs }) {
               key={doc}
               type="button"
               onClick={() => toggleDoc(doc)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
-                checked
-                  ? "bg-[#174B35] text-white border-[#174B35]"
-                  : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
-              }`}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${checked
+                ? "bg-[#174B35] text-white border-[#174B35]"
+                : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
+                }`}
             >
               {doc}
             </button>
@@ -193,22 +192,20 @@ function DocumentRequirementsSelector({ role, docs, setDocs }) {
                 <button
                   type="button"
                   onClick={() => setDocRequired(doc.type, true)}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
-                    doc.required
-                      ? "bg-[#174B35] text-white border-[#174B35]"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                  }`}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${doc.required
+                    ? "bg-[#174B35] text-white border-[#174B35]"
+                    : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                    }`}
                 >
                   Required
                 </button>
                 <button
                   type="button"
                   onClick={() => setDocRequired(doc.type, false)}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
-                    !doc.required
-                      ? "bg-amber-600 text-white border-amber-600"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                  }`}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${!doc.required
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                    }`}
                 >
                   Optional
                 </button>
@@ -239,22 +236,22 @@ const normalizeOnboardingFieldsPayload = (fields = []) =>
       required: Boolean(f.required),
       ...(f.type === "select"
         ? {
-            options: String(f.optionsStr ?? (Array.isArray(f.options) ? f.options.join(", ") : ""))
-              .split(",")
-              .map((o) => o.trim())
-              .filter(Boolean),
-          }
+          options: String(f.optionsStr ?? (Array.isArray(f.options) ? f.options.join(", ") : ""))
+            .split(",")
+            .map((o) => o.trim())
+            .filter(Boolean),
+        }
         : {}),
       ...(f.type === "yesno" && String(f.followUpLabel || "").trim()
         ? {
-            followUpKey:
-              f.followUpKey ||
-              String(f.followUpLabel)
-                .trim()
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, "_"),
-            followUpLabel: String(f.followUpLabel).trim(),
-          }
+          followUpKey:
+            f.followUpKey ||
+            String(f.followUpLabel)
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "_"),
+          followUpLabel: String(f.followUpLabel).trim(),
+        }
         : {}),
     }));
 
@@ -562,20 +559,20 @@ export default function CategoriesTab({ onNotify }) {
     const formSchema =
       newCatRole === "seller"
         ? newCatFields
-            .filter((f) => f.label.trim())
-            .map((f) => ({
-              label: f.label.trim(),
-              type: f.type || "text",
-              required: Boolean(f.required),
-              ...(f.type === "select"
-                ? {
-                    options: String(f.optionsStr || "")
-                      .split(",")
-                      .map((o) => o.trim())
-                      .filter(Boolean),
-                  }
-                : {}),
-            }))
+          .filter((f) => f.label.trim())
+          .map((f) => ({
+            label: f.label.trim(),
+            type: f.type || "text",
+            required: Boolean(f.required),
+            ...(f.type === "select"
+              ? {
+                options: String(f.optionsStr || "")
+                  .split(",")
+                  .map((o) => o.trim())
+                  .filter(Boolean),
+              }
+              : {}),
+          }))
         : undefined;
 
     const roleCategories = newCatRole === "seller" ? sellerCats : buyerCats;
@@ -716,28 +713,25 @@ export default function CategoriesTab({ onNotify }) {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Role Selector Tabs (Seller Categories vs Buyer Categories) */}
-      <div className="bg-white p-3 sm:p-4 rounded-3xl border border-gray-200/90 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        {/* Toggle Pills */}
-        <div className="inline-flex p-1.5 rounded-2xl bg-gray-100/90 border border-gray-200/80 gap-1.5 w-full sm:w-auto">
+    <div className="space-y-4 animate-in fade-in duration-150">
+      {/* Top Role Switcher (Underline Tabs) & Live Sync Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-200 px-1">
+        <div className="flex items-center gap-6">
           <button
             type="button"
             onClick={() => setActiveRole("seller")}
-            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-              activeRole === "seller"
-                ? "bg-[#174B35] text-white shadow-sm shadow-emerald-950/20 scale-[1.01]"
-                : "text-gray-600 hover:text-gray-900 hover:bg-white/60"
-            }`}
+            className={`relative flex items-center gap-2 pb-3 pt-1 text-xs sm:text-sm transition-colors cursor-pointer border-b-2 -mb-px ${activeRole === "seller"
+              ? "border-[#0F6E5D] text-[#0F6E5D] font-bold"
+              : "border-transparent text-gray-500 hover:text-gray-800 font-semibold"
+              }`}
           >
             <Store className="w-4 h-4 shrink-0" />
             <span>Seller Categories</span>
             <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-                activeRole === "seller"
-                  ? "bg-white/20 text-white"
-                  : "bg-gray-200 text-gray-700"
-              }`}
+              className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${activeRole === "seller"
+                ? "bg-[#E6F4F1] text-[#0F6E5D] border border-[#B8E3D9]"
+                : "bg-gray-100 text-gray-600"
+                }`}
             >
               {sellerCats.length}
             </span>
@@ -746,20 +740,18 @@ export default function CategoriesTab({ onNotify }) {
           <button
             type="button"
             onClick={() => setActiveRole("buyer")}
-            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-              activeRole === "buyer"
-                ? "bg-[#174B35] text-white shadow-sm shadow-emerald-950/20 scale-[1.01]"
-                : "text-gray-600 hover:text-gray-900 hover:bg-white/60"
-            }`}
+            className={`relative flex items-center gap-2 pb-3 pt-1 text-xs sm:text-sm transition-colors cursor-pointer border-b-2 -mb-px ${activeRole === "buyer"
+              ? "border-[#0F6E5D] text-[#0F6E5D] font-bold"
+              : "border-transparent text-gray-500 hover:text-gray-800 font-semibold"
+              }`}
           >
             <Users className="w-4 h-4 shrink-0" />
             <span>Buyer Categories</span>
             <span
-              className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-                activeRole === "buyer"
-                  ? "bg-white/20 text-white"
-                  : "bg-gray-200 text-gray-700"
-              }`}
+              className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${activeRole === "buyer"
+                ? "bg-[#E6F4F1] text-[#0F6E5D] border border-[#B8E3D9]"
+                : "bg-gray-100 text-gray-600"
+                }`}
             >
               {buyerCats.length}
             </span>
@@ -767,21 +759,23 @@ export default function CategoriesTab({ onNotify }) {
         </div>
 
         {/* Live Onboarding Synchronization Indicator */}
-        <div className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-2xl bg-[#E8F0E3]/70 border border-[#729B59]/40 text-xs font-semibold text-[#174B35]">
-          <div className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0" />
+        <div className="flex items-center gap-2 px-3 py-1.5 mb-2 sm:mb-1.5 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-xs font-semibold text-[#1D7A47] self-start sm:self-auto">
+          <div className="w-2 h-2 rounded-full bg-[#1D7A47] animate-pulse shrink-0" />
           <span>Live Sync Active: Real-time update to Onboarding Forms</span>
         </div>
       </div>
 
-      {/* Main Two-Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column (2 Cols): Categories Table */}
-        <div className="lg:col-span-2 bg-white rounded-3xl border border-gray-200/90 shadow-2xs overflow-hidden flex flex-col justify-between">
-          <div>
-            {/* Card Header matching reference image */}
-            <div className="p-4 sm:p-5 border-b border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Full-Width Categories Table Card */}
+      <div className="w-full bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden flex flex-col justify-between">
+        <div>
+          {/* Card Header */}
+          <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+                <Layers className="w-5 h-5" />
+              </div>
               <div>
-                <h3 className="text-base font-extrabold text-gray-900">
+                <h3 className="text-sm sm:text-base font-extrabold text-gray-900">
                   {activeRole === "seller" ? "Seller Categories" : "Buyer Categories"} ({currentCategories.length})
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
@@ -790,306 +784,255 @@ export default function CategoriesTab({ onNotify }) {
                     : "Categories and commodities used in Buyer Registration & Discovery"}
                 </p>
               </div>
-
-              {/* Action Buttons: Create Category & Create Subcategory */}
-              <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewCatRole(activeRole);
-                    if (activeRole === "buyer") {
-                      setNewCatOnboardingFields([]);
-                      setNewCatDocs([]);
-                      setNewCatRequiresBusinessName(true);
-                    } else if (newCatOnboardingFields.length === 0) {
-                      setNewCatOnboardingFields([
-                        { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
-                      ]);
-                    }
-                    setShowAddCatModal(true);
-                  }}
-                  className="px-4 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold shadow-sm hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Create Category</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSubcatRole(activeRole);
-                    setSubcatParentId(currentCategories[0]?.id || "");
-                    setShowAddSubcatModal(true);
-                  }}
-                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-gray-50 text-[#174B35] border border-gray-300 hover:border-gray-400 text-xs font-bold transition-all shadow-2xs flex items-center gap-2 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Create Subcategory</span>
-                </button>
-              </div>
             </div>
 
-            {/* Quick Filter Search Bar */}
-            <div className="px-4 py-2.5 bg-gray-50/70 border-b border-gray-200/80 flex items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-sm">
-                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder={`Search ${activeRole} categories or subcategories...`}
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#174B35]"
-                />
-              </div>
+            {/* Action Buttons: Create Category & Create Subcategory */}
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewCatRole(activeRole);
+                  if (activeRole === "buyer") {
+                    setNewCatOnboardingFields([]);
+                    setNewCatDocs([]);
+                    setNewCatRequiresBusinessName(true);
+                  } else if (newCatOnboardingFields.length === 0) {
+                    setNewCatOnboardingFields([
+                      { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+                    ]);
+                  }
+                  setShowAddCatModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#2B8A56] hover:bg-[#237347] text-white text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Category</span>
+              </button>
+            </div>
+          </div>
 
+          {/* Search & Sync Bar */}
+          <div className="p-3.5 sm:px-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder={`Search ${activeRole} categories or subcategories...`}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={handleResetDefaults}
-                className="text-[11px] font-bold text-gray-500 hover:text-[#174B35] underline cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700 transition-colors cursor-pointer"
               >
                 Sync from DB
               </button>
+              <span className="text-xs font-bold text-[#1D7A47] bg-[#EBF4EC] px-2.5 py-1.5 rounded-lg border border-[#D5E6D7]">
+                {filteredCategories.length} {filteredCategories.length === 1 ? "Category" : "Categories"}
+              </span>
             </div>
+          </div>
 
-            {/* Categories Table View */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-gray-50/90 border-b border-gray-200/80 text-gray-600 font-bold uppercase tracking-wider text-[11px]">
-                    <th className="p-3.5 pl-5 w-1/3">Category</th>
-                    <th className="p-3.5 w-5/12">Subcategories</th>
-                    <th className="p-3.5 text-right pr-5 w-1/4">Actions</th>
+          {/* Categories Table View */}
+          <div className="w-full">
+            <table className="w-full table-fixed text-left border-collapse">
+              <thead>
+                <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
+                  <th className={`py-3.5 pl-4 pr-2 ${activeRole === "buyer" ? "w-[18%]" : "w-[20%]"}`}>Category</th>
+                  {activeRole === "buyer" && (
+                    <th className="py-3.5 px-2 w-[17%]">Registration Type</th>
+                  )}
+                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[34%]" : "w-[25%]"}`}>Subcategories</th>
+                  {activeRole === "seller" && (
+                    <th className="py-3.5 px-2 w-[21%]">Onboarding Document</th>
+                  )}
+                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[9%]" : "w-[10%]"}`}>Status</th>
+                  <th className={`py-3.5 pl-2 pr-4 text-left ${activeRole === "buyer" ? "w-[22%]" : "w-[24%]"}`}>Actions</th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-gray-100">
+                {filteredCategories.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-10 text-center text-xs text-gray-500">
+                      No categories found matching &quot;{searchTerm}&quot;.
+                    </td>
                   </tr>
-                </thead>
+                ) : (
+                  filteredCategories.map((cat, idx) => {
+                    const isActive = cat.status === "Active";
+                    const requiresBiz = cat.requiresBusinessName !== false;
+                    const docEntries = activeRole === "seller" ? toEditableDocEntries(cat.requiredDocuments) : [];
 
-                <tbody className="divide-y divide-gray-100">
-                  {filteredCategories.length === 0 ? (
-                    <tr>
-                      <td colSpan={3} className="p-8 text-center text-gray-500">
-                        No categories found matching &quot;{searchTerm}&quot;.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredCategories.map((cat, idx) => {
-                      const isActive = cat.status === "Active";
-                      return (
-                        <tr
-                          key={cat.id}
-                          className="hover:bg-emerald-50/30 transition-colors group"
-                        >
-                          {/* Category Column */}
-                          <td className="p-3.5 pl-5 font-bold text-gray-900 align-top">
-                            <div className="flex items-start gap-2.5">
-                              <div className="w-6 h-6 rounded-lg bg-[#E8F0E3] text-[#174B35] flex items-center justify-center shrink-0 mt-0.5">
-                                <Layers className="w-3.5 h-3.5" />
-                              </div>
-                              <div>
-                                <span className="text-xs sm:text-sm font-extrabold text-gray-900 block leading-tight">
-                                  {cat.name}
-                                </span>
-                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                  <span
-                                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                      isActive
-                                        ? "bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/40"
-                                        : "bg-gray-100 text-gray-500 border border-gray-200"
-                                    }`}
-                                  >
-                                    {cat.status}
-                                  </span>
-                                  {activeRole === "buyer" && (
-                                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-600 border border-gray-200">
-                                      {cat.requiresBusinessName !== false ? "Business Name Required" : "Personal / No Business Name"}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
+                    return (
+                      <tr
+                        key={cat.id}
+                        className="hover:bg-gray-50/80 transition-colors group"
+                      >
+                        {/* Category Name Column */}
+                        <td className="py-4 pl-4 pr-2 align-middle">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-lg bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+                              <Layers className="w-3.5 h-3.5" />
                             </div>
-                          </td>
+                            <span className="text-xs sm:text-[13px] font-bold text-gray-900 truncate" title={cat.name}>
+                              {cat.name}
+                            </span>
+                          </div>
+                        </td>
 
-                          {/* Subcategories Column */}
-                          <td className="p-3.5 align-top">
+                        {/* Registration Type Column (Buyer only) */}
+                        {activeRole === "buyer" && (
+                          <td className="py-4 px-2 align-middle">
+                            <span
+                              title={requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
+                              className={`inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-semibold ${requiresBiz
+                                ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                                : "bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]"
+                                }`}
+                            >
+                              {requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
+                            </span>
+                          </td>
+                        )}
+
+                        {/* Subcategories Column */}
+                        <td className="py-4 px-2 align-middle">
+                          <div className="flex flex-wrap gap-1.5">
+                            {cat.subcategories && cat.subcategories.length > 0 ? (
+                              cat.subcategories.map((sub, i) => (
+                                <span
+                                  key={i}
+                                  className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F5F6F2] border border-[#E5E6DC] text-[#4E5A36]"
+                                >
+                                  {sub}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-[11px] text-gray-400 italic">
+                                No subcategories defined
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* Onboarding Document Column (Seller only) */}
+                        {activeRole === "seller" && (
+                          <td className="py-4 px-2 align-middle">
                             <div className="flex flex-wrap gap-1.5">
-                              {cat.subcategories && cat.subcategories.length > 0 ? (
-                                cat.subcategories.map((sub, i) => (
+                              {docEntries.length > 0 ? (
+                                docEntries.map((doc) => (
                                   <span
-                                    key={i}
-                                    className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#F8FAF7] border border-gray-200/90 text-gray-700 shadow-2xs hover:border-[#729B59] transition-colors"
+                                    key={doc.type}
+                                    title={`${doc.type} (${doc.required ? "Required" : "Optional"})`}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${doc.required
+                                      ? "bg-[#E8F5ED] text-[#1D7A47] border-[#CBEAD7]"
+                                      : "bg-gray-100 text-gray-600 border-gray-200"
+                                      }`}
                                   >
-                                    {sub}
+                                    <span>{doc.type}</span>
+                                    <span className="opacity-70 text-[9px] uppercase">
+                                      {doc.required ? "Req" : "Opt"}
+                                    </span>
                                   </span>
                                 ))
                               ) : (
                                 <span className="text-[11px] text-gray-400 italic">
-                                  No subcategories defined
+                                  No documents required
                                 </span>
                               )}
                             </div>
                           </td>
+                        )}
 
-                          {/* Actions Column */}
-                          <td className="p-3.5 text-right pr-5 align-top">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              {/* Edit Button */}
+                        {/* Status Column */}
+                        <td className="py-4 px-2 align-middle">
+                          <span
+                            className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${isActive
+                              ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
+                              : "bg-gray-100 text-gray-500 border border-gray-200"
+                              }`}
+                          >
+                            {cat.status}
+                          </span>
+                        </td>
+
+                        {/* Actions Column */}
+                        <td className="py-4 pl-2 pr-4 text-left align-middle">
+                          <div className="flex items-center justify-start gap-1.5 flex-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(cat)}
+                              className="px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1 shrink-0"
+                            >
+                              <Edit2 className="w-3 h-3 text-gray-500" />
+                              <span>Edit</span>
+                            </button>
+
+                            <div className="inline-flex rounded-lg border border-gray-200 bg-white overflow-hidden shrink-0">
                               <button
                                 type="button"
-                                onClick={() => handleOpenEdit(cat)}
-                                className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 text-[11px] font-bold shadow-2xs transition-all cursor-pointer flex items-center gap-1"
+                                title="Move Up"
+                                disabled={idx === 0}
+                                onClick={() => handleReorder(cat.id, "up")}
+                                className="p-1.5 hover:bg-gray-50 text-gray-600 disabled:opacity-30 cursor-pointer"
                               >
-                                <Edit2 className="w-3 h-3 text-gray-500" />
-                                <span>Edit</span>
+                                <ArrowUp className="w-3 h-3" />
                               </button>
-
-                              {/* Reorder Buttons */}
-                              <div className="inline-flex rounded-lg border border-gray-300 bg-white shadow-2xs overflow-hidden">
-                                <button
-                                  type="button"
-                                  title="Move Up"
-                                  disabled={idx === 0}
-                                  onClick={() => handleReorder(cat.id, "up")}
-                                  className="p-1 hover:bg-gray-100 text-gray-600 disabled:opacity-30 cursor-pointer"
-                                >
-                                  <ArrowUp className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Move Down"
-                                  disabled={idx === filteredCategories.length - 1}
-                                  onClick={() => handleReorder(cat.id, "down")}
-                                  className="p-1 hover:bg-gray-100 text-gray-600 border-l border-gray-200 disabled:opacity-30 cursor-pointer"
-                                >
-                                  <ArrowDown className="w-3 h-3" />
-                                </button>
-                              </div>
-
-                              {/* Deactivate / Activate Button */}
                               <button
                                 type="button"
-                                onClick={() => handleToggle(cat.id)}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
-                                  isActive
-                                    ? "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
-                                    : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
-                                }`}
+                                title="Move Down"
+                                disabled={idx === filteredCategories.length - 1}
+                                onClick={() => handleReorder(cat.id, "down")}
+                                className="p-1.5 hover:bg-gray-50 text-gray-600 border-l border-gray-200 disabled:opacity-30 cursor-pointer"
                               >
-                                {isActive ? "Deactivate" : "Activate"}
-                              </button>
-
-                              {/* Delete Button */}
-                              <button
-                                type="button"
-                                title="Delete Category"
-                                onClick={() => handleDelete(cat)}
-                                className="p-1 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <ArrowDown className="w-3 h-3" />
                               </button>
                             </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
 
-          {/* Footer Note */}
-          <div className="p-3.5 bg-gray-50 border-t border-gray-200/80 text-[11px] text-gray-500 flex items-center justify-between">
-            <span>
-              Changes save instantly into active registration forms across the platform.
-            </span>
-            <span className="font-bold text-[#174B35]">
-              {filteredCategories.length} Categories Listed
-            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggle(cat.id)}
+                              className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer shrink-0 ${isActive
+                                ? "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
+                                : "bg-[#E2F5EA] hover:bg-emerald-100 text-[#1D7A47] border-[#CBEAD7]"
+                                }`}
+                            >
+                              {isActive ? "Deactivate" : "Activate"}
+                            </button>
+
+                            <button
+                              type="button"
+                              title="Delete Category"
+                              onClick={() => handleDelete(cat)}
+                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
 
-        {/* Right Column (1 Col): Attribute Configurations (from reference image) */}
-        <div className="space-y-5">
-          {/* Quality Grades Card */}
-          <div className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-gray-900">Quality Grades</h4>
-              <span className="text-[11px] text-[#174B35] font-bold bg-[#E8F0E3] px-2 py-0.5 rounded-md">
-                {grades.length} Active
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {grades.map((g) => (
-                <span
-                  key={g}
-                  className="px-3 py-1 rounded-xl text-xs font-bold bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/40"
-                >
-                  {g}
-                </span>
-              ))}
-            </div>
-            <p className="text-xs text-gray-500 leading-relaxed">
-              Standard agricultural grading benchmarks applied across Tamil Nadu mandi produce lots.
-            </p>
-            <button
-              type="button"
-              onClick={() => setGradeModal(true)}
-              className="w-full py-2 rounded-xl bg-white border border-gray-300 hover:bg-[#E8F0E3]/40 text-[#174B35] text-xs font-bold shadow-2xs cursor-pointer transition-colors"
-            >
-              Configure Grades
-            </button>
-          </div>
-
-          {/* Availability Statuses Card */}
-          <div className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-gray-900">Availability Statuses</h4>
-              <span className="text-[11px] text-[#174B35] font-bold bg-[#E8F0E3] px-2 py-0.5 rounded-md">
-                {statuses.length} Active
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {statuses.map((st) => (
-                <span
-                  key={st}
-                  className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/30"
-                >
-                  {st}
-                </span>
-              ))}
-            </div>
-            <p className="text-xs text-gray-500 leading-relaxed">
-              Seller crop readiness tags displayed on marketplace harvest listings.
-            </p>
-            <button
-              type="button"
-              onClick={() => setStatusModal(true)}
-              className="w-full py-2 rounded-xl bg-white border border-gray-300 hover:bg-[#E8F0E3]/40 text-[#174B35] text-xs font-bold shadow-2xs cursor-pointer transition-colors"
-            >
-              Configure Statuses
-            </button>
-          </div>
-
-          {/* Custom Specification Attributes Card */}
-          <div className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-gray-900">Custom Attributes</h4>
-              <span className="text-[11px] text-gray-400 font-semibold">{attributes.length} Configured</span>
-            </div>
-            <div className="space-y-2">
-              {attributes.map((a, i) => (
-                <div key={i} className="p-2.5 rounded-xl bg-[#F8FAF7] border border-gray-200/80 text-xs">
-                  <div className="font-bold text-gray-800">{a.name}</div>
-                  <div className="text-gray-500 text-[11px] mt-0.5">{a.values}</div>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => setAttributeModal(true)}
-              className="w-full py-2 rounded-xl bg-white border border-gray-300 hover:bg-[#E8F0E3]/40 text-[#174B35] text-xs font-bold shadow-2xs cursor-pointer transition-colors"
-            >
-              Configure Attributes
-            </button>
-          </div>
+        {/* Footer Note */}
+        <div className="py-3.5 px-5 bg-white border-t border-gray-100 text-xs text-gray-500 flex items-center justify-between flex-wrap gap-2">
+          <span>
+            Changes save instantly into active registration forms across the platform.
+          </span>
+          <span className="font-bold text-[#1D7A47]">
+            {filteredCategories.length} Categories Listed
+          </span>
         </div>
       </div>
 
@@ -1145,11 +1088,10 @@ export default function CategoriesTab({ onNotify }) {
                         ]);
                       }
                     }}
-                    className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${
-                      newCatRole === "seller"
-                        ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
-                        : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
-                    }`}
+                    className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${newCatRole === "seller"
+                      ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
+                      : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
+                      }`}
                   >
                     <Store className="w-4 h-4" />
                     <span>Seller Category</span>
@@ -1162,11 +1104,10 @@ export default function CategoriesTab({ onNotify }) {
                       setNewCatDocs([]);
                       setNewCatRequiresBusinessName(true);
                     }}
-                    className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${
-                      newCatRole === "buyer"
-                        ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
-                        : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
-                    }`}
+                    className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${newCatRole === "buyer"
+                      ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
+                      : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
+                      }`}
                   >
                     <Users className="w-4 h-4" />
                     <span>Buyer Category</span>
@@ -1239,14 +1180,14 @@ export default function CategoriesTab({ onNotify }) {
                 />
 
                 {/* Dynamic Onboarding Compliance Questions */}
-                  <OnboardingSchemaBuilder
-                    role={newCatRole}
-                    fields={newCatOnboardingFields}
-                    setFields={setNewCatOnboardingFields}
-                  />
+                <OnboardingSchemaBuilder
+                  role={newCatRole}
+                  fields={newCatOnboardingFields}
+                  setFields={setNewCatOnboardingFields}
+                />
 
-                  {/* Dynamic Add-Product Form Fields Builder (Seller Product Listings only) */}
-                  {newCatRole === "seller" && (
+                {/* Dynamic Add-Product Form Fields Builder (Seller Product Listings only) */}
+                {newCatRole === "seller" && (
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
@@ -1343,8 +1284,8 @@ export default function CategoriesTab({ onNotify }) {
                       ))}
                     </div>
                   </div>
-                  )}
-                </div>
+                )}
+              </div>
 
               {/* Live Info Banner */}
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px] text-emerald-900 font-medium flex items-start gap-2.5">
@@ -1417,11 +1358,10 @@ export default function CategoriesTab({ onNotify }) {
                       setSubcatRole("seller");
                       setSubcatParentId(sellerCats[0]?.id || "");
                     }}
-                    className={`py-2 px-3 rounded-xl font-bold border text-xs transition-all cursor-pointer ${
-                      subcatRole === "seller"
-                        ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
-                        : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
-                    }`}
+                    className={`py-2 px-3 rounded-xl font-bold border text-xs transition-all cursor-pointer ${subcatRole === "seller"
+                      ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
+                      : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
+                      }`}
                   >
                     Farmer / Seller
                   </button>
@@ -1431,11 +1371,10 @@ export default function CategoriesTab({ onNotify }) {
                       setSubcatRole("buyer");
                       setSubcatParentId(buyerCats[0]?.id || "");
                     }}
-                    className={`py-2 px-3 rounded-xl font-bold border text-xs transition-all cursor-pointer ${
-                      subcatRole === "buyer"
-                        ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
-                        : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
-                    }`}
+                    className={`py-2 px-3 rounded-xl font-bold border text-xs transition-all cursor-pointer ${subcatRole === "buyer"
+                      ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
+                      : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
+                      }`}
                   >
                     Mandi Buyer
                   </button>

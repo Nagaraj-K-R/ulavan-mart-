@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Search, Filter, Users, Eye, X, Phone, MapPin, CreditCard, Building2, AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { Search, ListFilter, Users, Eye, X, Phone, MapPin, CreditCard, Building2, CheckCircle2, XCircle, ShieldCheck, ChevronRight, ChevronDown } from "lucide-react";
 import { updateBuyerStatus, resolveBuyerCategoryRequest } from "@/services/adminApi";
 
 export const TAMIL_NADU_DISTRICTS = [
@@ -48,22 +48,50 @@ export const TAMIL_NADU_DISTRICTS = [
 export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotify }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [sortBy, setSortBy] = useState("newest");
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedBuyer, setSelectedBuyer] = useState(buyers[0] || null);
   const [fullViewBuyer, setFullViewBuyer] = useState(null);
 
   const filteredBuyers = buyers.filter((buyer) => {
+    const q = searchTerm.toLowerCase();
     const matchesSearch =
-      buyer.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      buyer.businessName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      buyer.contactName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      buyer.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      buyer.district?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      buyer.operatingDistrict?.toLowerCase().includes(searchTerm.toLowerCase());
+      buyer.name?.toLowerCase().includes(q) ||
+      buyer.businessName?.toLowerCase().includes(q) ||
+      buyer.contactName?.toLowerCase().includes(q) ||
+      buyer.email?.toLowerCase().includes(q) ||
+      buyer.district?.toLowerCase().includes(q) ||
+      buyer.operatingDistrict?.toLowerCase().includes(q);
     const matchesStatus =
       statusFilter === "All" ||
       buyer.status?.toLowerCase() === statusFilter.toLowerCase();
     return matchesSearch && matchesStatus;
   });
+
+  const sortedBuyers = [...filteredBuyers].sort((a, b) => {
+    if (sortBy === "name") {
+      return String(a.name || a.businessName || "").localeCompare(String(b.name || b.businessName || ""));
+    }
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return sortBy === "oldest" ? ta - tb : tb - ta;
+  });
+
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(sortedBuyers.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * PAGE_SIZE;
+  const paginatedBuyers = sortedBuyers.slice(startIndex, startIndex + PAGE_SIZE);
+
+  const totalBuyersCount = buyers.length;
+  const activeBuyersCount = buyers.filter((b) => b.status === "Active" || b.status === "Approved").length;
+  const activePct = totalBuyersCount > 0 ? Math.round((activeBuyersCount / totalBuyersCount) * 100) : 0;
+  const pendingPaymentCount = buyers.filter((b) => {
+    const sub = String(b.subscriptionStatus || "").toLowerCase();
+    return !b.buyerPaid && !sub.includes("active");
+  }).length;
+  const verifiedBuyersCount = buyers.filter((b) => b.status === "Approved" || b.status === "Active").length;
+  const verifiedPct = totalBuyersCount > 0 ? Math.round((verifiedBuyersCount / totalBuyersCount) * 100) : 0;
 
   const handleApproveBuyer = async (id, name) => {
     const res = await updateBuyerStatus(id, { status: "Approved" }).catch(() => null);
@@ -154,122 +182,248 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Search and Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search buyers by name, contact, or district..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
-          />
+    <div className="space-y-5 animate-in fade-in duration-150">
+      {/* Top KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">Total Buyers</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{totalBuyersCount}</div>
+            <div className="text-[11px] text-gray-400">Active &amp; registered</div>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-gray-500" />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-xs font-semibold bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 cursor-pointer text-[#174B35]"
-          >
-            <option value="All">All Buyers ({buyers.length})</option>
-            <option value="Active">Active</option>
-            <option value="Suspended">Suspended</option>
-          </select>
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">Active Buyers</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{activeBuyersCount}</div>
+            <div className="text-[11px] text-gray-400">{activePct}% active</div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#F5F5F0] border border-[#E6E6DE] text-[#6B7262] flex items-center justify-center shrink-0">
+            <CreditCard className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">Pending Payment</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{pendingPaymentCount}</div>
+            <div className="text-[11px] text-gray-400">Awaiting clearance</div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-gray-500">Verified</div>
+            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{verifiedBuyersCount}</div>
+            <div className="text-[11px] text-gray-400">{verifiedPct}% verified</div>
+          </div>
         </div>
       </div>
 
-      {/* Main Content: Empty State when no buyers */}
-      {buyers.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-gray-200/90 shadow-2xs p-12 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#E8F0E3] text-[#174B35] mx-auto flex items-center justify-center">
-            <Users className="w-8 h-8" />
+      {/* Clean White Buyers Table Card */}
+      <div className="w-full bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
+        {/* Search, Filter, Sort Toolbar */}
+        <div className="p-4 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search buyers by name, contact, or district..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+            />
           </div>
-          <div className="max-w-md mx-auto">
-            <h3 className="text-base font-extrabold text-gray-900">No Buyers Registered Yet</h3>
-            <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-              Wholesale mandi buyers and commercial food processors will appear here once registered.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="w-full">
-          <div className="w-full bg-white rounded-2xl border border-gray-200/90 shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-gray-200/80 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-gray-900">
-                  Buyer List ({filteredBuyers.length})
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">Click any buyer row to open the complete trading profile card &amp; sourcing limits</p>
-              </div>
-              <span className="text-xs font-bold text-[#174B35] bg-[#E8F0E3] px-2.5 py-1 rounded-lg border border-[#729B59]/30">
-                {buyers.length} {buyers.length === 1 ? "Buyer" : "Buyers"}
-              </span>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-3 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 cursor-pointer text-gray-700 hover:bg-gray-50"
+            >
+              <option value="All">All Buyers ({buyers.length})</option>
+              <option value="Active">Active</option>
+              <option value="Approved">Approved</option>
+              <option value="Suspended">Suspended</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm("");
+                setStatusFilter("All");
+                setSortBy("newest");
+                setCurrentPage(1);
+              }}
+              title="Reset Filters"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+            >
+              <ListFilter className="w-3.5 h-3.5 text-gray-500" />
+              <span>Filter</span>
+            </button>
+
+            <div className="relative inline-flex items-center">
+              <select
+                value={sortBy}
+                onChange={(e) => {
+                  setSortBy(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="appearance-none pl-3 pr-7 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 cursor-pointer text-gray-700 hover:bg-gray-50"
+              >
+                <option value="newest">Sort by: Newest</option>
+                <option value="oldest">Sort by: Oldest</option>
+                <option value="name">Sort by: Name A–Z</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-gray-500 absolute right-2 pointer-events-none" />
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs ">
+            <span className="text-xs font-bold text-[#1D7A47] bg-[#EBF4EC] px-2.5 py-1.5 rounded-lg border border-[#D5E6D7]">
+              {filteredBuyers.length} {filteredBuyers.length === 1 ? "Buyer" : "Buyers"}
+            </span>
+          </div>
+        </div>
+
+        {/* Main Content */}
+        {buyers.length === 0 ? (
+          <div className="p-12 text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#E8F0E3] text-[#174B35] mx-auto flex items-center justify-center">
+              <Users className="w-8 h-8" />
+            </div>
+            <div className="max-w-md mx-auto">
+              <h3 className="text-base font-extrabold text-gray-900">No Buyers Registered Yet</h3>
+              <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                Wholesale mandi buyers and commercial food processors will appear here once registered.
+              </p>
+            </div>
+          </div>
+        ) : filteredBuyers.length === 0 ? (
+          <div className="p-12 text-center space-y-2">
+            <p className="text-sm font-bold text-gray-700">No matching buyers found</p>
+            <p className="text-xs text-gray-400">Try adjusting your search or status filter.</p>
+          </div>
+        ) : (
+          <>
+            <div className="w-full">
+              <table className="w-full table-fixed text-left border-collapse">
                 <thead>
-                  <tr className="bg-gray-50/80 border-b border-gray-200/80 text-gray-600 font-bold uppercase tracking-wider text-[11px]">
-                    <th className="p-3.5 pl-4">Buyer</th>
-                    <th className="p-3.5">Contact</th>
-                    <th className="p-3.5">Sellers Viewable</th>
-                    <th className="p-3.5">Subscription / Access</th>
-                    <th className="p-3.5">Status</th>
-                    <th className="p-3.5 text-right pr-4">Actions</th>
+                  <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
+                    <th className="py-3.5 pl-4 pr-2 w-[10%]">ID</th>
+                    <th className="py-3.5 px-2 w-[13%]">Buyer</th>
+                    <th className="py-3.5 px-2 w-[21%]">Contact</th>
+                    <th className="py-3.5 px-2 w-[12%]">District</th>
+                    <th className="py-3.5 px-2 w-[12%]">Sellers Viewable</th>
+                    <th className="py-3.5 px-2 w-[14%]">Subscription</th>
+                    <th className="py-3.5 px-2 w-[9%]">Status</th>
+                    <th className="py-3.5 pl-2 pr-4 text-left w-[9%]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filteredBuyers.map((buyer) => {
-                    const isSelected = selectedBuyer?.id === buyer.id;
+                  {paginatedBuyers.map((buyer) => {
+                    const isSubActive = String(buyer.subscriptionStatus || "").toLowerCase().includes("active");
+                    const isApprovedOrActive = buyer.status === "Approved" || buyer.status === "Active";
+                    const isSuspendedOrRejected = buyer.status === "Suspended" || buyer.status === "Rejected";
+                    const displayId = buyer.buyerCode || (buyer.id ? String(buyer.id).slice(0, 8).toUpperCase() : "—");
+
                     return (
                       <tr
                         key={buyer.id}
                         onClick={() => setFullViewBuyer(buyer)}
-                        className="hover:bg-[#E8F0E3]/40 transition-all cursor-pointer group"
+                        className="hover:bg-gray-50/80 transition-colors cursor-pointer group"
                       >
-                        <td className="p-3.5 pl-5">
-                          <div className="font-extrabold text-gray-900 group-hover:text-[#174B35] transition-colors">{buyer.name}</div>
-                          <div className="text-[11px] text-gray-400 font-mono mt-0.5">{buyer.id || buyer.buyerType}</div>
-                        </td>
-
-                        <td className="p-3.5">
-                          <div className="font-bold text-gray-900">{buyer.email || buyer.contactName}</div>
-                          <div className="text-gray-500 text-[11px]">{buyer.phone}</div>
-                          <div className="text-[10px] text-emerald-800 font-semibold">{buyer.district}</div>
-                        </td>
-
-                        <td className="p-3.5">
-                          <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/30">
-                            {buyer.sellersViewable}
+                        {/* ID */}
+                        <td className="py-4 pl-4 pr-2 align-middle">
+                          <span className="block text-xs font-medium text-gray-500 font-mono truncate" title={displayId}>
+                            {displayId}
                           </span>
                         </td>
 
-                        <td className="p-3.5">
-                          <div className="text-gray-900 font-semibold">{buyer.subscriptionStatus}</div>
-                          <div className="text-[11px] text-gray-400">Reg: {buyer.registeredDate || buyer.registrationDate || "Active"}</div>
+                        {/* BUYER */}
+                        <td className="py-4 px-2 align-middle">
+                          <div
+                            className="text-xs sm:text-[13px] font-bold text-gray-900 group-hover:text-[#1D7A47] transition-colors truncate"
+                            title={buyer.name}
+                          >
+                            {buyer.name}
+                          </div>
                         </td>
 
-                        <td className="p-3.5">
+                        {/* CONTACT */}
+                        <td className="py-4 px-2 align-middle">
+                          <div
+                            className="text-xs text-gray-700 truncate"
+                            title={buyer.email || buyer.contactName || "—"}
+                          >
+                            {buyer.email || buyer.contactName || "—"}
+                          </div>
+                        </td>
+
+                        {/* DISTRICT */}
+                        <td className="py-4 px-2 align-middle">
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              buyer.status === "Active"
-                                ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                                : "bg-red-100 text-red-800 border border-red-300"
+                            className="block text-xs text-gray-700 truncate"
+                            title={buyer.district || buyer.operatingDistrict || "—"}
+                          >
+                            {buyer.district || buyer.operatingDistrict || "—"}
+                          </span>
+                        </td>
+
+                        {/* SELLERS VIEWABLE */}
+                        <td className="py-4 px-2 align-middle">
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#F1F5EC] text-[#3F5E36] border border-[#DCE6D3] whitespace-nowrap">
+                            {buyer.sellersViewable || "0 / 10"}
+                          </span>
+                        </td>
+
+                        {/* SUBSCRIPTION */}
+                        <td className="py-4 px-2 align-middle">
+                          <span
+                            title={buyer.subscriptionStatus || "Payment Pending"}
+                            className={`inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-semibold ${
+                              isSubActive
+                                ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
+                                : "bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]"
                             }`}
                           >
-                            <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                            <span>{buyer.status}</span>
+                            {buyer.subscriptionStatus || "Payment Pending"}
                           </span>
                         </td>
 
-                        {/* Minimalist Clean Icon Actions */}
-                        <td className="p-3.5 text-right pr-5">
-                          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            {/* Eye: Full View Modal */}
+                        {/* STATUS */}
+                        <td className="py-4 px-2 align-middle">
+                          <span
+                            className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${
+                              isApprovedOrActive
+                                ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
+                                : isSuspendedOrRejected
+                                  ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                  : "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                            }`}
+                          >
+                            {buyer.status || "Pending"}
+                          </span>
+                        </td>
+
+                        {/* ACTIONS */}
+                        <td className="py-4 pl-2 pr-4 text-left align-middle">
+                          <div className="flex items-center justify-start gap-1.5" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               title="Inspect Full Buyer Profile"
@@ -277,46 +431,30 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                                 setSelectedBuyer(buyer);
                                 setFullViewBuyer(buyer);
                               }}
-                              className="p-1.5 rounded-xl bg-white border border-gray-200 text-gray-600 hover:text-[#174B35] hover:bg-[#E8F0E3]/60 hover:border-[#729B59]/40 transition-all shadow-2xs cursor-pointer"
+                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-500 hover:text-gray-900 hover:bg-gray-50 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
 
-                            {/* Approve / Reject Quick Actions */}
-                            {buyer.status !== "Approved" && buyer.status !== "Active" && (
+                            {buyer.status !== "Approved" && buyer.status !== "Active" ? (
                               <button
                                 type="button"
                                 title="Approve Buyer for Payment"
                                 onClick={() => handleApproveBuyer(buyer.id, buyer.name)}
-                                className="p-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white transition-all shadow-2xs cursor-pointer"
+                                className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-[#1D7A47] hover:bg-[#E2F5EA] hover:border-[#CBEAD7] flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                               </button>
-                            )}
-                            {buyer.status !== "Rejected" && (
+                            ) : (
                               <button
                                 type="button"
                                 title="Reject Buyer"
                                 onClick={() => handleRejectBuyer(buyer.id, buyer.name)}
-                                className="p-1.5 rounded-xl bg-white border border-gray-200 text-gray-500 hover:text-red-700 hover:bg-red-50 hover:border-red-200 transition-all shadow-2xs cursor-pointer"
+                                className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-500 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
                               </button>
                             )}
-
-                            {/* Suspend / Activate Icon */}
-                            <button
-                              type="button"
-                              title={buyer.status === "Active" ? "Suspend Buyer Access" : "Activate Buyer Access"}
-                              onClick={() => handleToggleStatus(buyer.id)}
-                              className={`p-1.5 rounded-xl border transition-all shadow-2xs cursor-pointer ${
-                                buyer.status === "Active"
-                                  ? "bg-white text-gray-400 border-gray-200 hover:text-amber-700 hover:bg-amber-50"
-                                  : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-600 hover:text-white"
-                              }`}
-                            >
-                              <AlertCircle className="w-3.5 h-3.5" />
-                            </button>
                           </div>
                         </td>
                       </tr>
@@ -326,15 +464,41 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
               </table>
             </div>
 
-            <div className="p-3.5 bg-gray-50/80 border-t border-gray-100 text-[11px] text-gray-500 flex items-center justify-between px-6">
-              <span>Click on any buyer row to open the complete profile card &amp; sourcing limits.</span>
-              <span className="font-bold text-[#174B35]">
-                {filteredBuyers.length} Buyers Registered
+            {/* Pagination Footer */}
+            <div className="py-3.5 px-5 bg-white border-t border-gray-100 text-xs text-gray-500 flex items-center justify-between flex-wrap gap-3">
+              <span>
+                Showing {startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, sortedBuyers.length)} of {sortedBuyers.length} Buyers
               </span>
+
+              <div className="flex items-center gap-1">
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`min-w-[28px] h-7 px-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                      pageNum === safePage
+                        ? "bg-white border border-gray-300 text-gray-900 font-bold shadow-2xs"
+                        : "text-gray-500 hover:bg-gray-100"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       {/* ======================================================== */}
       {/* 🚀 BUYER FULL VIEW CARD MODAL                            */}

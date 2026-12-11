@@ -24,7 +24,10 @@ import {
   AlertCircle,
   ExternalLink,
   ChevronRight,
+  ChevronDown,
   Sparkles,
+  LayoutGrid,
+  Table2,
 } from "lucide-react";
 import { getSellerCategories } from "@/services/categoryStorage";
 import { DEFAULT_CORE_CATEGORIES } from "@/data/adminPortalData";
@@ -91,6 +94,11 @@ export default function ProductsTab({
 }) {
   const [activeTab, setActiveTab] = useState("All");
   const [searchTerm, setSearchTerm] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [districtFilter, setDistrictFilter] = useState("All");
+  const [sortBy, setSortBy] = useState("newest");
+  const [viewMode, setViewMode] = useState("table");
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedProduct, setSelectedProduct] = useState(products[0] || null);
 
   // Dedicated Product Full View Card Modal State
@@ -157,16 +165,46 @@ export default function ProductsTab({
     setAddModalOpen(true);
   };
 
+  const productDistricts = Array.from(
+    new Set(
+      products
+        .map((p) => p.location || p.district)
+        .filter(Boolean)
+    )
+  ).sort();
+
   const filteredProducts = products.filter((prod) => {
+    const q = searchTerm.toLowerCase();
     const matchesSearch =
-      prod.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      prod.seller?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      prod.category?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      prod.variety?.toLowerCase().includes(searchTerm.toLowerCase());
+      prod.title?.toLowerCase().includes(q) ||
+      prod.seller?.toLowerCase().includes(q) ||
+      prod.category?.toLowerCase().includes(q) ||
+      prod.variety?.toLowerCase().includes(q) ||
+      (prod.location || prod.district || "").toLowerCase().includes(q);
     const matchesTab =
       activeTab === "All" || prod.status?.toLowerCase() === activeTab.toLowerCase();
-    return matchesSearch && matchesTab;
+    const matchesCategory =
+      categoryFilter === "All" || prod.category?.toLowerCase() === categoryFilter.toLowerCase();
+    const prodLoc = prod.location || prod.district || "";
+    const matchesDistrict =
+      districtFilter === "All" || prodLoc.toLowerCase() === districtFilter.toLowerCase();
+    return matchesSearch && matchesTab && matchesCategory && matchesDistrict;
   });
+
+  const sortedProducts = [...filteredProducts].sort((a, b) => {
+    if (sortBy === "name") {
+      return String(a.title || "").localeCompare(String(b.title || ""));
+    }
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return sortBy === "oldest" ? ta - tb : tb - ta;
+  });
+
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(sortedProducts.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * PAGE_SIZE;
+  const paginatedProducts = sortedProducts.slice(startIndex, startIndex + PAGE_SIZE);
 
   const handleUpdateStatus = async (id, newStatus) => {
     const backendStatus = String(newStatus || "").trim().toUpperCase().replace(/\s+/g, "_");
@@ -348,11 +386,10 @@ export default function ProductsTab({
   };
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-150">
-      {/* Header Bar: Status Filter Tabs & Layout View Switcher */}
-      <div className="bg-white p-2.5 sm:p-3 rounded-3xl border border-gray-200/90 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        {/* Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+    <div className="space-y-4 animate-in fade-in duration-150">
+      {/* Header Bar: Status Filter Tabs & Table/Grid Switcher */}
+      <div className="bg-white p-2.5 sm:p-3 rounded-2xl border border-gray-200/80 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex-1 flex items-center justify-between gap-1 overflow-x-auto pb-1 lg:pb-0">
           {PRODUCT_STATUS_TABS.map((tab) => {
             const isActive = activeTab === tab;
             const count =
@@ -368,18 +405,19 @@ export default function ProductsTab({
                 type="button"
                 onClick={() => {
                   setActiveTab(tab);
+                  setCurrentPage(1);
                   if (onNotify) onNotify(`Filtered: ${tab} listings`);
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                   isActive
-                    ? "bg-[#174B35] text-white shadow-sm shadow-emerald-950/20 scale-[1.02]"
+                    ? "bg-[#1B5E3A] text-white shadow-2xs"
                     : "text-gray-600 hover:text-gray-900 hover:bg-gray-100/80"
                 }`}
               >
                 <span>{tab}</span>
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                    isActive ? "bg-white/20 text-white" : "bg-gray-200/80 text-gray-700"
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
+                    isActive ? "bg-white/20 text-white" : "bg-gray-100 text-gray-600"
                   }`}
                 >
                   {count}
@@ -389,46 +427,111 @@ export default function ProductsTab({
           })}
         </div>
 
-        {/* Live Status Summary Tag */}
-        <div className="hidden md:flex items-center gap-2 text-xs font-bold text-gray-500 bg-gray-50/90 px-3.5 py-1.5 rounded-xl border border-gray-200">
-          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-          <span>Click any listing row to open the complete specification card</span>
+        <div className="inline-flex items-center rounded-xl border border-gray-200 bg-gray-50/70 p-0.5 shrink-0 self-end lg:self-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode("table")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              viewMode === "table"
+                ? "bg-white text-gray-900 shadow-2xs"
+                : "text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            <Table2 className="w-3.5 h-3.5" />
+            <span>Table</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("grid")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              viewMode === "grid"
+                ? "bg-white text-gray-900 shadow-2xs"
+                : "text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>Grid</span>
+          </button>
         </div>
       </div>
 
-      {/* Search & Actions Bar */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-gray-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
+      {/* Search, Category, District & Sort Bar */}
+      <div className="bg-white p-3.5 rounded-2xl border border-gray-200/80 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[260px]">
           <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Search by produce name, cultivator, or category..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
           />
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="px-4 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold shadow-sm hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Listing</span>
-          </button>
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+          <div className="relative inline-flex items-center">
+            <select
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="appearance-none pl-3.5 pr-8 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 cursor-pointer text-gray-700 hover:bg-gray-50"
+            >
+              <option value="All">Category: All</option>
+              {categoriesList.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-gray-500 absolute right-2.5 pointer-events-none" />
+          </div>
 
-          <span className="text-xs text-gray-400 font-semibold hidden sm:inline">
-            {filteredProducts.length} Results
-          </span>
+          <div className="relative inline-flex items-center">
+            <select
+              value={districtFilter}
+              onChange={(e) => {
+                setDistrictFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="appearance-none pl-3.5 pr-8 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 cursor-pointer text-gray-700 hover:bg-gray-50"
+            >
+              <option value="All">District: All</option>
+              {productDistricts.map((dist) => (
+                <option key={dist} value={dist}>
+                  {dist}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-gray-500 absolute right-2.5 pointer-events-none" />
+          </div>
+
+          <div className="relative inline-flex items-center">
+            <select
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="appearance-none pl-3.5 pr-8 py-2 text-xs font-semibold bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 cursor-pointer text-gray-700 hover:bg-gray-50"
+            >
+              <option value="newest">Sort: Newest</option>
+              <option value="oldest">Sort: Oldest</option>
+              <option value="name">Sort: Name A–Z</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-gray-500 absolute right-2.5 pointer-events-none" />
+          </div>
         </div>
       </div>
 
       {/* Empty State */}
       {products.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-12 text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#E8F0E3] text-[#174B35] mx-auto flex items-center justify-center">
+        <div className="bg-white rounded-2xl border border-gray-200/80 shadow-2xs p-12 text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-[#E8F5ED] text-[#1D7A47] mx-auto flex items-center justify-center">
             <PackageCheck className="w-8 h-8" />
           </div>
           <div className="max-w-md mx-auto">
@@ -442,118 +545,203 @@ export default function ProductsTab({
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold shadow-xs cursor-pointer inline-flex items-center gap-1.5"
+            className="px-5 py-2.5 rounded-xl bg-[#2B8A56] hover:bg-[#237347] text-white text-xs font-bold shadow-xs cursor-pointer inline-flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             <span>Create First Produce Listing</span>
           </button>
         </div>
       ) : (
-        <div className="w-full">
-          {/* Main Listings Table - Full Width */}
-          <div className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs overflow-hidden w-full">
-            {/* Table Header */}
-            <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-[#174B35] shrink-0 shadow-2xs">
-                  <PackageCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-black text-gray-900 flex items-center gap-2">
-                    <span>Agricultural Produce Directory</span>
-                    <span className="text-xs font-bold text-[#174B35] bg-[#E8F0E3] px-2.5 py-0.5 rounded-full border border-[#729B59]/30">
-                      {filteredProducts.length} Listings
-                    </span>
-                  </h3>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Click any produce row to open the complete specification card and inspection dossier
-                  </p>
-                </div>
+        <div className="w-full bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
+          {/* Directory Card Header */}
+          <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] flex items-center justify-center text-[#1D7A47] shrink-0">
+                <PackageCheck className="w-5 h-5" />
               </div>
-
-              <div className="hidden sm:flex items-center gap-2 text-xs text-gray-400 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                <span>Interactive Row Inspection</span>
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold text-gray-900">
+                  Agricultural Produce Directory
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Manage produce specifications, pricing, and cultivator details
+                </p>
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="text-xs font-bold text-[#1D7A47] bg-[#EBF4EC] px-2.5 py-1.5 rounded-full border border-[#D5E6D7] shrink-0">
+                {filteredProducts.length} {filteredProducts.length === 1 ? "Listing" : "Listings"}
+              </span>
+              <button
+                type="button"
+                onClick={handleOpenAddModal}
+                className="px-3.5 py-2 rounded-xl bg-[#2B8A56] hover:bg-[#237347] text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Listing</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredProducts.length === 0 ? (
+            <div className="p-12 text-center space-y-2">
+              <p className="text-sm font-bold text-gray-700">No matching listings found</p>
+              <p className="text-xs text-gray-400">Try adjusting your search, category, or district filter.</p>
+            </div>
+          ) : viewMode === "grid" ? (
+            <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {paginatedProducts.map((prod) => {
+                const isPublished = prod.status === "Published";
+                const displayId = prod.productCode || (prod.id ? String(prod.id).slice(0, 8).toUpperCase() : "—");
+                return (
+                  <div
+                    key={prod.id}
+                    onClick={() => setFullViewProduct(prod)}
+                    className="rounded-2xl border border-gray-200/80 bg-white p-4 hover:border-[#1D7A47]/40 hover:shadow-sm transition-all cursor-pointer space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+                          <PackageCheck className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-mono text-gray-400">{displayId}</div>
+                          <div className="text-sm font-bold text-gray-900 truncate">{prod.title}</div>
+                        </div>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                          isPublished
+                            ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
+                            : prod.status === "Approved"
+                              ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                              : prod.status === "Under Review" || prod.status === "Submitted"
+                                ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                : "bg-rose-50 text-rose-700 border border-rose-200"
+                        }`}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                        <span>{prod.status}</span>
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-gray-600 bg-[#F5F6F2] border border-[#E5E6DF] rounded-lg px-2.5 py-1.5 truncate">
+                      {prod.price} &bull; MOQ: <strong className="text-gray-800">{prod.moq}</strong>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-gray-500 pt-1 border-t border-gray-100">
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <Store className="w-3.5 h-3.5 text-[#1D7A47] shrink-0" />
+                        <span className="truncate">{prod.seller}</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F1F2E9] text-[#555B44] border border-[#E5E6DC] shrink-0">
+                        {prod.category}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="w-full">
+              <table className="w-full table-fixed text-left border-collapse">
                 <thead>
-                  <tr className="bg-gray-50/80 border-b border-gray-100 text-gray-500 font-bold uppercase tracking-wider text-[11px]">
-                    <th className="py-3.5 pl-6 pr-4 w-[36%]">Produce &amp; Pricing</th>
-                    <th className="py-3.5 px-4 w-[24%]">Cultivator / Farm</th>
-                    <th className="py-3.5 px-4 w-[16%]">Category</th>
-                    <th className="py-3.5 px-4 w-[12%]">Status</th>
-                    <th className="py-3.5 pr-6 pl-4 w-[12%] text-right">Actions</th>
+                  <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
+                    <th className="py-3.5 pl-4 pr-2 w-[8%]">ID</th>
+                    <th className="py-3.5 px-2 w-[16%]">Produce Name</th>
+                    <th className="py-3.5 px-2 w-[19%]">Price &amp; MOQ</th>
+                    <th className="py-3.5 px-2 w-[13%]">Cultivator / Farm</th>
+                    <th className="py-3.5 px-2 w-[10%]">Location</th>
+                    <th className="py-3.5 px-2 w-[11%]">Category</th>
+                    <th className="py-3.5 px-2 w-[10%]">Status</th>
+                    <th className="py-3.5 pl-2 pr-4 text-right w-[13%]">Actions</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-gray-100">
-                  {filteredProducts.map((prod) => {
+                  {paginatedProducts.map((prod) => {
                     const isPublished = prod.status === "Published";
                     const isRejected = prod.status === "Rejected";
+                    const displayId = prod.productCode || (prod.id ? String(prod.id).slice(0, 8).toUpperCase() : "—");
 
                     return (
                       <tr
                         key={prod.id}
                         onClick={() => setFullViewProduct(prod)}
-                        className="hover:bg-[#E8F0E3]/40 transition-all cursor-pointer group"
+                        className="hover:bg-gray-50/80 transition-colors cursor-pointer group"
                       >
-                        {/* 1. Product & Pricing Column */}
-                        <td className="py-4 pl-6 pr-4">
-                          <div className="flex items-center gap-3.5">
-                            <div className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border border-emerald-100 bg-emerald-50/80 text-[#174B35] group-hover:bg-[#174B35] group-hover:text-white transition-all shadow-2xs">
-                              <PackageCheck className="w-5 h-5" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-bold text-xs sm:text-sm text-gray-900 group-hover:text-[#174B35] leading-snug transition-colors">
-                                {prod.title}
-                              </div>
-                              <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                                <span className="font-extrabold text-[11px] text-[#174B35] bg-[#E8F0E3] px-2.5 py-0.5 rounded-md border border-[#729B59]/30 whitespace-nowrap">
-                                  {prod.price}
-                                </span>
-                                <span className="text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md whitespace-nowrap">
-                                  MOQ: <strong className="text-gray-700">{prod.moq}</strong>
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* 2. Cultivator Column */}
-                        <td className="py-4 px-4">
-                          <div className="font-bold text-gray-900 text-xs flex items-center gap-1.5">
-                            <Store className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                            <span className="truncate max-w-[220px]">{prod.seller}</span>
-                          </div>
-                          <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-1">
-                            <MapPin className="w-3 h-3 text-gray-400 shrink-0" />
-                            <span>{prod.location || prod.district || "Tamil Nadu"}</span>
-                          </div>
-                        </td>
-
-                        {/* 3. Category Column */}
-                        <td className="py-4 px-4 whitespace-nowrap">
-                          <span className="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-emerald-50/80 text-emerald-800 border border-emerald-200/60 inline-flex items-center gap-1">
-                            <Tag className="w-3 h-3 text-emerald-600" />
-                            <span>{prod.category}</span>
+                        {/* ID */}
+                        <td className="py-4 pl-4 pr-2 align-middle">
+                          <span className="block text-xs font-medium text-gray-500 font-mono truncate" title={displayId}>
+                            {displayId}
                           </span>
                         </td>
 
-                        {/* 4. Status Column */}
-                        <td className="py-4 px-4 whitespace-nowrap">
+                        {/* PRODUCE NAME */}
+                        <td className="py-4 px-2 align-middle">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border border-[#D1EAD9] bg-[#E8F5ED] text-[#1D7A47]">
+                              <PackageCheck className="w-3.5 h-3.5" />
+                            </div>
+                            <span
+                              className="text-xs sm:text-[13px] font-bold text-gray-900 group-hover:text-[#1D7A47] transition-colors truncate"
+                              title={prod.title}
+                            >
+                              {prod.title}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* PRICE & MOQ */}
+                        <td className="py-4 px-2 align-middle">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${
+                            title={`${prod.price} • MOQ: ${prod.moq}`}
+                            className="inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F5F6F2] text-gray-700 border border-[#E5E6DF]"
+                          >
+                            {prod.price} &bull; MOQ: <strong className="text-gray-900">{prod.moq}</strong>
+                          </span>
+                        </td>
+
+                        {/* CULTIVATOR / FARM */}
+                        <td className="py-4 px-2 align-middle">
+                          <div className="text-xs font-semibold text-gray-800 flex items-center gap-1.5 min-w-0">
+                            <Store className="w-3.5 h-3.5 text-[#1D7A47] shrink-0" />
+                            <span className="truncate" title={prod.seller}>{prod.seller}</span>
+                          </div>
+                        </td>
+
+                        {/* LOCATION */}
+                        <td className="py-4 px-2 align-middle">
+                          <span
+                            className="block text-xs text-gray-600 truncate"
+                            title={prod.location || prod.district || "Tamil Nadu"}
+                          >
+                            {prod.location || prod.district || "Tamil Nadu"}
+                          </span>
+                        </td>
+
+                        {/* CATEGORY */}
+                        <td className="py-4 px-2 align-middle">
+                          <span
+                            title={prod.category}
+                            className="inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F1F2E9] text-[#555B44] border border-[#E5E6DC]"
+                          >
+                            {prod.category}
+                          </span>
+                        </td>
+
+                        {/* STATUS */}
+                        <td className="py-4 px-2 align-middle">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${
                               isPublished
-                                ? "bg-emerald-100/90 text-emerald-800 border border-emerald-300"
+                                ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
                                 : prod.status === "Approved"
-                                ? "bg-blue-100/90 text-blue-800 border border-blue-300"
-                                : prod.status === "Under Review" ||
-                                  prod.status === "Submitted"
-                                ? "bg-amber-100/90 text-amber-800 border border-amber-300"
-                                : "bg-rose-100/90 text-rose-800 border border-rose-300"
+                                  ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                                  : prod.status === "Under Review" || prod.status === "Submitted"
+                                    ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                    : "bg-rose-50 text-rose-700 border border-rose-200"
                             }`}
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-current" />
@@ -561,17 +749,17 @@ export default function ProductsTab({
                           </span>
                         </td>
 
-                        {/* 5. Minimalist Clean Icon Actions Column */}
-                        <td className="py-4 pr-6 pl-4 text-right whitespace-nowrap">
+                        {/* ACTIONS */}
+                        <td className="py-4 pl-2 pr-4 text-right align-middle">
                           <div
-                            className="flex items-center justify-end gap-1.5"
+                            className="flex items-center justify-end gap-1"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
                               title="Inspect Full Product Card"
                               onClick={() => setFullViewProduct(prod)}
-                              className="w-7 h-7 rounded-xl bg-white border border-gray-200 text-gray-500 hover:text-[#174B35] hover:bg-[#E8F0E3] hover:border-[#729B59]/40 flex items-center justify-center transition-all shadow-2xs cursor-pointer"
+                              className="w-7 h-7 rounded-full bg-white border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-gray-50 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
@@ -580,7 +768,7 @@ export default function ProductsTab({
                               type="button"
                               title="Edit Specifications"
                               onClick={() => handleOpenEdit(prod)}
-                              className="w-7 h-7 rounded-xl bg-white border border-gray-200 text-gray-500 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200 flex items-center justify-center transition-all shadow-2xs cursor-pointer"
+                              className="w-7 h-7 rounded-full bg-white border border-gray-200 text-gray-500 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
@@ -590,7 +778,7 @@ export default function ProductsTab({
                                 type="button"
                                 title="Approve & Publish Listing"
                                 onClick={() => handleUpdateStatus(prod.id, "Published")}
-                                className="w-7 h-7 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-[#174B35] hover:text-white flex items-center justify-center transition-all shadow-2xs cursor-pointer"
+                                className="w-7 h-7 rounded-full bg-[#E2F5EA] border border-[#CBEAD7] text-[#1D7A47] hover:bg-[#1D7A47] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 <Check className="w-3.5 h-3.5" />
                               </button>
@@ -601,7 +789,7 @@ export default function ProductsTab({
                                 type="button"
                                 title="Reject Listing"
                                 onClick={() => handleUpdateStatus(prod.id, "Rejected")}
-                                className="w-7 h-7 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-all shadow-2xs cursor-pointer"
+                                className="w-7 h-7 rounded-full bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -611,7 +799,7 @@ export default function ProductsTab({
                               type="button"
                               title="Remove Listing"
                               onClick={() => handleRemoveProduct(prod.id)}
-                              className="w-7 h-7 rounded-xl bg-white border border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 flex items-center justify-center transition-all shadow-2xs cursor-pointer"
+                              className="w-7 h-7 rounded-full bg-white border border-gray-200 text-gray-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -623,14 +811,42 @@ export default function ProductsTab({
                 </tbody>
               </table>
             </div>
+          )}
 
-            <div className="p-3.5 bg-gray-50/80 border-t border-gray-100 text-[11px] text-gray-500 flex items-center justify-between px-6">
-              <span>Click on any produce listing to open the complete specification card.</span>
-              <span className="font-bold text-[#174B35]">
-                {filteredProducts.length} Items Listed
+          {/* Pagination Footer */}
+          {filteredProducts.length > 0 && (
+            <div className="py-3.5 px-5 bg-white border-t border-gray-100 text-xs text-gray-500 flex items-center justify-between flex-wrap gap-3">
+              <span>
+                Showing {startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, sortedProducts.length)} of {sortedProducts.length} Listings
               </span>
+
+              <div className="flex items-center gap-1">
+                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`min-w-[28px] h-7 px-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                      pageNum === safePage
+                        ? "bg-white border border-gray-300 text-gray-900 font-bold shadow-2xs"
+                        : "text-gray-500 hover:bg-gray-100"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 

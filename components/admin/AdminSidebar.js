@@ -19,6 +19,7 @@ import {
   LogOut,
   ExternalLink,
   X,
+  ChevronRight,
 } from "lucide-react";
 
 export const ADMIN_NAV_ITEMS = [
@@ -48,9 +49,9 @@ export default function AdminSidebar({
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#132E20] text-white select-none">
+    <div className="flex flex-col h-full bg-white text-gray-800 border-r border-gray-200 select-none">
       {/* Brand Header */}
-      <div className="bg-white px-4 py-3.5 border-b border-gray-200 flex items-center justify-between shrink-0">
+      <div className="bg-white px-4 py-3.5 border-b border-gray-100 flex items-center justify-between shrink-0">
         <Link href="/admin" className="flex items-center justify-between w-full group cursor-pointer">
           <Image
             src="/images/ulavan-mart-animated.gif"
@@ -59,9 +60,9 @@ export default function AdminSidebar({
             height={234}
             unoptimized
             priority
-            className="w-[145px] h-auto object-contain transition-transform group-hover:scale-[1.02]"
+            className="w-[140px] h-auto object-contain transition-transform group-hover:scale-[1.02]"
           />
-          <span className="text-[10px] font-extrabold tracking-widest text-[#174B35] uppercase px-2 py-0.5 rounded-md bg-[#E8F0E3] border border-[#729B59]/40 shrink-0 ml-2">
+          <span className="text-[10px] font-extrabold tracking-widest text-[#5A6B4C] uppercase px-2.5 py-0.5 rounded-full bg-[#F3F5EE] border border-[#E2E6DA] shrink-0 ml-2">
             ADMIN
           </span>
         </Link>
@@ -80,7 +81,7 @@ export default function AdminSidebar({
 
       {/* Nav Menu */}
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto min-h-0">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-[#7E9E81] px-3 mb-2">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400 px-3 mb-2">
           Management Controls
         </div>
 
@@ -93,46 +94,51 @@ export default function AdminSidebar({
               key={item.id}
               type="button"
               onClick={() => handleSelectTab(item.id)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer text-left ${
+              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-[13px] transition-all cursor-pointer text-left ${
                 isActive
-                  ? "bg-[#24583B] text-white shadow-sm shadow-emerald-950/20 translate-x-1"
-                  : "text-[#B4CBB7] hover:bg-[#1A412D] hover:text-white"
+                  ? "bg-[#B2F73E] text-[#142D1B] font-bold shadow-xs"
+                  : "text-gray-600 font-medium hover:bg-gray-100 hover:text-gray-900"
               }`}
             >
-              <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-white" : "text-[#7E9E81]"}`} />
-              <span className="truncate">{item.label}</span>
+              <span className="flex items-center gap-3 min-w-0">
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#142D1B]" : "text-gray-400"}`} />
+                <span className="truncate">{item.label}</span>
+              </span>
+              {isActive && <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[#142D1B]" />}
             </button>
           );
         })}
       </nav>
 
       {/* Sidebar Footer with Quick Actions */}
-      <div className="p-4 border-t border-[#1D4430] bg-[#0E2318] shrink-0 space-y-2">
-        <div className="flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-[#9DB9A0] font-medium">Ulavan Portal Live</span>
-          </div>
-          <Link
-            href="/"
-            target="_blank"
-            className="text-[11px] text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 hover:underline cursor-pointer"
-          >
-            <span>View Site</span>
-            <ExternalLink className="w-3 h-3" />
-          </Link>
-        </div>
+      <div className="p-3 border-t border-gray-100 bg-white shrink-0 space-y-2">
+        <Link
+          href="/"
+          target="_blank"
+          className="flex items-center justify-between px-3 py-2 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-gray-100/80 text-xs transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+            <span className="text-gray-700 font-semibold truncate">Ulavan Portal Live / View Site</span>
+          </span>
+          <ExternalLink className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+        </Link>
 
-        <div className="pt-2 border-t border-[#1D4430]/60 flex items-center justify-between">
-          <div className="text-left">
-            <div className="text-xs font-bold text-white truncate">Administrator</div>
-            <div className="text-[10px] text-[#7E9E81]">Super Admin Control</div>
+        <div className="px-3 py-2.5 rounded-xl border border-gray-200 bg-gray-50/70 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#1B6B40] text-white flex items-center justify-center font-bold text-xs shrink-0">
+              AD
+            </div>
+            <div className="text-left min-w-0">
+              <div className="text-xs font-bold text-gray-900 truncate">Administrator</div>
+              <div className="text-[10px] text-gray-500 truncate">Super Admin</div>
+            </div>
           </div>
 
           <Link
             href="/admin/login"
             title="Log out of admin"
-            className="p-1.5 rounded-lg text-[#7E9E81] hover:text-white hover:bg-[#1A412D] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition-colors cursor-pointer shrink-0"
           >
             <LogOut className="w-4 h-4" />
           </Link>
