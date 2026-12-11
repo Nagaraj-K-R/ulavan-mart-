@@ -11,6 +11,8 @@ import {
   getAdminSettings,
   updateAdminSettings,
   runAdminAutoBot,
+  getAdminPlans,
+  updateAdminPlan,
 } from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
@@ -70,6 +72,11 @@ router.get('/settings', getAdminSettings);
 router.put('/settings', updateAdminSettings);
 router.post('/bot/run', runAdminAutoBot);
 
+
+// Route: Admin Membership Plans & Pricing Management
+router.get('/plans', getAdminPlans);
+router.put('/plans/:id', updateAdminPlan);
+router.patch('/plans/:id', updateAdminPlan);
 
 // Add before export default router;
 // Route: Admin Category & Dynamic Form Schema Management

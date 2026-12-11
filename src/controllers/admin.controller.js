@@ -226,3 +226,32 @@ export const runAdminAutoBot = async (_req, res) => {
     });
   }
 };
+
+export const getAdminPlans = async (_req, res) => {
+  try {
+    const plans = await adminService.getAdminPlansService();
+    return res.status(200).json({ success: true, data: plans, plans });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch subscription plans.',
+    });
+  }
+};
+
+export const updateAdminPlan = async (req, res) => {
+  try {
+    const updated = await adminService.updateAdminPlanService(req.params.id, req.body || {});
+    return res.status(200).json({
+      success: true,
+      message: `Updated plan "${updated.name}".`,
+      data: updated,
+      plan: updated,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to update subscription plan.',
+    });
+  }
+};

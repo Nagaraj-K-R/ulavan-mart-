@@ -21,6 +21,7 @@ export const ensureHeroBannersTable = async () => {
       sort_order INTEGER NOT NULL DEFAULT 0,
       eyebrow VARCHAR(160) NOT NULL DEFAULT '',
       badge_text VARCHAR(120) NOT NULL DEFAULT '',
+      text_align VARCHAR(20) NOT NULL DEFAULT 'center',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
@@ -28,9 +29,24 @@ export const ensureHeroBannersTable = async () => {
   await db.execute(sql`
     ALTER TABLE public.hero_banners
     ADD COLUMN IF NOT EXISTS eyebrow VARCHAR(160) NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS badge_text VARCHAR(120) NOT NULL DEFAULT ''
+    ADD COLUMN IF NOT EXISTS badge_text VARCHAR(120) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS text_align VARCHAR(20) NOT NULL DEFAULT 'center'
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS public.platform_settings (
+      key VARCHAR(80) PRIMARY KEY,
+      value JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
   `);
   tableReady = true;
+};
+
+const DEFAULT_PAGE_THEME = {
+  bgType: 'default',
+  bgColor: '#F4FCEB',
+  bgGradientEnd: '#E6F6D5',
+  bgImageUrl: '',
 };
 
 const mapRow = (row) => ({
@@ -40,6 +56,7 @@ const mapRow = (row) => ({
   ctaText: row.cta_text || 'Explore Now',
   ctaCategory: row.cta_category || '',
   textColor: row.text_color || '#FFFFFF',
+  textAlign: ['left', 'center', 'right'].includes(row.text_align) ? row.text_align : 'center',
   bgImageUrl: row.bg_image_url || '',
   sideMediaUrl: row.side_media_url || '',
   sideMediaType: row.side_media_type || 'image',
@@ -139,16 +156,17 @@ export const createHeroBanner = async (data) => {
   const sideMediaType = ['image', 'gif', 'video'].includes(data.sideMediaType)
     ? data.sideMediaType
     : 'image';
+  const textAlign = ['left', 'center', 'right'].includes(data.textAlign) ? data.textAlign : 'center';
   const isActive = data.isActive !== undefined ? Boolean(data.isActive) : true;
   const sortOrder = Number.isFinite(Number(data.sortOrder)) ? Number(data.sortOrder) : 0;
 
   const result = await db.execute(sql`
     INSERT INTO public.hero_banners (
-      id, title, subtitle, cta_text, cta_category, text_color,
+      id, title, subtitle, cta_text, cta_category, text_color, text_align,
       bg_image_url, side_media_url, side_media_type, is_active, sort_order
     )
     VALUES (
-      ${id}, ${title}, ${subtitle}, ${ctaText}, ${ctaCategory}, ${textColor},
+      ${id}, ${title}, ${subtitle}, ${ctaText}, ${ctaCategory}, ${textColor}, ${textAlign},
       ${bgImageUrl}, ${sideMediaUrl}, ${sideMediaType}, ${isActive}, ${sortOrder}
     )
     RETURNING *
@@ -171,6 +189,10 @@ export const updateHeroBanner = async (id, data) => {
   const ctaText = data.ctaText !== undefined ? String(data.ctaText).trim() : cur.ctaText;
   const ctaCategory = data.ctaCategory !== undefined ? String(data.ctaCategory).trim() : cur.ctaCategory;
   const textColor = data.textColor !== undefined ? String(data.textColor).trim() : cur.textColor;
+  const textAlign =
+    data.textAlign !== undefined && ['left', 'center', 'right'].includes(data.textAlign)
+      ? data.textAlign
+      : cur.textAlign;
   const bgImageUrl = data.bgImageUrl !== undefined ? String(data.bgImageUrl).trim() : cur.bgImageUrl;
   const sideMediaUrl = data.sideMediaUrl !== undefined ? String(data.sideMediaUrl).trim() : cur.sideMediaUrl;
   const sideMediaType =
@@ -191,6 +213,7 @@ export const updateHeroBanner = async (id, data) => {
       cta_text = ${ctaText},
       cta_category = ${ctaCategory},
       text_color = ${textColor},
+      text_align = ${textAlign},
       bg_image_url = ${bgImageUrl},
       side_media_url = ${sideMediaUrl},
       side_media_type = ${sideMediaType},
@@ -211,5 +234,46 @@ export const deleteHeroBanner = async (id) => {
   `);
   const rows = Array.isArray(result) ? result : result?.rows || [];
   return Boolean(rows[0]);
+};
+
+export const getBuyerPageTheme = async () => {
+  await ensureHeroBannersTable();
+  const res = await db.execute(sql`
+    SELECT value FROM public.platform_settings WHERE key = 'buyer_page_theme' LIMIT 1
+  `);
+  const rows = Array.isArray(res) ? res : res?.rows || [];
+  const val = rows[0]?.value && typeof rows[0].value === 'object' ? rows[0].value : {};
+  return {
+    ...DEFAULT_PAGE_THEME,
+    ...val,
+  };
+};
+
+export const updateBuyerPageTheme = async (data = {}) => {
+  await ensureHeroBannersTable();
+  const cur = await getBuyerPageTheme();
+  const next = {
+    bgType: ['default', 'color', 'gradient', 'image'].includes(data.bgType) ? data.bgType : cur.bgType,
+    bgColor: data.bgColor !== undefined ? String(data.bgColor).trim() || '#F4FCEB' : cur.bgColor,
+    bgGradientEnd:
+      data.bgGradientEnd !== undefined ? String(data.bgGradientEnd).trim() || '#E6F6D5' : cur.bgGradientEnd,
+    bgImageUrl: data.bgImageUrl !== undefined ? String(data.bgImageUrl).trim() : cur.bgImageUrl,
+  };
+  await db.execute(sql`
+    INSERT INTO public.platform_settings (key, value, updated_at)
+    VALUES ('buyer_page_theme', ${JSON.stringify(next)}::jsonb, NOW())
+    ON CONFLICT (key) DO UPDATE SET
+      value = EXCLUDED.value,
+      updated_at = NOW()
+  `);
+  return next;
+};
+
+export const resetBuyerPageTheme = async () => {
+  await ensureHeroBannersTable();
+  await db.execute(sql`
+    DELETE FROM public.platform_settings WHERE key = 'buyer_page_theme'
+  `);
+  return { ...DEFAULT_PAGE_THEME };
 };
 

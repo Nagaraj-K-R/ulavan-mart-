@@ -7,6 +7,7 @@ import * as categoryRepository from '../repositories/category.repository.js';
 import * as paymentRepository from '../repositories/payment.repository.js';
 import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
 import * as applicationRepository from '../repositories/application.repository.js';
+import * as planRepository from '../repositories/plan.repository.js';
 import * as categoryService from './category.service.js';
 
 const buildInvoiceNumber = (paymentRow) => {
@@ -183,13 +184,74 @@ export const adminLoginService = async ({ email, password } = {}) => {
  * @returns {Promise<Array<object>>}
  */
 export const getAllBuyersService = async () => {
-  const [{ buyers, sellers, onboardedBuyerUsers = [] }, allPayments] = await Promise.all([
+  const [{ buyers, sellers, onboardedBuyerUsers = [], buyerAccessRows = [] }, allPayments] = await Promise.all([
     profileRepository.findAllBuyersWithUserDetails(),
     paymentRepository.findAllWithUsers().catch(() => []),
   ]);
   const buyerCategoryRequestByUser = await categoryRequestRepository
     .findLatestByUserIds(buyers.map((b) => b.userId).filter(Boolean))
     .catch(() => ({}));
+
+  const accessByBuyer = {};
+  for (const row of buyerAccessRows) {
+    if (!row?.buyerId) continue;
+    if (!accessByBuyer[row.buyerId]) accessByBuyer[row.buyerId] = [];
+    accessByBuyer[row.buyerId].push(row);
+  }
+
+  const buyerPaymentsByUser = {};
+  for (const p of allPayments) {
+    if (!p?.userId || String(p.role || '').toUpperCase() !== 'BUYER') continue;
+    if (!buyerPaymentsByUser[p.userId]) buyerPaymentsByUser[p.userId] = [];
+    buyerPaymentsByUser[p.userId].push(p);
+  }
+
+  const buildBuyerQuotaAndHistory = (userId, bpProfile) => {
+    const planStartedAt = bpProfile?.categoryDetails?.planStartedAt
+      ? new Date(bpProfile.categoryDetails.planStartedAt)
+      : null;
+    const planStartedMs = planStartedAt && !Number.isNaN(planStartedAt.getTime()) ? planStartedAt.getTime() : null;
+
+    const rawAccess = accessByBuyer[userId] || [];
+    const cycleAccess = planStartedMs
+      ? rawAccess.filter((r) => r.createdAt && new Date(r.createdAt).getTime() >= planStartedMs)
+      : rawAccess;
+    const usedSlots = cycleAccess.length;
+
+    const rawPayments = buyerPaymentsByUser[userId] || [];
+    const confirmedTopups = rawPayments.filter((p) => {
+      const st = String(p.status || '').toUpperCase();
+      const pid = String(p.planId || '').toUpperCase();
+      if (pid !== 'BUYER_TOPUP_10' || (st !== 'CONFIRMED' && st !== 'SUCCESS')) return false;
+      if (!planStartedMs) return true;
+      const dt = p.paidAt || p.createdAt;
+      return dt && new Date(dt).getTime() >= planStartedMs;
+    });
+
+    const expectedMin = 10 + confirmedTopups.length * 10;
+    const sellerSlotsLimit = Math.max(Number(bpProfile?.sellerSlotsLimit || 10), expectedMin);
+
+    const paymentHistory = rawPayments.map((p) => ({
+      id: p.id,
+      orderId: p.orderId,
+      transactionId: p.transactionId || p.orderId || p.id,
+      amount: Number(p.amount || (p.amountPaise ? Number(p.amountPaise) / 100 : 0)),
+      plan: p.plan || 'Buyer Plan',
+      planId: p.planId || '',
+      paymentMethod: p.paymentMethod || 'RAZORPAY_ONLINE',
+      status: p.status || 'CREATED',
+      paidAt: p.paidAt || p.createdAt,
+      createdAt: p.createdAt,
+    }));
+
+    return {
+      usedSlots,
+      sellerSlotsLimit,
+      remainingSlots: Math.max(0, sellerSlotsLimit - usedSlots),
+      sellersViewable: `${usedSlots} / ${sellerSlotsLimit}`,
+      paymentHistory,
+    };
+  };
 
   const buyerUserIds = new Set();
   const formattedBuyers = [];
@@ -198,6 +260,7 @@ export const getAllBuyersService = async () => {
   for (const bp of buyers) {
     buyerUserIds.add(bp.userId);
     const payInfo = resolveMemberPaymentDetails(allPayments, bp.userId, 'BUYER', bp.buyerPaid);
+    const quota = buildBuyerQuotaAndHistory(bp.userId, bp);
 
     let commodities = bp.targetCommodities;
     if (!commodities && bp.categoryDetails) {
@@ -245,7 +308,11 @@ export const getAllBuyersService = async () => {
       district: bp.district || 'Coimbatore',
       operatingDistrict,
       buyerType: bp.buyerType || 'Business / Mandi Trader',
-      sellersViewable: `0 / ${Number(bp.sellerSlotsLimit || 10)}`,
+      sellersViewable: quota.sellersViewable,
+      usedSlots: quota.usedSlots,
+      sellerSlotsLimit: quota.sellerSlotsLimit,
+      remainingSlots: quota.remainingSlots,
+      paymentHistory: quota.paymentHistory,
       subscriptionStatus: payInfo.subscriptionLabel,
       buyerPaid: payInfo.isPaid,
       isPaid: payInfo.isPaid,
@@ -275,6 +342,7 @@ export const getAllBuyersService = async () => {
     if (!buyerUserIds.has(sp.userId) && sp.buyerOnboarded) {
       buyerUserIds.add(sp.userId);
       const payInfo = resolveMemberPaymentDetails(allPayments, sp.userId, 'BUYER', true);
+      const quota = buildBuyerQuotaAndHistory(sp.userId, null);
 
       const registeredDate = sp.createdAt
         ? new Date(sp.createdAt).toLocaleDateString('en-IN', {
@@ -296,7 +364,11 @@ export const getAllBuyersService = async () => {
         district: sp.district || 'Coimbatore',
         operatingDistrict: `${sp.district || 'Coimbatore'}, Tamil Nadu`,
         buyerType: 'Business / Mandi Trader',
-        sellersViewable: '0 / 10',
+        sellersViewable: quota.sellersViewable,
+        usedSlots: quota.usedSlots,
+        sellerSlotsLimit: quota.sellerSlotsLimit,
+        remainingSlots: quota.remainingSlots,
+        paymentHistory: quota.paymentHistory,
         subscriptionStatus: payInfo.subscriptionLabel,
         buyerPaid: payInfo.isPaid,
         isPaid: payInfo.isPaid,
@@ -1512,4 +1584,112 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
     category: null,
     buyer: updatedBuyer,
   };
+};
+
+const formatAdminPlan = (p) => {
+  const priceRupees = Math.round(Number(p.priceInPaise || 0) / 100);
+  const roleUpper = String(p.role || 'SELLER').toUpperCase();
+  const idUpper = String(p.id || '').toUpperCase();
+  return {
+    id: p.id,
+    name: p.name,
+    role: roleUpper,
+    priceInPaise: Number(p.priceInPaise || 0),
+    priceRupees,
+    price: `₹${priceRupees}`,
+    currency: p.currency || 'INR',
+    durationDays: Number(p.durationDays || 365),
+    period: idUpper === 'BUYER_TOPUP_10' ? 'per +10 sellers pack' : `${Number(p.durationDays || 365)} days`,
+    target: p.description || '',
+    description: p.description || '',
+    badge: idUpper === 'SELLER_ANNUAL' ? 'Seller Plan' : idUpper === 'BUYER_TOPUP_10' ? 'Slot Top-up' : 'Buyer Plan',
+    status: p.isActive ? 'Active' : 'Inactive',
+    isActive: Boolean(p.isActive),
+    features: Array.isArray(p.features) ? p.features : [],
+    updatedAt: p.updatedAt,
+  };
+};
+
+export const getAdminPlansService = async () => {
+  const rows = await planRepository.findAll();
+  const order = { SELLER_ANNUAL: 1, BUYER_ANNUAL: 2, BUYER_TOPUP_10: 3 };
+  rows.sort((a, b) => (order[a.id] || 99) - (order[b.id] || 99));
+  return rows.map(formatAdminPlan);
+};
+
+export const updateAdminPlanService = async (planId, payload = {}) => {
+  const normalizedId = String(planId || '').trim().toUpperCase();
+  if (!normalizedId) {
+    const err = new Error('Plan ID is required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  await planRepository.ensureDefaultPlansExist();
+  const existing = await planRepository.findById(normalizedId);
+  if (!existing) {
+    const err = new Error(`Membership plan "${normalizedId}" not found.`);
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const updates = {};
+  if (payload.name !== undefined) {
+    const name = String(payload.name).trim();
+    if (!name) {
+      const err = new Error('Plan name cannot be empty.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.name = name;
+  }
+
+  if (payload.description !== undefined || payload.target !== undefined) {
+    updates.description = String(payload.description ?? payload.target ?? '').trim();
+  }
+
+  if (payload.priceInPaise !== undefined) {
+    const paise = Math.round(Number(payload.priceInPaise));
+    if (!Number.isFinite(paise) || paise < 100) {
+      const err = new Error('Price must be at least ₹1 (100 paise).');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.priceInPaise = paise;
+  } else if (payload.priceRupees !== undefined || payload.price !== undefined) {
+    const rawStr = String(payload.priceRupees ?? payload.price ?? '').replace(/[^\d.]/g, '');
+    const rupees = Number(rawStr);
+    if (!Number.isFinite(rupees) || rupees < 1) {
+      const err = new Error('Please enter a valid price in ₹ (minimum ₹1).');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.priceInPaise = Math.round(rupees * 100);
+  }
+
+  if (payload.durationDays !== undefined) {
+    const days = Math.round(Number(payload.durationDays));
+    if (!Number.isFinite(days) || days < 1) {
+      const err = new Error('Duration days must be at least 1.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.durationDays = days;
+  }
+
+  if (payload.features !== undefined) {
+    updates.features = Array.isArray(payload.features)
+      ? payload.features.map((f) => String(f).trim()).filter(Boolean)
+      : [];
+  }
+
+  if (payload.isActive !== undefined || payload.status !== undefined) {
+    updates.isActive =
+      payload.isActive !== undefined
+        ? Boolean(payload.isActive)
+        : String(payload.status || '').toLowerCase() === 'active';
+  }
+
+  const updated = await planRepository.updateById(normalizedId, updates);
+  return formatAdminPlan(updated);
 };

@@ -10,6 +10,7 @@ import {
   productCategories,
   membershipPlans,
   sellerCategoryAccess,
+  buyerSellerAccess,
 } from '../models/schema.js';
 
 /**
@@ -258,6 +259,8 @@ export const findAllBuyersWithUserDetails = async () => {
       targetCommodities: buyerProfiles.targetCommodities,
       procurementVolume: buyerProfiles.procurementVolume,
       categoryDetails: buyerProfiles.categoryDetails,
+      sellerSlotsLimit: buyerProfiles.sellerSlotsLimit,
+      planExpiresAt: buyerProfiles.planExpiresAt,
       createdAt: buyerProfiles.createdAt,
       updatedAt: buyerProfiles.updatedAt,
       userName: users.name,
@@ -312,7 +315,16 @@ export const findAllBuyersWithUserDetails = async () => {
     .where(or(eq(users.buyerOnboarded, true), eq(users.buyerPaid, true)))
     .orderBy(desc(users.createdAt));
 
-  return { buyers, sellers, onboardedBuyerUsers };
+  const buyerAccessRows = await db
+    .select({
+      buyerId: buyerSellerAccess.buyerId,
+      sellerId: buyerSellerAccess.sellerId,
+      createdAt: buyerSellerAccess.createdAt,
+    })
+    .from(buyerSellerAccess)
+    .catch(() => []);
+
+  return { buyers, sellers, onboardedBuyerUsers, buyerAccessRows };
 };
 
 /**

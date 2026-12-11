@@ -96,3 +96,82 @@ export const create = async (planData) => {
     .returning();
   return created;
 };
+
+export const ensureDefaultPlansExist = async () => {
+  const defaults = [
+    {
+      id: 'SELLER_ANNUAL',
+      name: 'Seller plan',
+      role: 'SELLER',
+      priceInPaise: 36500,
+      currency: 'INR',
+      durationDays: 365,
+      description: 'Showcase your products and reach interested buyers.',
+      features: [
+        'You can select multiple classifications. A ₹365 fee applies to each selected classification.',
+        'Create your seller profile',
+        'Submit products for approval',
+        'Be discovered by potential buyers',
+      ],
+      isActive: true,
+    },
+    {
+      id: 'BUYER_ANNUAL',
+      name: 'Buyer access',
+      role: 'BUYER',
+      priceInPaise: 36500,
+      currency: 'INR',
+      durationDays: 365,
+      description: 'Find produce and connect with agricultural suppliers.',
+      features: [
+        'Access to 10 sellers',
+        'Discover agricultural products',
+        'Send enquiries directly to sellers',
+      ],
+      isActive: true,
+    },
+    {
+      id: 'BUYER_TOPUP_10',
+      name: 'Additional 10 Seller Access Pack',
+      role: 'BUYER',
+      priceInPaise: 1000,
+      currency: 'INR',
+      durationDays: 365,
+      description: 'Need more connections? Adds access to another 10 sellers.',
+      features: [
+        '+10 unique Seller enquiry slots',
+        'Instant activation after Razorpay payment',
+      ],
+      isActive: true,
+    },
+  ];
+
+  for (const plan of defaults) {
+    await db
+      .insert(membershipPlans)
+      .values({
+        ...plan,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .onConflictDoNothing({ target: membershipPlans.id });
+  }
+};
+
+export const findAll = async () => {
+  await ensureDefaultPlansExist();
+  return await db.select().from(membershipPlans);
+};
+
+export const updateById = async (id, updates = {}) => {
+  const normalizedId = String(id || '').trim().toUpperCase();
+  const [updated] = await db
+    .update(membershipPlans)
+    .set({
+      ...updates,
+      updatedAt: new Date(),
+    })
+    .where(eq(membershipPlans.id, normalizedId))
+    .returning();
+  return updated || null;
+};

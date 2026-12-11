@@ -10,6 +10,9 @@ import {
   createHeroBanner,
   updateHeroBanner,
   deleteHeroBanner,
+  getBuyerPageTheme,
+  updateBuyerPageTheme,
+  resetBuyerPageTheme,
 } from '../repositories/heroBanner.repository.js';
 
 const HERO_BANNER_BUCKET = 'hero_banners';
@@ -123,11 +126,12 @@ export const serveBannerMedia = async (req, res, next) => {
 
 export const listPublicHeroBanners = async (_req, res, next) => {
   try {
-    const [banners, defaultSlides] = await Promise.all([
+    const [banners, defaultSlides, pageTheme] = await Promise.all([
       findAllHeroBanners({ activeOnly: true }),
       findDefaultHeroSlides(),
+      getBuyerPageTheme(),
     ]);
-    res.json({ success: true, banners, defaultSlides });
+    res.json({ success: true, banners, defaultSlides, pageTheme });
   } catch (err) {
     next(err);
   }
@@ -135,11 +139,12 @@ export const listPublicHeroBanners = async (_req, res, next) => {
 
 export const listAdminHeroBanners = async (_req, res, next) => {
   try {
-    const [banners, defaultSlides] = await Promise.all([
+    const [banners, defaultSlides, pageTheme] = await Promise.all([
       findAllHeroBanners({ activeOnly: false }),
       findDefaultHeroSlides(),
+      getBuyerPageTheme(),
     ]);
-    res.json({ success: true, banners, defaultSlides });
+    res.json({ success: true, banners, defaultSlides, pageTheme });
   } catch (err) {
     next(err);
   }
@@ -202,6 +207,24 @@ export const deleteHeroBannerHandler = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Banner not found.' });
     }
     res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updatePageThemeHandler = async (req, res, next) => {
+  try {
+    const pageTheme = await updateBuyerPageTheme(req.body || {});
+    res.json({ success: true, pageTheme });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const resetPageThemeHandler = async (_req, res, next) => {
+  try {
+    const pageTheme = await resetBuyerPageTheme();
+    res.json({ success: true, pageTheme });
   } catch (err) {
     next(err);
   }

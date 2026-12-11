@@ -10,6 +10,8 @@ import {
   createHeroBannerHandler,
   updateHeroBannerHandler,
   deleteHeroBannerHandler,
+  updatePageThemeHandler,
+  resetPageThemeHandler,
 } from '../controllers/heroBanner.controller.js';
 
 const router = Router();
@@ -23,6 +25,8 @@ router.get('/admin/all', listAdminHeroBanners);
 router.post('/upload', bannerMediaUpload.single('file'), uploadBannerMedia);
 router.put('/default/:slot', updateDefaultSlideHandler);
 router.delete('/default/:slot', resetDefaultSlideHandler);
+router.put('/page-theme', updatePageThemeHandler);
+router.delete('/page-theme', resetPageThemeHandler);
 router.post('/', createHeroBannerHandler);
 router.put('/:id', updateHeroBannerHandler);
 router.patch('/:id', updateHeroBannerHandler);

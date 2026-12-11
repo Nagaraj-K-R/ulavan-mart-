@@ -397,7 +397,6 @@ export const hasBuyerReviewAccess = async (productId, buyerId) => {
     .where(
       and(
         eq(enquiries.buyerId, buyerId),
-        eq(enquiries.reviewAllowed, true),
         matchCondition
       )
     )
