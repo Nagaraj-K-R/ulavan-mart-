@@ -28,7 +28,7 @@ import {
   getSellerProfile,
   getSellerUnlockedCategories,
 } from "@/services/sellerApi";
-import { fetchCurrentUserProfile } from "@/services/paymentApi";
+import { fetchCurrentUserProfile, fetchLiveMembershipPlans } from "@/services/paymentApi";
 import { getSellerCategories } from "@/services/categoryStorage";
 
 const WIZARD_STEPS = [
@@ -113,6 +113,15 @@ function AddProductFormContent() {
   const sessionUser = useSessionUser();
 
   const [currentStep, setCurrentStep] = useState(1);
+  const [sellerPlanPrice, setSellerPlanPrice] = useState(365);
+
+  useEffect(() => {
+    fetchLiveMembershipPlans()
+      .then((res) => {
+        if (res?.success && res.sellerAnnual) setSellerPlanPrice(res.sellerAnnual);
+      })
+      .catch(() => {});
+  }, []);
 
   // Step 1: Product Information & Images
   const [productName, setProductName] = useState("");
@@ -512,7 +521,7 @@ function AddProductFormContent() {
     if (!unlockedCategories.includes(effectiveProductCategory)) {
       setPendingUnlockCategory(effectiveProductCategory);
       setStepError(
-        `Please pay ₹365 to unlock "${effectiveProductCategory}" before continuing.`
+        `Please pay ₹${sellerPlanPrice} to unlock "${effectiveProductCategory}" before continuing.`
       );
       return false;
     }

@@ -21,6 +21,7 @@ import {
   recordRazorpayFailure,
   reconcileRazorpayPayments,
   fetchCurrentUserProfile,
+  fetchLiveMembershipPlans,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
 
@@ -31,7 +32,16 @@ function SellerSubscriptionContent() {
 
   const sessionUser = useSessionUser();
   const [dbCategories, setDbCategories] = useState([]);
+  const [sellerPlanPrice, setSellerPlanPrice] = useState(365);
   const [isLoadingCategories, setIsLoadingCategories] = useState(true);
+
+  useEffect(() => {
+    fetchLiveMembershipPlans()
+      .then((res) => {
+        if (res?.success && res.sellerAnnual) setSellerPlanPrice(res.sellerAnnual);
+      })
+      .catch(() => {});
+  }, []);
   const [unlockedCategoryIds, setUnlockedCategoryIds] = useState([]);
   const [categorySubscriptions, setCategorySubscriptions] = useState([]);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
@@ -216,8 +226,8 @@ function SellerSubscriptionContent() {
     if (activeUnlockCategoryObj?.priceInPaise) {
       return Math.round(Number(activeUnlockCategoryObj.priceInPaise) / 100);
     }
-    return 365;
-  }, [activeUnlockCategoryObj]);
+    return sellerPlanPrice;
+  }, [activeUnlockCategoryObj, sellerPlanPrice]);
 
   const planPriceLabel = `₹${activeCategoryPriceRupees}`;
 
@@ -723,7 +733,7 @@ function SellerSubscriptionContent() {
                 {lockedCategoryCards.map((cat) => {
                   const priceRupees = cat.priceInPaise
                     ? Math.round(Number(cat.priceInPaise) / 100)
-                    : 365;
+                    : sellerPlanPrice;
                   const docsCount = Array.isArray(cat.requiredDocuments)
                     ? cat.requiredDocuments.length
                     : 0;

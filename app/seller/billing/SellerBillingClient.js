@@ -14,6 +14,7 @@ import { getDynamicSellerProfile, getSellerProfile } from "@/services/sellerApi"
 import {
   fetchCurrentUserProfile,
   fetchPaymentHistory,
+  fetchLiveMembershipPlans,
 } from "@/services/paymentApi";
 
 export default function SellerBillingPage() {
@@ -23,16 +24,21 @@ export default function SellerBillingPage() {
   const [categorySubscriptions, setCategorySubscriptions] = useState([]);
   const [dbPaymentHistory, setDbPaymentHistory] = useState([]);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
+  const [sellerPlanPrice, setSellerPlanPrice] = useState(365);
   const [isLoading, setIsLoading] = useState(true);
 
   const loadBillingData = useCallback(async () => {
-    const [catRes, unlockedRes, histRes, sellerRes, userRes] = await Promise.all([
+    const [catRes, unlockedRes, histRes, sellerRes, userRes, plansRes] = await Promise.all([
       fetchActiveCategories().catch(() => null),
       fetchSellerUnlockedCategories().catch(() => null),
       fetchPaymentHistory().catch(() => null),
       getSellerProfile().catch(() => null),
       fetchCurrentUserProfile().catch(() => null),
+      fetchLiveMembershipPlans().catch(() => null),
     ]);
+    if (plansRes?.success && plansRes.sellerAnnual) {
+      setSellerPlanPrice(plansRes.sellerAnnual);
+    }
 
     const cats = Array.isArray(catRes?.data)
       ? catRes.data
@@ -127,7 +133,7 @@ export default function SellerBillingPage() {
   const enrichedSubscription = useMemo(() => {
     const base = profile.subscription || {
       plan: "Seller plan",
-      price: "₹365 / year",
+      price: `₹${sellerPlanPrice} / year`,
       duration: "1 year",
       startDate: "Active",
       expiryDate: "365 days from activation",
@@ -142,7 +148,7 @@ export default function SellerBillingPage() {
       return {
         ...base,
         plan: nearestSub.planName || base.plan,
-        price: `₹${nearestSub.priceRupees || 365} / year`,
+        price: `₹${nearestSub.priceRupees || sellerPlanPrice} / year`,
         duration: nearestSub.durationDays ? `${nearestSub.durationDays} days` : base.duration,
         startDate: nearestSub.unlockedAt
           ? new Date(nearestSub.unlockedAt).toLocaleDateString("en-IN", { dateStyle: "medium" })

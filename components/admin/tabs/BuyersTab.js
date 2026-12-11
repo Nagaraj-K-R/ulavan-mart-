@@ -387,9 +387,16 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
 
                         {/* SELLERS VIEWABLE */}
                         <td className="py-4 px-2 align-middle">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#F1F5EC] text-[#3F5E36] border border-[#DCE6D3] whitespace-nowrap">
-                            {buyer.sellersViewable || "0 / 10"}
-                          </span>
+                          <div className="inline-flex items-center gap-1.5 flex-wrap">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#F1F5EC] text-[#3F5E36] border border-[#DCE6D3] whitespace-nowrap">
+                              {buyer.sellersViewable || "0 / 10"}
+                            </span>
+                            {Number(buyer.sellerSlotsLimit || 10) > 10 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7] whitespace-nowrap">
+                                +{Number(buyer.sellerSlotsLimit) - 10}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* SUBSCRIPTION */}
@@ -562,8 +569,12 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                   <CreditCard className="w-3 h-3" />
                   <span>Farmer Reveal Quota</span>
                 </div>
-                <div className="text-lg font-black text-white">{fullViewBuyer.sellersViewable}</div>
-                <div className="text-[10px] text-emerald-200">Verified Mandi Access</div>
+                <div className="text-lg font-black text-white">{fullViewBuyer.sellersViewable || "0 / 10"}</div>
+                <div className="text-[10px] text-emerald-200">
+                  {Number(fullViewBuyer.sellerSlotsLimit || 10) > 10
+                    ? `Base 10 + ${Number(fullViewBuyer.sellerSlotsLimit) - 10} Extra Slots`
+                    : "Verified Mandi Access"}
+                </div>
               </div>
             </div>
 
@@ -650,6 +661,49 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                       <span className="font-bold text-gray-800 block mt-0.5">{dateDisplay}</span>
                     </div>
                   </div>
+
+                  {Array.isArray(fullViewBuyer.paymentHistory) && fullViewBuyer.paymentHistory.length > 0 && (
+                    <div className="pt-2 border-t border-gray-200/80 space-y-2">
+                      <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">
+                        Payment History ({fullViewBuyer.paymentHistory.length})
+                      </span>
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                        {fullViewBuyer.paymentHistory.map((ph, idx) => {
+                          const phStatus = String(ph.status || "").toUpperCase();
+                          const phOk = phStatus === "CONFIRMED" || phStatus === "SUCCESS";
+                          const phDate = ph.paidAt || ph.createdAt;
+                          const phDateStr = phDate
+                            ? new Date(phDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+                            : "—";
+                          return (
+                            <div
+                              key={ph.id || idx}
+                              className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-gray-200/80 text-[11px]"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-gray-900 truncate">{ph.plan || "Buyer Plan"}</div>
+                                <div className="text-[10px] text-gray-500 font-mono truncate">
+                                  {ph.transactionId || ph.orderId || "—"} &bull; {phDateStr}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-black text-[#174B35]">₹{Number(ph.amount || 0)}</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    phOk
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  {phOk ? "Paid" : phStatus || "Pending"}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}

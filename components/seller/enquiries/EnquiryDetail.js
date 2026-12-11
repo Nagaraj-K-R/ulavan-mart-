@@ -133,56 +133,6 @@ export default function EnquiryDetail({
         </div>
       </div>
 
-      {/* Product Delivery & Review Access Control */}
-      <div className="bg-[#F6FBEF] border border-[#C5E37A] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold text-[#0B3C26]">
-              Product Delivery &amp; Review Access
-            </span>
-            <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                enquiry.reviewAccessGranted
-                  ? "bg-[#EAF5EC] text-[#1D7446] border-[#BEE3C8]"
-                  : "bg-[#FFF6E7] text-[#B06D16] border-[#FDE0B4]"
-              }`}
-            >
-              {enquiry.reviewAccessGranted
-                ? "✓ Delivered · Review Unlocked"
-                : "Pending Delivery · Review Locked"}
-            </span>
-          </div>
-          <p className="text-[11px] text-[#4E6D45]">
-            {enquiry.reviewAccessGranted
-              ? "Buyer has access to rate, write a review, and upload product photos."
-              : "Grant access once the buyer receives this product so they can write a review & upload images."}
-          </p>
-        </div>
-        {typeof onToggleReviewAccess === "function" && (
-          <div className="shrink-0 flex items-center gap-2">
-            {enquiry.reviewAccessGranted ? (
-              <button
-                type="button"
-                disabled={isUpdatingReviewAccess}
-                onClick={() => onToggleReviewAccess(false)}
-                className="px-3 py-1.5 bg-white hover:bg-[#FDECEC] text-[#C53030] border border-[#FAC7C7] text-[11px] font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {isUpdatingReviewAccess ? "Updating..." : "Pause Access"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isUpdatingReviewAccess}
-                onClick={() => onToggleReviewAccess(true)}
-                className="px-3.5 py-2 bg-[#14532D] hover:bg-[#0B3C26] text-white text-xs font-bold rounded-xl transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-              >
-                {isUpdatingReviewAccess ? "Granting..." : "Mark Delivered & Allow Review"}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
       {/* Response Section */}
       <div className="space-y-3 pt-2">
         <label className="block text-xs font-semibold text-[#3C5840]">

@@ -17,7 +17,7 @@ import {
   fetchOnboardingDraft,
   getApplicationStatus,
 } from "@/services/onboardingApi";
-import { fetchCurrentUserProfile } from "@/services/paymentApi";
+import { fetchCurrentUserProfile, fetchLiveMembershipPlans } from "@/services/paymentApi";
 import { useSessionUser } from "@/services/sessionAuth";
 import PaymentView from "@/components/onboarding/PaymentView";
 import BrandLogo from "@/components/ui/BrandLogo";
@@ -290,6 +290,21 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const modeParam = (searchParams.get("mode") || initialMode || "").toLowerCase();
   const unlockCategoryParam = searchParams.get("category") || initialUnlockCategory || "";
   const [role, setRole] = useState(roleParam === "seller" ? "seller" : "buyer");
+  const [livePlanPrices, setLivePlanPrices] = useState({ sellerAnnual: 365, buyerAnnual: 365, buyerTopup10: 10 });
+
+  useEffect(() => {
+    fetchLiveMembershipPlans()
+      .then((res) => {
+        if (res?.success) {
+          setLivePlanPrices({
+            sellerAnnual: res.sellerAnnual || 365,
+            buyerAnnual: res.buyerAnnual || 365,
+            buyerTopup10: res.buyerTopup10 || 10,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
   const isUnlockMode = role === "seller" && modeParam === "unlock" && Boolean(unlockCategoryParam);
 
   // Stepper: Buyer 1-5; Seller 1-5 (4 = Admin Approval, 5 = Payment); Unlock 2 & 4
@@ -617,9 +632,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 renewalDueDate: pRec.renewalDueDate || "",
                 role: `Buyer (${sessionObj?.subType || "Buyer"})`,
                 planName: "Buyer Access Plan (10 Verified Sellers)",
-                baseAmount: pRec.baseAmount ?? pRec.amount ?? 365,
+                baseAmount: pRec.baseAmount ?? pRec.amount ?? livePlanPrices.buyerAnnual,
                 addonAmount: pRec.addonAmount ?? 0,
-                totalAmount: pRec.totalAmount ?? pRec.amount ?? 365,
+                totalAmount: pRec.totalAmount ?? pRec.amount ?? livePlanPrices.buyerAnnual,
                 paymentMethod: pRec.paymentMethod || "Razorpay Gateway",
                 applicationId: backendDraft?.applicationId || "",
               });
@@ -762,9 +777,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 renewalDueDate: pRec.renewalDueDate || "",
                 role: `Seller (${sessionObj?.subType || "Seller"})`,
                 planName: "Seller Monthly Plan",
-                baseAmount: pRec.baseAmount ?? pRec.amount ?? 365,
+                baseAmount: pRec.baseAmount ?? pRec.amount ?? livePlanPrices.sellerAnnual,
                 addonAmount: pRec.addonAmount ?? 0,
-                totalAmount: pRec.totalAmount ?? pRec.amount ?? 365,
+                totalAmount: pRec.totalAmount ?? pRec.amount ?? livePlanPrices.sellerAnnual,
                 paymentMethod: pRec.paymentMethod || "Razorpay Gateway",
                 applicationId: sellerAppId,
               });
@@ -1199,7 +1214,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     {
       id: 5,
       title: "Payment",
-      subtitle: "₹365 Membership",
+      subtitle: `₹${role === "seller" ? livePlanPrices.sellerAnnual : livePlanPrices.buyerAnnual} Membership`,
     },
   ];
 
@@ -1690,8 +1705,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     setFormError("");
     setIsProcessingPayment(true);
 
-    const baseAmount = role === "seller" ? Math.max(1, selectedSellerTypes.length) * 365 : 365;
-    const addonAmount = role === "buyer" ? addonBlocks * 10 : 0;
+    const baseAmount = role === "seller" ? Math.max(1, selectedSellerTypes.length) * livePlanPrices.sellerAnnual : livePlanPrices.buyerAnnual;
+    const addonAmount = role === "buyer" ? addonBlocks * livePlanPrices.buyerTopup10 : 0;
     const totalAmount = baseAmount + addonAmount;
 
     const razorpayKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
@@ -1743,8 +1758,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     setIsProcessingPayment(true);
     setIsRazorpayModalOpen(false);
 
-    const baseAmount = role === "seller" ? Math.max(1, selectedSellerTypes.length) * 365 : 365;
-    const addonAmount = role === "buyer" ? addonBlocks * 10 : 0;
+    const baseAmount = role === "seller" ? Math.max(1, selectedSellerTypes.length) * livePlanPrices.sellerAnnual : livePlanPrices.buyerAnnual;
+    const addonAmount = role === "buyer" ? addonBlocks * livePlanPrices.buyerTopup10 : 0;
     const totalAmount = baseAmount + addonAmount;
     const buyerViewLimit = role === "buyer" ? 10 + addonBlocks * 10 : null;
 
@@ -2372,7 +2387,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 font-medium mt-1.5">
             {isUnlockMode
-              ? "Upload verification documents & pay ₹365 to unlock this category"
+              ? `Upload verification documents & pay ₹${livePlanPrices.sellerAnnual} to unlock this category`
               : "Manage crops, soil, and yields in one place"}
           </p>
         </div>
@@ -4469,10 +4484,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             {/* Dynamic Calculation Box */}
             <div className="bg-[#EDF7EE] border border-[#D3E8D6] rounded-2xl p-4 sm:p-5 mb-6 text-center">
               <div className="text-sm sm:text-base font-extrabold text-gray-900">
-                ₹365 per role / month
+                ₹{livePlanPrices.sellerAnnual} per role / year
               </div>
               <div className="text-xs sm:text-sm text-gray-600 font-medium mt-1">
-                {selectedSellerTypes.length} {selectedSellerTypes.length === 1 ? "role" : "roles"} selected • Total: ₹{(selectedSellerTypes.length * 365).toLocaleString("en-IN")} / month
+                {selectedSellerTypes.length} {selectedSellerTypes.length === 1 ? "role" : "roles"} selected • Total: ₹{(selectedSellerTypes.length * livePlanPrices.sellerAnnual).toLocaleString("en-IN")} / year
               </div>
             </div>
 

@@ -1228,8 +1228,8 @@ aside,
 
 main {
   margin: 0 auto;
-  max-width: 1320px;
-  padding: 20px 24px 40px
+  max-width: 100%;
+  padding: 12px 8px 36px
 }
 
 #hd {
@@ -1244,7 +1244,7 @@ main {
   display: flex;
   align-items: center;
   gap: 18px;
-  max-width: 1320px;
+  max-width: 100%;
   margin: 0 auto;
   padding: 12px 24px
 }
@@ -1391,7 +1391,7 @@ main {
 #h2 .in {
   display: flex;
   gap: 2px;
-  max-width: 1320px;
+  max-width: 100%;
   margin: 0 auto;
   padding: 0 24px;
   overflow: auto
@@ -1630,7 +1630,7 @@ footer {
 }
 
 footer .in {
-  max-width: 1320px;
+  max-width: 100%;
   margin: 0 auto;
   padding: 36px 24px;
   display: grid;
@@ -6670,9 +6670,11 @@ body {
   gap: 14px !important;
   overflow-x: auto !important;
   overflow-y: hidden !important;
-  padding: 6px 2px 12px !important;
+  padding: 6px 24px 12px !important;
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 64px, #000 calc(100% - 64px), transparent 100%) !important;
+  mask-image: linear-gradient(to right, transparent 0%, #000 64px, #000 calc(100% - 64px), transparent 100%) !important;
 }
 
 .ct::-webkit-scrollbar {
@@ -6796,7 +6798,7 @@ footer {
    PIBI MARKET HERO CAROUSEL, ARCHED CARDS & BULK BANNER
    ========================================================= */
 .hero-section {
-  padding: 6px 0 18px;
+  padding: 4px 0 10px;
 }
 
 .hero-carousel {
@@ -6819,7 +6821,7 @@ footer {
   min-width: 100%;
   display: grid;
   grid-template-columns: 1.08fr 0.92fr;
-  height: 330px;
+  height: 350px;
 }
 
 .hero-content {
@@ -6915,7 +6917,7 @@ footer {
 
 .hero-media {
   position: relative;
-  height: 330px;
+  height: 350px;
   overflow: hidden;
 }
 
@@ -7024,7 +7026,7 @@ footer {
 .cat-marquee-wrap {
   position: relative;
   width: 100%;
-  padding: 0 22px;
+  padding: 0;
   box-sizing: border-box;
 }
 
@@ -7895,7 +7897,7 @@ footer {
   }
 
   .cat-marquee-wrap {
-    padding: 0 18px;
+    padding: 0;
   }
 
   .cat-nav-btn {
@@ -9725,9 +9727,9 @@ footer {
 .hero-media-custom {
   position: relative;
   z-index: 2;
-  width: 340px;
+  width: 360px;
   max-width: 42%;
-  height: 245px;
+  height: 265px;
   border-radius: 18px;
   overflow: hidden;
   flex-shrink: 0;
@@ -9777,13 +9779,14 @@ footer {
 /* Ensure main & #v always span full container width on all pages (e.g. Saved Products) */
 main {
   width: 100%;
-  max-width: 1320px;
+  max-width: 100% !important;
   margin: 0 auto;
 }
 
 .h1,
+#h2 .in,
 footer .in {
-  max-width: 1320px !important;
+  max-width: 100% !important;
 }
 
 #v {

@@ -97,7 +97,7 @@ export default function ProductsTab({
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [districtFilter, setDistrictFilter] = useState("All");
   const [sortBy, setSortBy] = useState("newest");
-  const [viewMode, setViewMode] = useState("table");
+  const [viewMode, setViewMode] = useState("grid");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedProduct, setSelectedProduct] = useState(products[0] || null);
 
@@ -590,54 +590,138 @@ export default function ProductsTab({
               <p className="text-xs text-gray-400">Try adjusting your search, category, or district filter.</p>
             </div>
           ) : viewMode === "grid" ? (
-            <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {paginatedProducts.map((prod) => {
                 const isPublished = prod.status === "Published";
+                const isRejected = prod.status === "Rejected";
                 const displayId = prod.productCode || (prod.id ? String(prod.id).slice(0, 8).toUpperCase() : "—");
+                const thumbUrl =
+                  (Array.isArray(prod.images) && (prod.images[0]?.url || (typeof prod.images[0] === "string" ? prod.images[0] : ""))) ||
+                  prod.imageUrl ||
+                  prod.image ||
+                  "";
                 return (
                   <div
                     key={prod.id}
                     onClick={() => setFullViewProduct(prod)}
-                    className="rounded-2xl border border-gray-200/80 bg-white p-4 hover:border-[#1D7A47]/40 hover:shadow-sm transition-all cursor-pointer space-y-3"
+                    className="rounded-2xl border border-gray-200/90 bg-white overflow-hidden hover:border-[#1D7A47]/50 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between group"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
-                          <PackageCheck className="w-4 h-4" />
+                    <div>
+                      <div className="relative h-56 w-full bg-[#E8EFE2] overflow-hidden">
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt={prod.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center text-[#1D7A47]/60 gap-1.5">
+                            <PackageCheck className="w-10 h-10" />
+                            <span className="text-xs font-semibold">No Image</span>
+                          </div>
+                        )}
+                        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                          <span className="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-black/60 text-white backdrop-blur-xs">
+                            {displayId}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold shadow-xs ${
+                              isPublished
+                                ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
+                                : prod.status === "Approved"
+                                  ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                                  : prod.status === "Under Review" || prod.status === "Submitted"
+                                    ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                    : "bg-rose-50 text-rose-700 border border-rose-200"
+                            }`}
+                          >
+                            <span className="w-2 h-2 rounded-full bg-current" />
+                            <span>{prod.status}</span>
+                          </span>
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-mono text-gray-400">{displayId}</div>
-                          <div className="text-sm font-bold text-gray-900 truncate">{prod.title}</div>
+                        {prod.category && (
+                          <span className="absolute bottom-3 left-3 px-3 py-1 rounded-full text-xs font-bold bg-white/95 text-[#174B35] border border-emerald-200 shadow-xs max-w-[85%] truncate">
+                            {prod.category}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-4 space-y-2.5">
+                        <div className="text-base sm:text-lg font-extrabold text-gray-900 group-hover:text-[#1D7A47] transition-colors line-clamp-1" title={prod.title}>
+                          {prod.title}
+                        </div>
+
+                        <div className="text-sm text-gray-700 bg-[#F5F6F2] border border-[#E5E6DF] rounded-xl px-3 py-2 truncate">
+                          <strong className="text-[#174B35]">{prod.price}</strong> &bull; MOQ: <strong className="text-gray-900">{prod.moq || "—"}</strong>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-sm text-gray-600 pt-1">
+                          <span className="inline-flex items-center gap-1.5 truncate" title={prod.seller}>
+                            <Store className="w-4 h-4 text-[#1D7A47] shrink-0" />
+                            <span className="truncate font-semibold text-gray-800">{prod.seller}</span>
+                          </span>
+                          <span className="text-xs font-medium text-gray-500 truncate shrink-0">
+                            {prod.location || prod.district || "Tamil Nadu"}
+                          </span>
                         </div>
                       </div>
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
-                          isPublished
-                            ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
-                            : prod.status === "Approved"
-                              ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
-                              : prod.status === "Under Review" || prod.status === "Submitted"
-                                ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                : "bg-rose-50 text-rose-700 border border-rose-200"
-                        }`}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                        <span>{prod.status}</span>
-                      </span>
                     </div>
 
-                    <div className="text-xs text-gray-600 bg-[#F5F6F2] border border-[#E5E6DF] rounded-lg px-2.5 py-1.5 truncate">
-                      {prod.price} &bull; MOQ: <strong className="text-gray-800">{prod.moq}</strong>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-gray-500 pt-1 border-t border-gray-100">
-                      <span className="inline-flex items-center gap-1 truncate">
-                        <Store className="w-3.5 h-3.5 text-[#1D7A47] shrink-0" />
-                        <span className="truncate">{prod.seller}</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F1F2E9] text-[#555B44] border border-[#E5E6DC] shrink-0">
-                        {prod.category}
-                      </span>
+                    <div
+                      className="px-4 pb-4 pt-1 space-y-2.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {!isPublished && (
+                        <button
+                          type="button"
+                          title="Approve & Publish Listing"
+                          onClick={() => handleUpdateStatus(prod.id, "Published")}
+                          className="w-full py-2 px-3 rounded-full bg-[#FACC15] hover:bg-[#EAB308] text-[#111827] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>Approve &amp; Publish</span>
+                        </button>
+                      )}
+                      <div className="w-full rounded-full bg-[#174B35] p-1 flex items-center justify-between gap-0.5 shadow-sm">
+                        <button
+                          type="button"
+                          title="Inspect Full Product Card"
+                          onClick={() => setFullViewProduct(prod)}
+                          className="flex-1 px-1.5 py-1.5 rounded-full bg-white text-[#174B35] text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shadow-xs hover:bg-emerald-50 transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          <Eye className="w-3 h-3 shrink-0" />
+                          <span>View</span>
+                        </button>
+                        <button
+                          type="button"
+                          title="Edit Specifications"
+                          onClick={() => handleOpenEdit(prod)}
+                          className="flex-1 px-1.5 py-1.5 rounded-full text-white/90 hover:bg-white hover:text-[#174B35] text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          <Edit2 className="w-3 h-3 shrink-0" />
+                          <span>Edit</span>
+                        </button>
+                        {!isRejected && (
+                          <button
+                            type="button"
+                            title="Reject Listing"
+                            onClick={() => handleUpdateStatus(prod.id, "Rejected")}
+                            className="flex-1 px-1.5 py-1.5 rounded-full text-rose-200 hover:bg-rose-500 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            <X className="w-3 h-3 shrink-0" />
+                            <span>Reject</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          title="Remove Listing"
+                          onClick={() => handleRemoveProduct(prod.id)}
+                          className="flex-1 px-1.5 py-1.5 rounded-full text-white/85 hover:bg-red-500 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3 h-3 shrink-0" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -681,9 +765,24 @@ export default function ProductsTab({
                         {/* PRODUCE NAME */}
                         <td className="py-4 px-2 align-middle">
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border border-[#D1EAD9] bg-[#E8F5ED] text-[#1D7A47]">
-                              <PackageCheck className="w-3.5 h-3.5" />
-                            </div>
+                            {(() => {
+                              const tUrl =
+                                (Array.isArray(prod.images) && (prod.images[0]?.url || (typeof prod.images[0] === "string" ? prod.images[0] : ""))) ||
+                                prod.imageUrl ||
+                                prod.image ||
+                                "";
+                              return tUrl ? (
+                                <img
+                                  src={tUrl}
+                                  alt={prod.title}
+                                  className="w-9 h-9 rounded-lg object-cover shrink-0 border border-gray-200 bg-gray-50"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border border-[#D1EAD9] bg-[#E8F5ED] text-[#1D7A47]">
+                                  <PackageCheck className="w-4 h-4" />
+                                </div>
+                              );
+                            })()}
                             <span
                               className="text-xs sm:text-[13px] font-bold text-gray-900 group-hover:text-[#1D7A47] transition-colors truncate"
                               title={prod.title}
@@ -752,14 +851,14 @@ export default function ProductsTab({
                         {/* ACTIONS */}
                         <td className="py-4 pl-2 pr-4 text-right align-middle">
                           <div
-                            className="flex items-center justify-end gap-1"
+                            className="flex items-center justify-end gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
                               title="Inspect Full Product Card"
                               onClick={() => setFullViewProduct(prod)}
-                              className="w-7 h-7 rounded-full bg-white border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-gray-50 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
@@ -768,7 +867,7 @@ export default function ProductsTab({
                               type="button"
                               title="Edit Specifications"
                               onClick={() => handleOpenEdit(prod)}
-                              className="w-7 h-7 rounded-full bg-white border border-gray-200 text-gray-500 hover:text-blue-700 hover:bg-blue-50 hover:border-blue-200 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-full bg-blue-50 border border-blue-300 text-blue-700 hover:bg-blue-600 hover:text-white hover:border-blue-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
@@ -778,7 +877,7 @@ export default function ProductsTab({
                                 type="button"
                                 title="Approve & Publish Listing"
                                 onClick={() => handleUpdateStatus(prod.id, "Published")}
-                                className="w-7 h-7 rounded-full bg-[#E2F5EA] border border-[#CBEAD7] text-[#1D7A47] hover:bg-[#1D7A47] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                                className="w-8 h-8 rounded-full bg-[#FACC15] border border-[#EAB308] text-[#111827] hover:bg-[#EAB308] shadow-xs flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 <Check className="w-3.5 h-3.5" />
                               </button>
@@ -789,7 +888,7 @@ export default function ProductsTab({
                                 type="button"
                                 title="Reject Listing"
                                 onClick={() => handleUpdateStatus(prod.id, "Rejected")}
-                                className="w-7 h-7 rounded-full bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                                className="w-8 h-8 rounded-full bg-rose-100 border border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -799,7 +898,7 @@ export default function ProductsTab({
                               type="button"
                               title="Remove Listing"
                               onClick={() => handleRemoveProduct(prod.id)}
-                              className="w-7 h-7 rounded-full bg-white border border-gray-200 text-gray-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 rounded-full bg-red-50 border border-red-300 text-red-600 hover:bg-red-600 hover:text-white hover:border-red-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

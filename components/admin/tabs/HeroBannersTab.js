@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Plus, Trash2, Upload, Eye, EyeOff, Pencil, Film, Image as ImageIcon, CheckCircle2 } from "lucide-react";
+import { Plus, Trash2, Upload, Eye, EyeOff, Pencil, Film, Image as ImageIcon, CheckCircle2, ArrowUp, ArrowDown } from "lucide-react";
 
 const DEFAULT_FORM = {
   id: null,
@@ -10,6 +10,7 @@ const DEFAULT_FORM = {
   ctaText: "Explore Store →",
   ctaCategory: "",
   textColor: "#FFFFFF",
+  textAlign: "center",
   bgImageUrl: "",
   sideMediaUrl: "",
   sideMediaType: "image",
@@ -56,6 +57,7 @@ export default function HeroBannersTab({ onNotify }) {
   const [banners, setBanners] = useState([]);
   const [defaultSlides, setDefaultSlides] = useState({});
   const [defaultDrafts, setDefaultDrafts] = useState({});
+  const [editingDefaultSlot, setEditingDefaultSlot] = useState(null);
   const [uploadingSlot, setUploadingSlot] = useState(null);
   const [savingSlot, setSavingSlot] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -63,14 +65,95 @@ export default function HeroBannersTab({ onNotify }) {
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadingSide, setUploadingSide] = useState(false);
   const [form, setForm] = useState(DEFAULT_FORM);
+  const [pageTheme, setPageTheme] = useState({
+    bgType: "default",
+    bgColor: "#F4FCEB",
+    bgGradientEnd: "#E6F6D5",
+    bgImageUrl: "",
+    headingColor: "#0B311E",
+    accentColor: "#68B82B",
+  });
+  const [savingPageTheme, setSavingPageTheme] = useState(false);
+  const [uploadingPageBg, setUploadingPageBg] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+
+  const getOrderedHeroItems = (orderArr = pageTheme?.slideOrder, bannerList = banners) => {
+    const itemMap = new Map();
+    DEFAULT_SLIDE_META.forEach((meta) => {
+      itemMap.set(`default:${meta.slot}`, { key: `default:${meta.slot}`, kind: "default", meta });
+    });
+    (bannerList || []).forEach((b) => {
+      itemMap.set(`banner:${b.id}`, { key: `banner:${b.id}`, kind: "banner", banner: b });
+    });
+    const ordered = [];
+    const seen = new Set();
+    if (Array.isArray(orderArr)) {
+      orderArr.forEach((k) => {
+        if (itemMap.has(k) && !seen.has(k)) {
+          ordered.push(itemMap.get(k));
+          seen.add(k);
+        }
+      });
+    }
+    itemMap.forEach((val, k) => {
+      if (!seen.has(k)) {
+        ordered.push(val);
+        seen.add(k);
+      }
+    });
+    return ordered;
+  };
+
+  const handleSaveSlideOrder = async (nextKeys) => {
+    const nextTheme = { ...pageTheme, slideOrder: nextKeys };
+    setPageTheme(nextTheme);
+    setSavingOrder(true);
+    try {
+      const uiRes = await fetch("/api/hero-ui-config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slideOrder: nextKeys }),
+      });
+      const uiData = await uiRes.json();
+      if (!uiRes.ok || !uiData?.success) throw new Error(uiData?.message || "Failed to save slide order");
+      setPageTheme((prev) => ({
+        ...prev,
+        slideOrder: uiData.config?.slideOrder || nextKeys,
+      }));
+      onNotify?.("Hero slide order updated on Buyer Home!");
+    } catch (err) {
+      onNotify?.(err.message || "Failed to save slide order", "error");
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const moveHeroItem = (index, direction) => {
+    const items = getOrderedHeroItems();
+    const targetIdx = direction === "top" ? 0 : index + direction;
+    if (targetIdx < 0 || targetIdx >= items.length || targetIdx === index) return;
+    const nextItems = [...items];
+    const [moved] = nextItems.splice(index, 1);
+    nextItems.splice(targetIdx, 0, moved);
+    handleSaveSlideOrder(nextItems.map((it) => it.key));
+  };
 
   const loadBanners = async () => {
     try {
-      const res = await fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" });
+      const [res, uiRes] = await Promise.all([
+        fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" }),
+        fetch("/api/hero-ui-config", { cache: "no-store" }).catch(() => null),
+      ]);
       const data = await res.json();
+      const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
       if (data?.success) {
         setBanners(Array.isArray(data.banners) ? data.banners : []);
         setDefaultSlides(data.defaultSlides && typeof data.defaultSlides === "object" ? data.defaultSlides : {});
+        setPageTheme((prev) => ({
+          ...prev,
+          ...(data.pageTheme || {}),
+          ...(uiData?.success && uiData.config ? uiData.config : {}),
+        }));
       }
     } catch (err) {
       onNotify?.("Failed to load hero banners", "error");
@@ -83,11 +166,20 @@ export default function HeroBannersTab({ onNotify }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" });
+        const [res, uiRes] = await Promise.all([
+          fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" }),
+          fetch("/api/hero-ui-config", { cache: "no-store" }).catch(() => null),
+        ]);
         const data = await res.json();
+        const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
         if (!cancelled && data?.success) {
           setBanners(Array.isArray(data.banners) ? data.banners : []);
           setDefaultSlides(data.defaultSlides && typeof data.defaultSlides === "object" ? data.defaultSlides : {});
+          setPageTheme((prev) => ({
+            ...prev,
+            ...(data.pageTheme || {}),
+            ...(uiData?.success && uiData.config ? uiData.config : {}),
+          }));
         }
       } catch (err) {
         if (!cancelled) onNotify?.("Failed to load hero banners", "error");
@@ -235,6 +327,7 @@ export default function HeroBannersTab({ onNotify }) {
           ctaText: form.ctaText.trim() || "Explore Now",
           ctaCategory: form.ctaCategory.trim(),
           textColor: form.textColor || "#FFFFFF",
+          textAlign: form.textAlign || "center",
           bgImageUrl: form.bgImageUrl.trim(),
           sideMediaUrl: form.sideMediaUrl.trim(),
           sideMediaType: form.sideMediaType || "image",
@@ -270,6 +363,82 @@ export default function HeroBannersTab({ onNotify }) {
       }
     } catch (err) {
       onNotify?.("Failed to update status", "error");
+    }
+  };
+
+  const handlePageBgUpload = async (file) => {
+    if (!file) return;
+    setUploadingPageBg(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/v1/admin/hero-banners/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.message || "Upload failed");
+      setPageTheme((prev) => ({ ...prev, bgType: "image", bgImageUrl: data.url }));
+      onNotify?.("Page background image uploaded");
+    } catch (err) {
+      onNotify?.(err.message || "Failed to upload background image", "error");
+    } finally {
+      setUploadingPageBg(false);
+    }
+  };
+
+  const handleSavePageTheme = async () => {
+    setSavingPageTheme(true);
+    try {
+      const [res, uiRes] = await Promise.all([
+        fetch("/api/v1/admin/hero-banners/page-theme", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pageTheme),
+        }),
+        fetch("/api/hero-ui-config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            slideOrder: pageTheme.slideOrder,
+            headingColor: pageTheme.headingColor,
+            accentColor: pageTheme.accentColor,
+          }),
+        }),
+      ]);
+      const data = await res.json();
+      const uiData = await uiRes.json();
+      if (!res.ok || !data?.success) throw new Error(data?.message || "Failed to save page background");
+      setPageTheme((prev) => ({
+        ...prev,
+        ...(data.pageTheme || {}),
+        ...(uiData?.success && uiData.config ? uiData.config : {}),
+      }));
+      onNotify?.("Buyer Portal background & colors saved!");
+    } catch (err) {
+      onNotify?.(err.message || "Failed to save page background", "error");
+    } finally {
+      setSavingPageTheme(false);
+    }
+  };
+
+  const handleResetPageTheme = async () => {
+    setSavingPageTheme(true);
+    try {
+      const [res, uiRes] = await Promise.all([
+        fetch("/api/v1/admin/hero-banners/page-theme", { method: "DELETE" }),
+        fetch("/api/hero-ui-config", { method: "DELETE" }).catch(() => null),
+      ]);
+      const data = await res.json();
+      const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
+      if (data?.success && data.pageTheme) {
+        setPageTheme({
+          ...data.pageTheme,
+          ...(uiData?.success && uiData.config ? uiData.config : { slideOrder: [], headingColor: "#0B311E", accentColor: "#68B82B" }),
+        });
+        onNotify?.("Buyer Portal background & colors reset to default");
+      }
+    } catch (err) {
+      onNotify?.("Failed to reset page background", "error");
+    } finally {
+      setSavingPageTheme(false);
     }
   };
 
@@ -329,7 +498,15 @@ export default function HeroBannersTab({ onNotify }) {
               className="absolute inset-0 w-full h-full object-cover z-0"
             />
           )}
-          <div className="relative z-10 flex-1 text-center flex flex-col items-center justify-center px-2">
+          <div
+            className={`relative z-10 flex-1 flex flex-col justify-center px-2 ${
+              form.textAlign === "left"
+                ? "text-left items-start"
+                : form.textAlign === "right"
+                ? "text-right items-end"
+                : "text-center items-center"
+            }`}
+          >
             <div
               className="text-2xl sm:text-3xl font-black tracking-tight drop-shadow-sm"
               style={{ color: form.textColor || "#FFFFFF" }}
@@ -453,6 +630,32 @@ export default function HeroBannersTab({ onNotify }) {
             </div>
           </div>
 
+          <div className="md:col-span-2">
+            <label className="block text-xs font-bold text-gray-700 mb-1.5">
+              Text Alignment (Left / Center / Right)
+            </label>
+            <div className="inline-flex rounded-xl border border-gray-300 bg-gray-50 p-1 gap-1">
+              {[
+                { key: "left", label: "Left" },
+                { key: "center", label: "Center" },
+                { key: "right", label: "Right" },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setForm({ ...form, textAlign: opt.key })}
+                  className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    (form.textAlign || "center") === opt.key
+                      ? "bg-[#174B35] text-white shadow-2xs"
+                      : "text-gray-600 hover:bg-white"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Background Media (Back Side - Image / GIF / Video) */}
           <div className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 space-y-2">
             <div className="flex items-center justify-between">
@@ -541,205 +744,493 @@ export default function HeroBannersTab({ onNotify }) {
         </form>
       </div>
 
-      {/* Default Hero Slides (1, 2, 3) Media Customizer */}
+      {/* Unified Hero Banner Slides (Default 1-3 + Custom Published Banners) */}
       <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
-        <div className="mb-3">
-          <h3 className="text-base font-extrabold text-gray-900">
-            Default Hero Slides (Slide 1, 2 &amp; 3) — Replace with Video / GIF / Image
-          </h3>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Upload a Video (auto-plays), GIF, or Image to replace the right-side visual on any of the 3 default Buyer Home slides.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 className="text-base font-extrabold text-gray-900">
+              All Hero Banner Slides ({3 + banners.length}) — Order, Media &amp; Content
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Use ↑ / ↓ or &quot;Set #1&quot; to arrange slides. Whichever slide is #1 will show first on the Buyer Home banner.
+            </p>
+          </div>
+          {savingOrder && (
+            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+              Saving order...
+            </span>
+          )}
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {DEFAULT_SLIDE_META.map((meta) => {
-            const custom = defaultSlides[meta.slot];
-            const draft = defaultDrafts[meta.slot] || {};
-            const mediaUrl = custom?.sideMediaUrl || meta.fallbackImg;
-            const isVid = custom?.sideMediaType === "video" || isVideoUrl(mediaUrl);
-            const valOf = (k) => (draft[k] !== undefined ? draft[k] : (custom?.[k] || meta[k]));
-            const setField = (k, v) =>
-              setDefaultDrafts((prev) => ({
-                ...prev,
-                [meta.slot]: { ...(prev[meta.slot] || {}), [k]: v },
-              }));
-            return (
-              <div key={meta.slot} className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-gray-900">{meta.label}</span>
-                  {custom && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                      Customized
-                    </span>
-                  )}
-                </div>
-                <div className="w-full h-32 rounded-lg overflow-hidden bg-gray-900 border border-gray-200">
-                  {isVid ? (
-                    <video src={mediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
-                  ) : (
-                    <img src={mediaUrl} alt={meta.label} className="w-full h-full object-cover" />
-                  )}
-                </div>
-                <label className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold cursor-pointer hover:bg-emerald-800">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{uploadingSlot === meta.slot ? "Uploading..." : "Upload Video / GIF / Image"}</span>
-                  <input
-                    type="file"
-                    accept="image/*,video/mp4,video/webm,video/quicktime,.gif,.mp4,.webm,.mov"
-                    className="hidden"
-                    onChange={(e) => handleDefaultSlideUpload(meta.slot, valOf("title"), e.target.files?.[0])}
-                  />
-                </label>
-                <div className="space-y-1.5 pt-1 border-t border-gray-200">
-                  <input
-                    type="text"
-                    value={valOf("eyebrow")}
-                    onChange={(e) => setField("eyebrow", e.target.value)}
-                    placeholder="Eyebrow tag"
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={valOf("title")}
-                    onChange={(e) => setField("title", e.target.value)}
-                    placeholder="Headline title"
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold bg-white"
-                  />
-                  <textarea
-                    rows={2}
-                    value={valOf("subtitle")}
-                    onChange={(e) => setField("subtitle", e.target.value)}
-                    placeholder="Subtitle description"
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs bg-white resize-none"
-                  />
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      type="text"
-                      value={valOf("ctaText")}
-                      onChange={(e) => setField("ctaText", e.target.value)}
-                      placeholder="Button text"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
-                    />
-                    <input
-                      type="text"
-                      value={valOf("badgeText")}
-                      onChange={(e) => setField("badgeText", e.target.value)}
-                      placeholder="Corner badge"
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
+        {loading ? (
+          <p className="text-sm text-gray-500">Loading slides...</p>
+        ) : (
+          <div className="space-y-3">
+            {getOrderedHeroItems().map((item, idx, arr) => {
+              const orderBadge = (
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    disabled={savingSlot === meta.slot}
-                    onClick={() => handleSaveDefaultSlideContent(meta.slot)}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-[#133C26] text-white text-xs font-bold hover:bg-[#1b5235] disabled:opacity-60 cursor-pointer"
+                    disabled={idx === 0 || savingOrder}
+                    onClick={() => moveHeroItem(idx, -1)}
+                    title="Move up"
+                    className="p-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 cursor-pointer"
                   >
-                    {savingSlot === meta.slot ? "Saving..." : "Save Content"}
+                    <ArrowUp className="w-3.5 h-3.5" />
                   </button>
-                  {custom && (
+                  <button
+                    type="button"
+                    disabled={idx === arr.length - 1 || savingOrder}
+                    onClick={() => moveHeroItem(idx, 1)}
+                    title="Move down"
+                    className="p-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-35 cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  {idx > 0 && (
                     <button
                       type="button"
-                      onClick={() => handleResetDefaultSlide(meta.slot)}
-                      className="px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-bold text-gray-700 hover:bg-white cursor-pointer"
+                      disabled={savingOrder}
+                      onClick={() => moveHeroItem(idx, "top")}
+                      title="Make Slide #1"
+                      className="px-2 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px] font-bold hover:bg-emerald-100 cursor-pointer"
                     >
-                      Reset
+                      Set #1
                     </button>
                   )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+              );
 
-      {/* Existing Banners List */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
-        <h3 className="text-base font-extrabold text-gray-900 mb-3">
-          Published Hero Banners ({banners.length})
-        </h3>
-        {loading ? (
-          <p className="text-sm text-gray-500">Loading banners...</p>
-        ) : banners.length === 0 ? (
-          <p className="text-sm text-gray-500">
-            No extra hero banners added yet. Use the form above to add a 4th banner slide (with background image + side image/GIF/video).
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {banners.map((b, idx) => (
-              <div
-                key={b.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-3.5 rounded-xl border border-gray-200 bg-gray-50/50"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-24 h-14 rounded-lg overflow-hidden shrink-0 border border-gray-200 flex items-center justify-center bg-gray-900"
-                    style={{
-                      background: b.bgImageUrl ? `url("${b.bgImageUrl}") center/cover no-repeat` : undefined,
-                    }}
-                  >
-                    {b.sideMediaUrl ? (
-                      b.sideMediaType === "video" ? (
-                        <video src={b.sideMediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
-                      ) : (
-                        <img src={b.sideMediaUrl} alt={b.title} className="w-full h-full object-cover" />
-                      )
-                    ) : (
-                      <ImageIcon className="w-5 h-5 text-white/70" />
+              if (item.kind === "default") {
+                const meta = item.meta;
+                const custom = defaultSlides[meta.slot];
+                const draft = defaultDrafts[meta.slot] || {};
+                const mediaUrl = custom?.sideMediaUrl || meta.fallbackImg;
+                const isVid = custom?.sideMediaType === "video" || isVideoUrl(mediaUrl);
+                const valOf = (k) => (draft[k] !== undefined ? draft[k] : (custom?.[k] || meta[k]));
+                const setField = (k, v) =>
+                  setDefaultDrafts((prev) => ({
+                    ...prev,
+                    [meta.slot]: { ...(prev[meta.slot] || {}), [k]: v },
+                  }));
+                const isEditing = editingDefaultSlot === meta.slot;
+                return (
+                  <div key={item.key} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+                    <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {orderBadge}
+                        <div className="w-24 h-14 rounded-lg overflow-hidden bg-gray-900 border border-gray-200 shrink-0">
+                          {isVid ? (
+                            <video src={mediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+                          ) : (
+                            <img src={mediaUrl} alt={meta.label} className="w-full h-full object-cover" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${idx === 0 ? "bg-[#133C26] text-white" : "bg-emerald-100 text-emerald-800"}`}>
+                              #{idx + 1}{idx === 0 ? " · First" : ""}
+                            </span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                              Default #{meta.slot}
+                            </span>
+                            <span className="text-sm font-extrabold text-gray-900 truncate">
+                              {valOf("title")}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {custom ? "Customized" : "Active"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 truncate mt-0.5">
+                            {valOf("eyebrow")} · Button: {valOf("ctaText")} · Media: {isVid ? "video" : "image"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-50">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{uploadingSlot === meta.slot ? "Uploading..." : "Upload"}</span>
+                          <input
+                            type="file"
+                            accept="image/*,video/mp4,video/webm,video/quicktime,.gif,.mp4,.webm,.mov"
+                            className="hidden"
+                            onChange={(e) => handleDefaultSlideUpload(meta.slot, valOf("title"), e.target.files?.[0])}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDefaultSlot(isEditing ? null : meta.slot)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                            isEditing
+                              ? "bg-[#133C26] text-white border-[#133C26]"
+                              : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>{isEditing ? "Close" : "Edit"}</span>
+                        </button>
+                        {custom && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetDefaultSlide(meta.slot)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isEditing && (
+                      <div className="border-t border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-600 mb-1">Eyebrow Tag</label>
+                            <input
+                              type="text"
+                              value={valOf("eyebrow")}
+                              onChange={(e) => setField("eyebrow", e.target.value)}
+                              placeholder="Eyebrow tag"
+                              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-600 mb-1">Headline Title</label>
+                            <input
+                              type="text"
+                              value={valOf("title")}
+                              onChange={(e) => setField("title", e.target.value)}
+                              placeholder="Headline title"
+                              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs font-semibold bg-white"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-600 mb-1">Subtitle Description</label>
+                          <textarea
+                            rows={2}
+                            value={valOf("subtitle")}
+                            onChange={(e) => setField("subtitle", e.target.value)}
+                            placeholder="Subtitle description"
+                            className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs bg-white resize-none"
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-600 mb-1">Button Text</label>
+                            <input
+                              type="text"
+                              value={valOf("ctaText")}
+                              onChange={(e) => setField("ctaText", e.target.value)}
+                              placeholder="Button text"
+                              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-600 mb-1">Corner Badge</label>
+                            <input
+                              type="text"
+                              value={valOf("badgeText")}
+                              onChange={(e) => setField("badgeText", e.target.value)}
+                              placeholder="Corner badge"
+                              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs bg-white"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingDefaultSlot(null)}
+                            className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-bold text-gray-700 hover:bg-white cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSlot === meta.slot}
+                            onClick={() => handleSaveDefaultSlideContent(meta.slot)}
+                            className="px-4 py-1.5 rounded-lg bg-[#133C26] text-white text-xs font-bold hover:bg-[#1b5235] disabled:opacity-60 cursor-pointer"
+                          >
+                            {savingSlot === meta.slot ? "Saving..." : "Save Content"}
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        Slide #{4 + idx}
-                      </span>
-                      <span className="font-extrabold text-sm text-gray-900 truncate">{b.title}</span>
-                      {b.isActive ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Active
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-bold text-gray-400">Hidden</span>
-                      )}
+                );
+              }
+
+              const b = item.banner;
+              const thumbUrl = b.bgImageUrl || b.sideMediaUrl || "";
+              const isThumbVid = isVideoUrl(thumbUrl);
+              return (
+                <div key={item.key} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+                  <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {orderBadge}
+                      <div
+                        className="w-24 h-14 rounded-lg overflow-hidden border border-gray-200 shrink-0 relative flex items-center justify-center"
+                        style={{
+                          background: thumbUrl && !isThumbVid
+                            ? `url("${thumbUrl}") center/cover no-repeat`
+                            : "linear-gradient(120deg, #9f0b0b 0%, #630505 100%)",
+                        }}
+                      >
+                        {thumbUrl && isThumbVid && (
+                          <video src={thumbUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${idx === 0 ? "bg-[#133C26] text-white" : "bg-emerald-100 text-emerald-800"}`}>
+                            #{idx + 1}{idx === 0 ? " · First" : ""}
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                            Custom Banner
+                          </span>
+                          <span className="text-sm font-extrabold text-gray-900 truncate">
+                            {b.title}
+                          </span>
+                          {b.isActive ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Active
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-bold text-gray-500 bg-gray-200 px-2 py-0.5 rounded-full">
+                              Hidden
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-gray-500 truncate mt-0.5">
+                          {b.subtitle || "Custom hero banner"} · Button: {b.ctaText || "Explore Now"} · Align: {b.textAlign || "center"}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-gray-500 truncate mt-0.5">
-                      {b.subtitle || "No subtitle"} · Button: {b.ctaText} · Media: {b.sideMediaType}
-                    </p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(b)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-bold hover:bg-gray-50 cursor-pointer"
+                      >
+                        {b.isActive ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        <span>{b.isActive ? "Hide" : "Show"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm({
+                            ...DEFAULT_FORM,
+                            ...b,
+                            textAlign: b.textAlign || "center",
+                          });
+                          if (typeof window !== "undefined") {
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B3C26] hover:bg-[#135235] text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(b.id)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(b)}
-                    className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-bold text-gray-700 hover:bg-white inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    {b.isActive ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    <span>{b.isActive ? "Hide" : "Show"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setForm(b)}
-                    className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-bold text-gray-700 hover:bg-white inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(b.id)}
-                    className="px-3 py-1.5 rounded-lg border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* Buyer Portal Full Page Background */}
+      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold text-gray-900">
+              Buyer Portal Full Page Background
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Customize the full page background behind the Buyer Portal (stored in Supabase).
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={savingPageTheme}
+              onClick={handleResetPageTheme}
+              className="px-3 py-1.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
+            >
+              Reset Default
+            </button>
+            <button
+              type="button"
+              disabled={savingPageTheme}
+              onClick={handleSavePageTheme}
+              className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+            >
+              {savingPageTheme ? "Saving..." : "Save Page Background"}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { key: "default", label: "Default Green" },
+            { key: "color", label: "Solid Color" },
+            { key: "gradient", label: "Gradient" },
+            { key: "image", label: "Full Background Image" },
+          ].map((mode) => (
+            <button
+              key={mode.key}
+              type="button"
+              onClick={() => setPageTheme((prev) => ({ ...prev, bgType: mode.key }))}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                pageTheme.bgType === mode.key
+                  ? "bg-[#174B35] text-white border-[#174B35]"
+                  : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+
+        {(pageTheme.bgType === "color" || pageTheme.bgType === "gradient") && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">
+                {pageTheme.bgType === "gradient" ? "Start Color" : "Background Color"}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={pageTheme.bgColor || "#F4FCEB"}
+                  onChange={(e) => setPageTheme((prev) => ({ ...prev, bgColor: e.target.value }))}
+                  className="h-9 w-12 rounded-lg border border-gray-300 cursor-pointer"
+                />
+                <input
+                  type="text"
+                  value={pageTheme.bgColor || "#F4FCEB"}
+                  onChange={(e) => setPageTheme((prev) => ({ ...prev, bgColor: e.target.value }))}
+                  className="flex-1 px-3 py-2 rounded-xl border border-gray-300 text-xs font-mono"
+                />
+              </div>
+            </div>
+            {pageTheme.bgType === "gradient" && (
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  End Color
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={pageTheme.bgGradientEnd || "#E6F6D5"}
+                    onChange={(e) => setPageTheme((prev) => ({ ...prev, bgGradientEnd: e.target.value }))}
+                    className="h-9 w-12 rounded-lg border border-gray-300 cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={pageTheme.bgGradientEnd || "#E6F6D5"}
+                    onChange={(e) => setPageTheme((prev) => ({ ...prev, bgGradientEnd: e.target.value }))}
+                    className="flex-1 px-3 py-2 rounded-xl border border-gray-300 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {pageTheme.bgType === "image" && (
+          <div className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-gray-800">Full Page Background Image</span>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-700 text-white text-xs font-bold cursor-pointer hover:bg-emerald-800">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{uploadingPageBg ? "Uploading..." : "Upload Image"}</span>
+                <input
+                  type="file"
+                  accept="image/*,.gif"
+                  className="hidden"
+                  onChange={(e) => handlePageBgUpload(e.target.files?.[0])}
+                />
+              </label>
+            </div>
+            <input
+              type="text"
+              value={pageTheme.bgImageUrl || ""}
+              onChange={(e) => setPageTheme((prev) => ({ ...prev, bgImageUrl: e.target.value }))}
+              placeholder="Or paste Background Image URL"
+              className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
+            />
+          </div>
+        )}
+
+        <div
+          className="h-14 rounded-xl border border-gray-200 flex items-center justify-center text-xs font-bold text-gray-700"
+          style={{
+            background:
+              pageTheme.bgType === "image" && pageTheme.bgImageUrl
+                ? `url("${pageTheme.bgImageUrl}") center/cover no-repeat`
+                : pageTheme.bgType === "color"
+                ? pageTheme.bgColor || "#F4FCEB"
+                : pageTheme.bgType === "gradient"
+                ? `linear-gradient(180deg, ${pageTheme.bgColor || "#F4FCEB"} 0%, ${pageTheme.bgGradientEnd || "#E6F6D5"} 100%)`
+                : "linear-gradient(180deg, #F4FCEB 0%, #E6F6D5 50%, #F1FAE8 100%)",
+          }}
+        >
+          Buyer Portal Background Preview
+        </div>
+
+        <div className="pt-3 border-t border-gray-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-gray-700 mb-1">
+              Section Headings Color (Explore Categories, Featured Products)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={pageTheme.headingColor || "#0B311E"}
+                onChange={(e) => setPageTheme((prev) => ({ ...prev, headingColor: e.target.value }))}
+                className="h-9 w-12 rounded-lg border border-gray-300 cursor-pointer"
+              />
+              <input
+                type="text"
+                value={pageTheme.headingColor || "#0B311E"}
+                onChange={(e) => setPageTheme((prev) => ({ ...prev, headingColor: e.target.value }))}
+                className="flex-1 px-3 py-2 rounded-xl border border-gray-300 text-xs font-mono"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-700 mb-1">
+              Category Card Border &amp; Hover Accent Color
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={pageTheme.accentColor || "#68B82B"}
+                onChange={(e) => setPageTheme((prev) => ({ ...prev, accentColor: e.target.value }))}
+                className="h-9 w-12 rounded-lg border border-gray-300 cursor-pointer"
+              />
+              <input
+                type="text"
+                value={pageTheme.accentColor || "#68B82B"}
+                onChange={(e) => setPageTheme((prev) => ({ ...prev, accentColor: e.target.value }))}
+                className="flex-1 px-3 py-2 rounded-xl border border-gray-300 text-xs font-mono"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
     </div>
   );
 }

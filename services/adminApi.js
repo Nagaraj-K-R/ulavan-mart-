@@ -176,3 +176,16 @@ export async function getAdminPayments() {
     method: "GET",
   });
 }
+
+export async function getAdminPlans() {
+  return apiFetch("/api/v1/admin/plans", {
+    method: "GET",
+  });
+}
+
+export async function updateAdminPlan(planId, payload = {}) {
+  return apiFetch(`/api/v1/admin/plans/${encodeURIComponent(planId)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}

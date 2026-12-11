@@ -565,14 +565,45 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   var canWriteReview = function (pid, data) {
     if (FRONTEND_PREVIEW_UNLOCK_REVIEWS) return true;
     if (S.reviewAccessByProduct && S.reviewAccessByProduct[pid]) return true;
+    if (S.enqIdByProduct && S.enqIdByProduct[pid]) return true;
+    var prodObj = P.find(function (x) { return String(x && x[0]) === String(pid); });
+    if (prodObj && prodObj[3]) {
+      if (S.pidBySeller && S.pidBySeller[prodObj[3]]) return true;
+      var sameSellerEnq = (S.enq || []).some(function (e) {
+        var ep = P.find(function (x) { return String(x && x[0]) === String(e && e[0]); });
+        return ep && String(ep[3] || "") === String(prodObj[3]);
+      });
+      if (sameSellerEnq) return true;
+    }
     var d = data || (window.__RV_DATA__ && window.__RV_DATA__[pid]);
     if (d && (d.canReview === true || d.reviewAllowed === true || d.reviewAccessGranted === true)) return true;
     return false;
   };
 
+  var refreshReviewUI = function (pid) {
+    if (document.getElementById("rv")) {
+      window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    }
+    if (S.page === "enquiries") {
+      render();
+    }
+  };
+
+  window.__toggleChatReview = function (pid, forceOpen) {
+    var box = document.getElementById("rv_comment");
+    if (box) window.__RV_DRAFT__ = box.value;
+    var next = typeof forceOpen === "boolean" ? forceOpen : !window.__CHAT_REVIEW_OPEN__;
+    if (next && !canWriteReview(pid)) {
+      return toast("Rate & Review opens once the seller marks your product as delivered in this chat.");
+    }
+    window.__CHAT_REVIEW_OPEN__ = next;
+    if (next && !window.__RV_STEP__) window.__RV_STEP__ = 1;
+    render();
+  };
+
   window.__setReviewStar = function (pid, n) {
     window.__REVIEW_STAR__ = n;
-    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    refreshReviewUI(pid);
   };
 
   window.__setReviewStep = function (pid, step) {
@@ -580,7 +611,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (box) window.__RV_DRAFT__ = box.value;
     var s = Math.max(1, Math.min(3, Number(step || 1)));
     window.__RV_STEP__ = s;
-    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    refreshReviewUI(pid);
     if (s === 3) {
       setTimeout(function () {
         var ta = document.getElementById("rv_comment");
@@ -601,7 +632,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var files = Array.prototype.slice.call(fileList, 0, remaining);
     window.__RV_UPLOADING__ = true;
-    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    refreshReviewUI(pid);
 
     for (var i = 0; i < files.length; i++) {
       var upRes = await B.uploadReviewImage(files[i]).catch(function () { return null; });
@@ -614,14 +645,14 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
     window.__RV_IMAGES__ = existing.slice(0, 4);
     window.__RV_UPLOADING__ = false;
-    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    refreshReviewUI(pid);
   };
 
   window.__removeReviewImage = function (pid, idx) {
     var imgs = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__.slice() : [];
     imgs.splice(idx, 1);
     window.__RV_IMAGES__ = imgs;
-    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    refreshReviewUI(pid);
   };
 
   window.__stopReviewCamera = function () {
@@ -759,7 +790,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       var blob = await res.blob();
       var file = new File([blob], "camera-review-" + Date.now() + ".jpg", { type: "image/jpeg" });
       window.__RV_UPLOADING__ = true;
-      window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+      refreshReviewUI(pid);
       var upRes = await B.uploadReviewImage(file).catch(function () { return null; });
       existing.push(upRes && upRes.success && upRes.url ? upRes.url : dataUrl);
     } catch (e) {
@@ -767,7 +798,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     window.__RV_IMAGES__ = existing.slice(0, 4);
     window.__RV_UPLOADING__ = false;
-    window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
+    refreshReviewUI(pid);
   };
 
   window.__openReviewPhoto = function (url) {
@@ -846,25 +877,98 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (comment.length < 3) {
       return toast("Please write a review comment (at least 3 characters).");
     }
+    var submitPid = pid;
+    if (!(S.reviewAccessByProduct && S.reviewAccessByProduct[pid])) {
+      var prodRow = P.find(function (x) { return String(x && x[0]) === String(pid); });
+      var sid = prodRow ? String(prodRow[3] || "") : "";
+      if (sid && S.reviewAccessByProduct) {
+        var unlockedSameSellerPid = Object.keys(S.reviewAccessByProduct).find(function (k) {
+          if (!S.reviewAccessByProduct[k]) return false;
+          var kp = P.find(function (x) { return String(x && x[0]) === String(k); });
+          return kp && String(kp[3] || "") === sid;
+        });
+        if (unlockedSameSellerPid) submitPid = unlockedSameSellerPid;
+      }
+    }
     toast("Submitting feedback...");
-    var res = await B.submitReview(pid, { rating: rating, comment: comment, images: images }).catch(function () { return null; });
+    var res = await B.submitReview(submitPid, { rating: rating, comment: comment, images: images }).catch(function () { return null; });
     if (res && res.success) {
-      cacheUploadedImages(pid, rating, comment, images);
+      cacheUploadedImages(submitPid, rating, comment, images);
       toast("Feedback submitted successfully! Thanks for your review.");
       window.__RV_DRAFT__ = "";
       window.__RV_WRITE_OPEN__ = false;
+      window.__CHAT_REVIEW_OPEN__ = false;
       window.__RV_STEP__ = 1;
       window.__RV_IMAGES__ = [];
       window.__REVIEW_STAR__ = 5;
-      var payload = res.raw || res;
-      if (payload && Array.isArray(payload.reviews)) {
-        window.__paintReviewsUI(pid, payload);
-      } else {
-        await window.__renderLiveReviews(pid, true);
-      }
+      await window.__renderLiveReviews(pid, true);
+      if (S.page === "enquiries") render();
     } else {
       toast((res && res.error) || "Could not submit review. Please try again.");
     }
+  };
+
+  window.__buildWriteReviewBoxHtml = function (pid, onCancelCall) {
+    var safePid = String(pid).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    var curStar = window.__REVIEW_STAR__ || 5;
+    var attachedImgs = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__ : [];
+    var isUploading = Boolean(window.__RV_UPLOADING__);
+    var cancelHandler = onCancelCall || "";
+
+    var starCols = [1, 2, 3, 4, 5].map(function (n) {
+      var isSel = n <= curStar;
+      return (
+        '<button type="button" aria-label="' + n + ' stars" onclick="window.__setReviewStar(\'' + safePid + '\', ' + n + ')" style="background:transparent;border:none;padding:2px 4px;cursor:pointer;line-height:1;transition:transform 0.12s">' +
+          '<span style="color:' + (isSel ? "#F59E0B" : "#D1D5DB") + ';font-size:28px">★</span>' +
+        '</button>'
+      );
+    }).join("");
+
+    var thumbsHtml = attachedImgs.map(function (url, idx) {
+      return (
+        '<div class="rv-photo-tile">' +
+          '<img src="' + esc(url) + '" alt="Selected review photo">' +
+          '<button type="button" class="rv-photo-remove" aria-label="Remove photo" onclick="window.__removeReviewImage(\'' + safePid + '\', ' + idx + ')">✕</button>' +
+        '</div>'
+      );
+    }).join("");
+
+    var cameraSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
+    var gallerySvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+
+    var sourceBtnsHtml = attachedImgs.length < 4
+      ? (
+        '<div class="rv-upload-split" style="margin-bottom:0">' +
+          '<button type="button" class="rv-source-btn" onclick="window.__openReviewCamera(\'' + safePid + '\')">' +
+            cameraSvg + '<span>Camera</span>' +
+          '</button>' +
+          '<label class="rv-source-btn">' +
+            '<input type="file" accept="image/*" multiple style="display:none" onchange="window.__handleReviewFiles(\'' + safePid + '\', this.files)">' +
+            gallerySvg + '<span>' + (isUploading ? "Uploading..." : "Gallery") + '</span>' +
+          '</label>' +
+          '<input id="rv-cam-fallback" type="file" accept="image/*" capture="environment" style="display:none" onchange="window.__handleReviewFiles(\'' + safePid + '\', this.files)">' +
+        '</div>'
+      )
+      : '<span style="font-size:12px;color:#4B5563">4/4 photos attached</span>';
+
+    return (
+      '<div id="rv-write-box" class="rv-write-box">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
+          '<span style="color:#152B1E;font-size:13px;font-weight:700">Rate &amp; Review</span>' +
+          '<span style="font-size:12px;font-weight:700;color:#174B35">' + curStar + ' ★</span>' +
+        '</div>' +
+        '<div id="rv-star-picker" style="display:flex;align-items:center;gap:4px;margin-bottom:10px">' + starCols + '</div>' +
+        '<textarea id="rv_comment" class="rv-comment-input" rows="3" oninput="window.__RV_DRAFT__=this.value" onfocus="this.style.borderColor=\'#174B35\';this.style.background=\'#FFFFFF\';this.style.boxShadow=\'0 0 0 3px rgba(23,75,53,0.08)\'" onblur="this.style.borderColor=\'#CFE3C4\';this.style.background=\'#F8FBF6\';this.style.boxShadow=\'none\'" style="width:100%;box-sizing:border-box;border-radius:14px;border:1.5px solid #CFE3C4;background:#F8FBF6;padding:12px 14px;font-size:13.5px;line-height:1.5;color:#152B1E;resize:none;outline:none;transition:border-color 0.18s,background 0.18s,box-shadow 0.18s" placeholder="Share your experience with this seller, product quality, and delivery...">' + esc(window.__RV_DRAFT__ || "") + '</textarea>' +
+        (thumbsHtml ? '<div class="rv-photo-grid" style="margin-top:8px">' + thumbsHtml + '</div>' : '') +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+          sourceBtnsHtml +
+          '<div style="display:flex;gap:6px;flex-shrink:0;margin-left:auto">' +
+            (cancelHandler ? '<button type="button" class="rv-btn-sm" onclick="' + cancelHandler + '">Cancel</button>' : '') +
+            '<button type="button" class="rv-btn-sm primary" onclick="window.__postProductReview(\'' + safePid + '\')">Submit</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
   };
 
   window.__paintReviewsUI = function (pid, data) {
@@ -991,113 +1095,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       );
     };
 
-    var curStar = window.__REVIEW_STAR__ || 5;
-    var curStep = Number(window.__RV_STEP__ || 1);
-    var attachedImgs = Array.isArray(window.__RV_IMAGES__) ? window.__RV_IMAGES__ : [];
-    var isUploading = Boolean(window.__RV_UPLOADING__);
-    var starLabels = { 1: "Very Bad", 2: "Bad", 3: "Ok-Ok", 4: "Good", 5: "Very Good" };
-    var starFeedback = curStar >= 4
-      ? "We are glad you loved the product!"
-      : curStar === 3
-      ? "Thanks! Share photos or feedback in the next step."
-      : "We are sorry to hear that. Let us know what can be improved.";
-
-    var writeBoxHtml = "";
-    if (hasAccess) {
-      var tabsHtml =
-        '<div class="rv-tabs-bar">' +
-          [
-            { n: 1, label: "1. Rating" },
-            { n: 2, label: "2. Photos" },
-            { n: 3, label: "3. Comment" }
-          ].map(function (st) {
-            var cls = curStep === st.n ? " active" : curStep > st.n ? " done" : "";
-            return (
-              '<button type="button" class="rv-tab-btn' + cls + '" onclick="window.__setReviewStep(\'' + safePid + '\', ' + st.n + ')">' +
-                (curStep > st.n ? '✓ ' : '') + st.label +
-              '</button>'
-            );
-          }).join("") +
-        '</div>';
-
-      var stepBodyHtml = "";
-      if (curStep === 1) {
-        var starCols = [1, 2, 3, 4, 5].map(function (n) {
-          var isSel = n <= curStar;
-          return (
-            '<button type="button" class="rv-star-col' + (n === curStar ? ' selected' : '') + '" onclick="window.__setReviewStar(\'' + safePid + '\', ' + n + ')">' +
-              '<span class="rv-star-glyph" style="color:' + (isSel ? "#F59E0B" : "#D1D5DB") + '">★</span>' +
-              '<span class="rv-star-label">' + starLabels[n] + '</span>' +
-            '</button>'
-          );
-        }).join("");
-
-        stepBodyHtml =
-          '<div id="rv-star-picker" class="rv-stars-row">' + starCols + '</div>' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
-            '<span style="font-size:12px;color:#4B5563">' + starFeedback + '</span>' +
-            '<div style="display:flex;gap:6px;flex-shrink:0">' +
-              '<button type="button" class="rv-btn-sm" onclick="window.__toggleWriteReview(\'' + safePid + '\', false)">Cancel</button>' +
-              '<button type="button" class="rv-btn-sm primary" onclick="window.__setReviewStep(\'' + safePid + '\', 2)">Next</button>' +
-            '</div>' +
-          '</div>';
-      } else if (curStep === 2) {
-        var thumbsHtml = attachedImgs.map(function (url, idx) {
-          return (
-            '<div class="rv-photo-tile">' +
-              '<img src="' + esc(url) + '" alt="Selected review photo">' +
-              '<button type="button" class="rv-photo-remove" aria-label="Remove photo" onclick="window.__removeReviewImage(\'' + safePid + '\', ' + idx + ')">✕</button>' +
-            '</div>'
-          );
-        }).join("");
-
-        var cameraSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
-        var gallerySvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
-
-        var sourceBtnsHtml = attachedImgs.length < 4
-          ? (
-            '<div class="rv-upload-split">' +
-              '<button type="button" class="rv-source-btn" onclick="window.__openReviewCamera(\'' + safePid + '\')">' +
-                cameraSvg + '<span>Camera</span>' +
-              '</button>' +
-              '<label class="rv-source-btn">' +
-                '<input type="file" accept="image/*" multiple style="display:none" onchange="window.__handleReviewFiles(\'' + safePid + '\', this.files)">' +
-                gallerySvg + '<span>' + (isUploading ? "Uploading..." : "Gallery") + '</span>' +
-              '</label>' +
-              '<input id="rv-cam-fallback" type="file" accept="image/*" capture="environment" style="display:none" onchange="window.__handleReviewFiles(\'' + safePid + '\', this.files)">' +
-            '</div>'
-          )
-          : '<div style="font-size:12px;color:#4B5563;margin-bottom:8px">Maximum 4 photos attached.</div>';
-
-        stepBodyHtml =
-          sourceBtnsHtml +
-          (thumbsHtml ? '<div class="rv-photo-grid">' + thumbsHtml + '</div>' : '') +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
-            '<button type="button" class="rv-btn-sm" onclick="window.__setReviewStep(\'' + safePid + '\', 1)">Back</button>' +
-            '<span style="font-size:11.5px;color:#64748B">' + attachedImgs.length + '/4 photos</span>' +
-            '<button type="button" class="rv-btn-sm primary" onclick="window.__setReviewStep(\'' + safePid + '\', 3)">' + (attachedImgs.length > 0 ? "Next" : "Skip") + '</button>' +
-          '</div>';
-      } else {
-        stepBodyHtml =
-          '<textarea id="rv_comment" class="rv-comment-input" rows="2" placeholder="Write your review about product quality and packaging...">' + esc(window.__RV_DRAFT__ || "") + '</textarea>' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">' +
-            '<span style="font-size:12px;color:#4B5563">' + curStar + '★ ' + starLabels[curStar] + ' · ' + attachedImgs.length + ' ' + (attachedImgs.length === 1 ? "photo" : "photos") + '</span>' +
-            '<div style="display:flex;gap:6px;flex-shrink:0">' +
-              '<button type="button" class="rv-btn-sm" onclick="window.__setReviewStep(\'' + safePid + '\', 2)">Back</button>' +
-              '<button type="button" class="rv-btn-sm primary" onclick="window.__postProductReview(\'' + safePid + '\')">Submit</button>' +
-            '</div>' +
-          '</div>';
-      }
-
-      writeBoxHtml =
-        '<div id="rv-write-box" class="rv-write-box">' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
-            '<span style="color:#152B1E;font-size:13px;font-weight:700">Rate &amp; Review</span>' +
-          '</div>' +
-          tabsHtml +
-          stepBodyHtml +
-        '</div>';
-    }
+    var writeBoxHtml = hasAccess ? window.__buildWriteReviewBoxHtml(pid) : "";
 
     var peopleIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#1C8B48"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>';
     var chatIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#1C8B48"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM7 9h10v2H7V9zm6 5H7v-2h6v2zm4-6H7V6h10v2z"/></svg>';
@@ -1105,6 +1103,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var lockIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#156D3B" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
     var prodObj = P.find(function (x) { return x[0] == pid; });
+    var sellerInfo = prodObj && prodObj[3] && typeof SEL !== "undefined" ? SEL[prodObj[3]] : null;
+    var sellerLabel = sellerInfo && sellerInfo[0] ? String(sellerInfo[0]) : "";
     var hasEnqForProduct = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]) || Boolean(prodObj && S.pidBySeller && S.pidBySeller[prodObj[3]]);
     var ctaBannerHtml = hasAccess
       ? ""
@@ -1131,10 +1131,34 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       ? '<span class="rv-sample-tag" style="color:#15803D;background:#ECFDF5;border:1px solid #A7F3D0">✓ Verified Buyer</span>'
       : '<span class="rv-sample-tag" style="color:#4E6D45">Delivery Required to Review</span>';
 
+    var sellerIdVal = prodObj && prodObj[3] ? String(prodObj[3]) : "";
+    var sellerProdsCount = sellerIdVal
+      ? P.filter(function (row) { return row && String(row[3] || "") === sellerIdVal; }).length
+      : 0;
+    var safeSid = sellerIdVal.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    var sellerTypeLabel = sellerInfo && sellerInfo[1] ? String(sellerInfo[1]) : "Verified Seller";
+    var sellerLocLabel = sellerInfo && sellerInfo[2] ? String(sellerInfo[2]) : "India";
+    var sellerDetailsCardHtml = sellerIdVal
+      ? (
+        '<div style="margin-top:16px;padding-top:14px;border-top:1px solid #E5EFE0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+          '<div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">' +
+            '<div style="width:40px;height:40px;border-radius:12px;background:#EBF8E1;border:1px solid #C5E8A7;color:#174B35;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;flex-shrink:0">' +
+              esc((sellerLabel || "S").charAt(0).toUpperCase()) +
+            '</div>' +
+            '<div style="min-width:0">' +
+              '<div style="font-size:14px;font-weight:800;color:#0B311E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(sellerLabel || "Verified Seller") + '</div>' +
+              '<div style="font-size:12px;color:#586B5E;margin-top:2px">' + esc(sellerTypeLabel) + ' · ' + esc(sellerLocLabel) + ' · ' + sellerProdsCount + ' ' + (sellerProdsCount === 1 ? "Product" : "Products") + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<button type="button" class="btn-primary-green" style="padding:8px 16px;font-size:12.5px;border-radius:999px;flex-shrink:0" onclick="window.__openSellerProductsPage(\'' + safeSid + '\')">Products (' + sellerProdsCount + ') →</button>' +
+        '</div>'
+      )
+      : "";
+
     var leftCardHtml =
       '<div class="rv-card">' +
         '<div class="rv-head">' +
-          '<h3 class="rv-title">' + peopleIcon + '<span>Customer Ratings &amp; Reviews</span></h3>' +
+          '<h3 class="rv-title">' + peopleIcon + '<span>Seller Ratings &amp; Reviews' + (sellerLabel ? ' · ' + esc(sellerLabel) : '') + '</span></h3>' +
           '<div class="rv-actions">' + headerWriteActionHtml + '</div>' +
         '</div>' +
         writeBoxHtml +
@@ -1146,6 +1170,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           '</div>' +
           '<div>' + barsHtml + '</div>' +
         '</div>' +
+        sellerDetailsCardHtml +
       '</div>';
 
     var rightCardHtml = "";
@@ -1171,14 +1196,14 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
       var allListHtml = sortedReviews.length > 0
         ? sortedReviews.map(function (item) { return renderReviewItem(item.r, item.idx); }).join("")
-        : '<div style="padding:24px;border:1px dashed #CBD5E1;border-radius:14px;text-align:center;color:#586B5E;font-size:13px;background:#F8FAF6">No product reviews yet.</div>';
+        : '<div style="padding:24px;border:1px dashed #CBD5E1;border-radius:14px;text-align:center;color:#586B5E;font-size:13px;background:#F8FAF6">No seller reviews yet.</div>';
 
       rightCardHtml =
         '<div id="rv-all-panel" class="rv-card">' +
           '<div class="rv-head">' +
-            '<h3 class="rv-title">' + chatIcon + '<span>Product Reviews</span></h3>' +
+            '<h3 class="rv-title">' + chatIcon + '<span>Seller Reviews</span></h3>' +
             '<div class="rv-actions">' +
-              '<select class="rv-sort-select" aria-label="Sort product reviews" onchange="window.__setReviewSort(\'' + safePid + '\', this.value)">' +
+              '<select class="rv-sort-select" aria-label="Sort seller reviews" onchange="window.__setReviewSort(\'' + safePid + '\', this.value)">' +
                 '<option value="latest"' + (sortKey === "latest" ? " selected" : "") + '>Latest First</option>' +
                 '<option value="highest"' + (sortKey === "highest" ? " selected" : "") + '>Highest Rated</option>' +
                 '<option value="lowest"' + (sortKey === "lowest" ? " selected" : "") + '>Lowest Rated</option>' +
@@ -1193,12 +1218,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     } else {
       var rightLiveListHtml = reviews.length > 0
         ? reviews.slice(0, 3).map(function (r, idx) { return renderReviewItem(r, idx); }).join("")
-        : '<div style="padding:22px;border:1px dashed #CBD5E1;border-radius:14px;text-align:center;color:#586B5E;font-size:13px;background:#F8FAF6">No buyer reviews yet.</div>';
+        : '<div style="padding:22px;border:1px dashed #CBD5E1;border-radius:14px;text-align:center;color:#586B5E;font-size:13px;background:#F8FAF6">No seller reviews yet.</div>';
 
       rightCardHtml =
         '<div class="rv-card">' +
           '<div class="rv-head" style="margin-bottom:10px">' +
-            '<h3 class="rv-title">' + chatIcon + '<span>Buyer Reviews</span></h3>' +
+            '<h3 class="rv-title">' + chatIcon + '<span>Seller Reviews</span></h3>' +
           '</div>' +
           '<div>' + rightLiveListHtml + '</div>' +
           (reviews.length > 0
@@ -1224,9 +1249,74 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       window.__REVIEW_STAR__ = 5;
     }
     window.__paintReviewsUI(pid, window.__RV_DATA__[pid] || { averageRating: 0, totalCount: 0, reviews: [] });
-    var res = await B.fetchReviews(pid).catch(function () { return null; });
-    if (res && res.success) {
-      window.__paintReviewsUI(pid, res.raw || res);
+
+    var prodRow = P.find(function (row) { return String(row && row[0]) === String(pid); });
+    var sid = prodRow ? String(prodRow[3] || "") : "";
+    var sellerPids = sid
+      ? P.filter(function (row) { return row && String(row[3] || "") === sid; }).map(function (row) { return String(row[0]); })
+      : [String(pid)];
+    if (sellerPids.indexOf(String(pid)) === -1) sellerPids.unshift(String(pid));
+
+    var responses = await Promise.all(
+      sellerPids.map(function (spid) {
+        return B.fetchReviews(spid).catch(function () { return null; });
+      })
+    );
+
+    var mergedReviews = [];
+    var seenIds = {};
+    var anyAccess = false;
+    var hadSuccess = false;
+    responses.forEach(function (res) {
+      if (!res || !res.success) return;
+      hadSuccess = true;
+      var d = res.raw || res.data || res;
+      if (d && d.hasReviewAccess) anyAccess = true;
+      var list = d && Array.isArray(d.reviews) ? d.reviews : [];
+      list.forEach(function (r) {
+        var rid = r && (r.id || r._id);
+        var dedupKey = rid ? String(rid) : JSON.stringify([r.buyerName || "", r.rating || 0, r.comment || "", r.createdAt || ""]);
+        if (!seenIds[dedupKey]) {
+          seenIds[dedupKey] = true;
+          mergedReviews.push(r);
+        }
+      });
+    });
+
+    if (hadSuccess) {
+      mergedReviews.sort(function (a, b) {
+        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      });
+      var counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+      var sumStars = 0;
+      mergedReviews.forEach(function (r) {
+        var st = Math.max(1, Math.min(5, Math.round(Number(r.rating || 0))));
+        counts[st] = (counts[st] || 0) + 1;
+        sumStars += Number(r.rating || 0);
+      });
+      var totalCount = mergedReviews.length;
+      var averageRating = totalCount > 0 ? Number((sumStars / totalCount).toFixed(1)) : 0;
+      var distribution = [5, 4, 3, 2, 1].map(function (st) {
+        return {
+          star: st,
+          count: counts[st],
+          percent: totalCount > 0 ? Math.round((counts[st] / totalCount) * 100) : 0,
+        };
+      });
+      var mergedPayload = {
+        averageRating: averageRating,
+        totalCount: totalCount,
+        distribution: distribution,
+        reviews: mergedReviews,
+        hasReviewAccess: anyAccess,
+      };
+      sellerPids.forEach(function (spid) {
+        window.__RV_DATA__[spid] = mergedPayload;
+        window.__LIVE_RT__ = window.__LIVE_RT__ || {};
+        window.__LIVE_RT__[spid] = [averageRating, totalCount];
+        if (typeof RT !== "undefined") RT[spid] = [averageRating, totalCount];
+      });
+      window.__paintReviewsUI(pid, mergedPayload);
     }
   };
 
@@ -1433,9 +1523,63 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     );
   };
 
+  var applyBuyerPageTheme = function () {
+    var pt = window.__LIVE_PAGE_THEME__;
+    if (!document || !document.body) return;
+    var styleId = "pibiCustomThemeVars";
+    var customStyleEl = document.getElementById(styleId);
+    if (pt && (pt.headingColor || pt.accentColor)) {
+      var cssRules = [];
+      if (pt.headingColor) {
+        cssRules.push(".sx h3 { color: " + pt.headingColor + " !important; }");
+      }
+      if (pt.accentColor) {
+        cssRules.push(".pibi-cat-pill { border-bottom-color: " + pt.accentColor + " !important; }");
+        cssRules.push(".pibi-cat-card:hover .pibi-cat-circle { border-color: " + pt.accentColor + " !important; }");
+        cssRules.push(".pibi-cat-card:hover .pibi-cat-pill { border-color: " + pt.accentColor + " !important; background: color-mix(in srgb, " + pt.accentColor + " 14%, #FFFFFF) !important; }");
+        cssRules.push(".product-card { border-color: color-mix(in srgb, " + pt.accentColor + " 45%, #FFFFFF) !important; }");
+        cssRules.push(".product-card:hover { border-color: " + pt.accentColor + " !important; }");
+      }
+      if (!customStyleEl) {
+        customStyleEl = document.createElement("style");
+        customStyleEl.id = styleId;
+        document.head.appendChild(customStyleEl);
+      }
+      customStyleEl.textContent = cssRules.join("\n");
+    } else if (customStyleEl) {
+      customStyleEl.remove();
+    }
+
+    if (!pt || pt.bgType === "default") {
+      document.body.style.removeProperty("background");
+      document.body.style.removeProperty("background-size");
+      document.body.style.removeProperty("background-attachment");
+      return;
+    }
+    if (pt.bgType === "image" && pt.bgImageUrl) {
+      document.body.style.setProperty(
+        "background",
+        'url("' + esc(pt.bgImageUrl) + '") center/cover fixed no-repeat',
+        "important"
+      );
+      document.body.style.setProperty("background-size", "cover", "important");
+      document.body.style.setProperty("background-attachment", "fixed", "important");
+    } else if (pt.bgType === "color" && pt.bgColor) {
+      document.body.style.setProperty("background", pt.bgColor, "important");
+    } else if (pt.bgType === "gradient") {
+      document.body.style.setProperty(
+        "background",
+        "linear-gradient(180deg, " + (pt.bgColor || "#F4FCEB") + " 0%, " + (pt.bgGradientEnd || "#E6F6D5") + " 100%)",
+        "important"
+      );
+      document.body.style.setProperty("background-attachment", "fixed", "important");
+    }
+  };
+
   var origRenderFn = window.render;
   window.render = function () {
     if (typeof origRenderFn === "function") origRenderFn.apply(this, arguments);
+    applyBuyerPageTheme();
     if (S.page === "home" && S._hydrated) {
       var vRoot = document.getElementById("v");
       var heroEl = vRoot ? vRoot.querySelector(".hero") : null;
@@ -1463,99 +1607,123 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           var custom = defSlides[String(slot)];
           return (custom && custom[field]) ? custom[field] : fallback;
         };
+        var slideHtmlMap = {};
+        slideHtmlMap["default:1"] =
+          '<div class="hero-slide">' +
+            '<div class="hero-content">' +
+              '<span class="hero-eyebrow">' + esc(defVal(1, "eyebrow", "Centralized Agricultural Marketplace")) + '</span>' +
+              '<h1 class="hero-title">' + esc(defVal(1, "title", "Farm-Fresh Produce. Direct From Producers.")) + '</h1>' +
+              '<p class="hero-subtitle">' + esc(defVal(1, "subtitle", "Discover verified agricultural produce and certified organic products with transparent origin, quality grade, and MOQ.")) + '</p>' +
+              '<div class="hero-actions">' +
+                '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'agri\')">' + esc(defVal(1, "ctaText", "Agricultural Products →")) + '</button>' +
+                '<button type="button" class="hero-link hero-link-btn" onclick="window.__filterHeroCat(\'organic\')">Organic Products ›</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="hero-media">' + curveSvg +
+              renderDefMedia(1, "/images/pibi/hero-1.jpg", "Farm-Fresh Produce") +
+              '<div class="hero-badge">' + esc(defVal(1, "badgeText", "Origin & Grade Verified")) + '</div>' +
+            '</div>' +
+          '</div>';
+        slideHtmlMap["default:2"] =
+          '<div class="hero-slide">' +
+            '<div class="hero-content">' +
+              '<span class="hero-eyebrow">' + esc(defVal(2, "eyebrow", "Raw Materials & Derived Ingredients")) + '</span>' +
+              '<h2 class="hero-title">' + esc(defVal(2, "title", "Source Raw Materials. Power Your Production.")) + '</h2>' +
+              '<p class="hero-subtitle">' + esc(defVal(2, "subtitle", "Find graded grains, flours, spices, starches, and natural ingredients for food processing, baking, and manufacturing.")) + '</p>' +
+              '<div class="hero-actions">' +
+                '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'raw\')">' + esc(defVal(2, "ctaText", "Raw Materials →")) + '</button>' +
+                '<button type="button" class="hero-link hero-link-btn" onclick="window.__filterHeroCat(\'derived\')">Derived Ingredients ›</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="hero-media">' + curveSvg +
+              renderDefMedia(2, "/images/pibi/hero-2.jpg", "Source Raw Materials") +
+              '<div class="hero-badge">' + esc(defVal(2, "badgeText", "For Processing & Baking")) + '</div>' +
+            '</div>' +
+          '</div>';
+        slideHtmlMap["default:3"] =
+          '<div class="hero-slide">' +
+            '<div class="hero-content">' +
+              '<span class="hero-eyebrow">' + esc(defVal(3, "eyebrow", "Value-Added & Direct Connections")) + '</span>' +
+              '<h2 class="hero-title">' + esc(defVal(3, "title", "Value-Added Products. Connect With Sellers.")) + '</h2>' +
+              '<p class="hero-subtitle">' + esc(defVal(3, "subtitle", "Explore millet-based foods, cold-pressed oils, and FSSAI-certified finished goods—evaluate specs and approach Sellers directly.")) + '</p>' +
+              '<div class="hero-actions">' +
+                '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'value\')">' + esc(defVal(3, "ctaText", "Value-Added Products →")) + '</button>' +
+                '<button type="button" class="hero-link hero-link-btn" onclick="go(\'access\')">Buyer Access Plan ›</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="hero-media">' + curveSvg +
+              renderDefMedia(3, "/images/pibi/hero-3.jpg", "Value-Added Products") +
+              '<div class="hero-badge">' + esc(defVal(3, "badgeText", "Direct Buyer-Seller Connect")) + '</div>' +
+            '</div>' +
+          '</div>';
+        var extraBanners = Array.isArray(window.__LIVE_HERO_BANNERS__) ? window.__LIVE_HERO_BANNERS__ : [];
+        var allKeys = ["default:1", "default:2", "default:3"];
+        extraBanners.forEach(function (b) {
+          var isBgVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(String(b.bgImageUrl || ""));
+          var bgStyle = b.bgImageUrl && !isBgVideo
+            ? 'background-image:url(\'' + esc(b.bgImageUrl) + '\');background-size:cover;background-position:center;'
+            : 'background:linear-gradient(120deg,#1a4d2b 0%,#0f2e19 100%);';
+          var bgVideoHtml = isBgVideo
+            ? '<video class="hero-bg-video" src="' + esc(b.bgImageUrl) + '" autoplay loop muted playsinline></video>'
+            : '';
+          var txtCol = esc(b.textColor || "#FFFFFF");
+          var catArg = String(b.ctaCategory || "").replace(/'/g, "\\'");
+          var btnClick = catArg
+            ? "window.__filterHeroCat('" + catArg + "')"
+            : "go('discover')";
+          var sideHtml = "";
+          if (b.sideMediaUrl) {
+            if (b.sideMediaType === "video" || /\.(mp4|webm|mov)(\?.*)?$/i.test(String(b.sideMediaUrl))) {
+              sideHtml = '<div class="hero-media-custom"><video class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" autoplay loop muted playsinline></video></div>';
+            } else {
+              sideHtml = '<div class="hero-media-custom"><img class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" alt="' + esc(b.title || "Banner") + '" /></div>';
+            }
+          }
+          var txtAlign = b.textAlign === "left" ? "left" : b.textAlign === "right" ? "right" : "center";
+          var alignItems = b.textAlign === "left" ? "flex-start" : b.textAlign === "right" ? "flex-end" : "center";
+          var bKey = "banner:" + b.id;
+          allKeys.push(bKey);
+          slideHtmlMap[bKey] =
+            '<div class="hero-slide hero-slide-custom" style="' + bgStyle + '">' +
+              bgVideoHtml +
+              '<div class="hero-content hero-content-custom" style="text-align:' + txtAlign + ';align-items:' + alignItems + '">' +
+                '<h2 class="hero-title" style="color:' + txtCol + '">' + esc(b.title || "") + '</h2>' +
+                (b.subtitle ? '<p class="hero-subtitle" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
+                '<div class="hero-actions">' +
+                  '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(b.ctaText || "Explore Now") + '</button>' +
+                '</div>' +
+              '</div>' +
+              sideHtml +
+            '</div>';
+        });
+        var savedOrder = window.__LIVE_PAGE_THEME__ && Array.isArray(window.__LIVE_PAGE_THEME__.slideOrder)
+          ? window.__LIVE_PAGE_THEME__.slideOrder
+          : [];
+        var orderedKeys = [];
+        var seenKeys = {};
+        savedOrder.forEach(function (k) {
+          if (slideHtmlMap[k] && !seenKeys[k]) {
+            orderedKeys.push(k);
+            seenKeys[k] = true;
+          }
+        });
+        allKeys.forEach(function (k) {
+          if (slideHtmlMap[k] && !seenKeys[k]) {
+            orderedKeys.push(k);
+            seenKeys[k] = true;
+          }
+        });
+        var orderedSlidesHtml = orderedKeys.map(function (k) { return slideHtmlMap[k]; }).join("");
         heroWrap.innerHTML =
           '<div class="hero-carousel" onmouseenter="window.__PIBI_HERO_PAUSED__=true" onmouseleave="window.__PIBI_HERO_PAUSED__=false">' +
             '<div class="hero-track" id="pibiHeroTrack" style="transform:translateX(-' + (curSlide * 100) + '%)">' +
-              '<div class="hero-slide">' +
-                '<div class="hero-content">' +
-                  '<span class="hero-eyebrow">' + esc(defVal(1, "eyebrow", "Centralized Agricultural Marketplace")) + '</span>' +
-                  '<h1 class="hero-title">' + esc(defVal(1, "title", "Farm-Fresh Produce. Direct From Producers.")) + '</h1>' +
-                  '<p class="hero-subtitle">' + esc(defVal(1, "subtitle", "Discover verified agricultural produce and certified organic products with transparent origin, quality grade, and MOQ.")) + '</p>' +
-                  '<div class="hero-actions">' +
-                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'agri\')">' + esc(defVal(1, "ctaText", "Agricultural Products →")) + '</button>' +
-                    '<button type="button" class="hero-link hero-link-btn" onclick="window.__filterHeroCat(\'organic\')">Organic Products ›</button>' +
-                  '</div>' +
-                '</div>' +
-                '<div class="hero-media">' + curveSvg +
-                  renderDefMedia(1, "/images/pibi/hero-1.jpg", "Farm-Fresh Produce") +
-                  '<div class="hero-badge">' + esc(defVal(1, "badgeText", "Origin & Grade Verified")) + '</div>' +
-                '</div>' +
-              '</div>' +
-              '<div class="hero-slide">' +
-                '<div class="hero-content">' +
-                  '<span class="hero-eyebrow">' + esc(defVal(2, "eyebrow", "Raw Materials & Derived Ingredients")) + '</span>' +
-                  '<h2 class="hero-title">' + esc(defVal(2, "title", "Source Raw Materials. Power Your Production.")) + '</h2>' +
-                  '<p class="hero-subtitle">' + esc(defVal(2, "subtitle", "Find graded grains, flours, spices, starches, and natural ingredients for food processing, baking, and manufacturing.")) + '</p>' +
-                  '<div class="hero-actions">' +
-                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'raw\')">' + esc(defVal(2, "ctaText", "Raw Materials →")) + '</button>' +
-                    '<button type="button" class="hero-link hero-link-btn" onclick="window.__filterHeroCat(\'derived\')">Derived Ingredients ›</button>' +
-                  '</div>' +
-                '</div>' +
-                '<div class="hero-media">' + curveSvg +
-                  renderDefMedia(2, "/images/pibi/hero-2.jpg", "Source Raw Materials") +
-                  '<div class="hero-badge">' + esc(defVal(2, "badgeText", "For Processing & Baking")) + '</div>' +
-                '</div>' +
-              '</div>' +
-              '<div class="hero-slide">' +
-                '<div class="hero-content">' +
-                  '<span class="hero-eyebrow">' + esc(defVal(3, "eyebrow", "Value-Added & Direct Connections")) + '</span>' +
-                  '<h2 class="hero-title">' + esc(defVal(3, "title", "Value-Added Products. Connect With Sellers.")) + '</h2>' +
-                  '<p class="hero-subtitle">' + esc(defVal(3, "subtitle", "Explore millet-based foods, cold-pressed oils, and FSSAI-certified finished goods—evaluate specs and approach Sellers directly.")) + '</p>' +
-                  '<div class="hero-actions">' +
-                    '<button type="button" class="btn-primary-green" onclick="window.__filterHeroCat(\'value\')">' + esc(defVal(3, "ctaText", "Value-Added Products →")) + '</button>' +
-                    '<button type="button" class="hero-link hero-link-btn" onclick="go(\'access\')">Buyer Access Plan ›</button>' +
-                  '</div>' +
-                '</div>' +
-                '<div class="hero-media">' + curveSvg +
-                  renderDefMedia(3, "/images/pibi/hero-3.jpg", "Value-Added Products") +
-                  '<div class="hero-badge">' + esc(defVal(3, "badgeText", "Direct Buyer-Seller Connect")) + '</div>' +
-                '</div>' +
-              '</div>' +
-              (function () {
-                var extraBanners = Array.isArray(window.__LIVE_HERO_BANNERS__) ? window.__LIVE_HERO_BANNERS__ : [];
-                return extraBanners.map(function (b) {
-                  var isBgVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(String(b.bgImageUrl || ""));
-                  var bgStyle = b.bgImageUrl && !isBgVideo
-                    ? 'background-image:url(\'' + esc(b.bgImageUrl) + '\');background-size:cover;background-position:center;'
-                    : 'background:linear-gradient(120deg,#1a4d2b 0%,#0f2e19 100%);';
-                  var bgVideoHtml = isBgVideo
-                    ? '<video class="hero-bg-video" src="' + esc(b.bgImageUrl) + '" autoplay loop muted playsinline></video>'
-                    : '';
-                  var txtCol = esc(b.textColor || "#FFFFFF");
-                  var catArg = String(b.ctaCategory || "").replace(/'/g, "\\'");
-                  var btnClick = catArg
-                    ? "window.__filterHeroCat('" + catArg + "')"
-                    : "go('discover')";
-                  var sideHtml = "";
-                  if (b.sideMediaUrl) {
-                    if (b.sideMediaType === "video" || /\.(mp4|webm|mov)(\?.*)?$/i.test(String(b.sideMediaUrl))) {
-                      sideHtml = '<div class="hero-media-custom"><video class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" autoplay loop muted playsinline></video></div>';
-                    } else {
-                      sideHtml = '<div class="hero-media-custom"><img class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" alt="' + esc(b.title || "Banner") + '" /></div>';
-                    }
-                  }
-                  return (
-                    '<div class="hero-slide hero-slide-custom" style="' + bgStyle + '">' +
-                      bgVideoHtml +
-                      '<div class="hero-content hero-content-custom">' +
-                        '<h2 class="hero-title" style="color:' + txtCol + '">' + esc(b.title || "") + '</h2>' +
-                        (b.subtitle ? '<p class="hero-subtitle" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
-                        '<div class="hero-actions">' +
-                          '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(b.ctaText || "Explore Now") + '</button>' +
-                        '</div>' +
-                      '</div>' +
-                      sideHtml +
-                    '</div>'
-                  );
-                }).join("");
-              })() +
+              orderedSlidesHtml +
             '</div>' +
             '<button type="button" class="hero-arrow hero-arrow-prev" aria-label="Previous slide" onclick="window.__setHeroSlide((window.__PIBI_HERO_IDX__||0)-1)">‹</button>' +
             '<button type="button" class="hero-arrow hero-arrow-next" aria-label="Next slide" onclick="window.__setHeroSlide((window.__PIBI_HERO_IDX__||0)+1)">›</button>' +
             '<div class="hero-dots" id="pibiHeroDots">' +
               (function () {
-                var extraLen = Array.isArray(window.__LIVE_HERO_BANNERS__) ? window.__LIVE_HERO_BANNERS__.length : 0;
-                var totalDots = 3 + extraLen;
+                var totalDots = orderedKeys.length;
                 var dOut = "";
                 for (var di = 0; di < totalDots; di++) {
                   dOut += '<button type="button" class="hero-dot ' + (curSlide === di ? "active" : "") + '" onclick="window.__setHeroSlide(' + di + ')" aria-label="Slide ' + (di + 1) + '"></button>';
@@ -1606,54 +1774,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           });
         }
         startHeroAuto();
-        if (!document.getElementById("pibiAccessBanner")) {
-          var accessBanner = document.createElement("div");
-          accessBanner.id = "pibiAccessBanner";
-          accessBanner.className = "pibi-access-banner";
-          accessBanner.innerHTML =
-            '<div class="pibi-access-top">' +
-              '<div class="pibi-access-left">' +
-                '<div class="pibi-access-icon" aria-hidden="true">' +
-                  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>' +
-                '</div>' +
-                '<div>' +
-                  '<div class="pibi-access-title">Buyer Access Plan</div>' +
-                  '<div class="pibi-access-sub">Unlock verified Seller contacts &amp; direct bulk enquiries</div>' +
-                '</div>' +
-              '</div>' +
-              '<div class="pibi-access-right">' +
-                '<div class="pibi-access-usage">' +
-                  '<div class="pibi-access-usage-txt" id="pibiAccessUsageTxt"><strong>0 / 10</strong> Sellers viewed</div>' +
-                  '<div class="pibi-access-bar"><span id="pibiAccessBarFill" style="width:0%"></span></div>' +
-                '</div>' +
-                '<button type="button" class="pibi-access-btn" onclick="if(typeof S!==\'undefined\'&&S.isExpired){window.openMonthlyRenewalModal();}else if(window.pay3){window.pay3(\'\');}">+ Add 10 Sellers (₹10)</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="pibi-access-cards">' +
-              '<div class="pibi-access-card">' +
-                '<span class="pibi-access-check" aria-hidden="true">✓</span>' +
-                '<div><strong>Browse &amp; Compare</strong><span>Check origin, quality grade &amp; MOQ for free</span></div>' +
-              '</div>' +
-              '<div class="pibi-access-card">' +
-                '<span class="pibi-access-check" aria-hidden="true">✓</span>' +
-                '<div><strong>₹365 Initial Plan</strong><span>Connect directly with up to 10 verified Sellers</span></div>' +
-              '</div>' +
-              '<div class="pibi-access-card">' +
-                '<span class="pibi-access-check" aria-hidden="true">✓</span>' +
-                '<div><strong>+₹10 Expansion</strong><span>Add 10 more Sellers anytime as you grow</span></div>' +
-              '</div>' +
-            '</div>';
-          heroWrap.after(accessBanner);
-        }
-        var usageTxtEl = document.getElementById("pibiAccessUsageTxt");
-        var usageBarEl = document.getElementById("pibiAccessBarFill");
-        if (usageTxtEl && usageBarEl) {
-          var usedCount = sellersUsed().size;
-          var limitCount = window.cap();
-          var pct = limitCount > 0 ? Math.min(100, Math.round((usedCount / limitCount) * 100)) : 0;
-          usageTxtEl.innerHTML = "<strong>" + usedCount + " / " + limitCount + "</strong> Sellers viewed";
-          usageBarEl.style.width = pct + "%";
-        }
       }
 
       var catTrack = document.querySelector("#v .ct");
@@ -1850,11 +1970,56 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
   };
 
+  window.__openSellerProductsPage = function (sid) {
+    S.sellerViewId = sid;
+    go("seller-products");
+  };
+
   var origRender = window.render;
   window.render = function () {
-    if (!S._hydrated && (S.page === "home" || S.page === "discover" || S.page === "product" || S.page === "saved" || S.page === "enquiries")) {
+    if (!S._hydrated && (S.page === "home" || S.page === "discover" || S.page === "product" || S.page === "saved" || S.page === "enquiries" || S.page === "seller-products")) {
       nav();
       $("#v").innerHTML = '<div style="min-height:60vh"></div>';
+      return;
+    }
+
+    if (S.page === "seller-products") {
+      nav();
+      var targetSid = String(S.sellerViewId || "");
+      var rawMeta = (targetSid && typeof SEL !== "undefined" && SEL[targetSid]) ? SEL[targetSid] : ["Verified Seller", "Seller", "India"];
+      var sName = String(rawMeta[0] || "Verified Seller");
+      var sType = String(rawMeta[1] || "Seller");
+      var sLoc = typeof rawMeta[2] === "object" && rawMeta[2] !== null
+        ? String(rawMeta[2].placeOfOrigin || rawMeta[2].district || rawMeta[2].state || "India")
+        : String(rawMeta[2] || "India");
+      var sellerProds = P.filter(function (row) { return row && String(row[3] || "") === targetSid; });
+      var firstProdId = sellerProds.length > 0 ? sellerProds[0][0] : null;
+      var sRt = (firstProdId && typeof RT !== "undefined" && RT[firstProdId]) ? RT[firstProdId] : [0, 0];
+      $("#v").innerHTML =
+        '<div class=pbk><button class=bkb onclick="back()" aria-label="Go back">' + ic("back", 20) + '</button><span style="cursor:pointer" onclick="back()">Back to Product</span></div>' +
+        '<div class="pibi-page-head" style="background:#FFFFFF;border:1px solid #D5E8C8;border-radius:20px;padding:18px 22px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">' +
+          '<div style="display:flex;align-items:center;gap:14px">' +
+            '<div style="width:54px;height:54px;border-radius:16px;background:#EBF8E1;border:2px solid #9AE060;color:#174B35;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px;flex-shrink:0">' +
+              esc(sName.charAt(0).toUpperCase()) +
+            '</div>' +
+            '<div>' +
+              '<h2 style="margin:0;color:#0B311E;font-size:22px;font-weight:800">' + esc(sName) + '</h2>' +
+              '<p style="margin:4px 0 0;color:#586B5E;font-size:13.5px">' +
+                esc(sType) + ' · ' + esc(sLoc) + ' · ' +
+                '<strong style="color:#174B35">' + sellerProds.length + ' ' + (sellerProds.length === 1 ? "Product" : "Products") + '</strong>' +
+                (Number(sRt[1] || 0) > 0 ? ' · <strong style="color:#15803D">' + Number(sRt[0]).toFixed(1) + ' ★ (' + sRt[1] + ' reviews)</strong>' : '') +
+              '</p>' +
+            '</div>' +
+          '</div>' +
+          '<button type="button" class="btn-primary-green" onclick="go(\'discover\')">Explore All Marketplace →</button>' +
+        '</div>' +
+        (sellerProds.length > 0
+          ? '<div class="pibi-products-grid">' + sellerProds.map(renderPibiLiveProductCard).join("") + '</div>'
+          : '<div class="pibi-empty-card">' +
+              '<h3 style="margin:0 0 6px;color:#0B311E;font-size:19px;font-weight:800">No products listed by this seller</h3>' +
+              '<button type="button" class="btn-primary-green" onclick="back()">Go Back →</button>' +
+            '</div>');
+      applyBuyerPageTheme();
       return;
     }
 
@@ -2055,11 +2220,17 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                           '<h2 style="margin:0;color:#0B311E;font-size:19px;font-weight:800">' + esc(activeThread.sellerName) + '</h2>' +
                           '<div style="color:#586B5E;font-size:12.5px;margin-top:3px">Seller type: ' + esc(activeThread.sellerType) + ' · Thread ID: ' + esc(activeThread.enqId) + '</div>' +
                         '</div>' +
-                        '<div style="display:flex;align-items:center;gap:8px">' +
+                        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
                           '<span class="pibi-st-pill ' + (activeThread.status === "Responded" ? "pibi-st-resp" : "pibi-st-new") + '">' + esc(activeThread.status) + '</span>' +
+                          (canWriteReview(activeThread.pid)
+                            ? '<button type="button" class="btn-primary-green" style="padding:5px 12px;font-size:12px" onclick="window.__toggleChatReview(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">' + (window.__CHAT_REVIEW_OPEN__ ? "Close Review" : "★ Rate & Review") + '</button>'
+                            : '<span style="font-size:11.5px;color:#586B5E;background:#F5F8F3;border:1px solid #DCE8D5;padding:4px 10px;border-radius:999px">🔒 Review unlocks on delivery</span>') +
                           '<button type="button" class="btn-secondary-green" style="padding:5px 12px;font-size:12px" onclick="view(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">View product</button>' +
                         '</div>' +
                       '</div>' +
+                      (window.__CHAT_REVIEW_OPEN__ && canWriteReview(activeThread.pid)
+                        ? '<div style="margin:12px 0">' + window.__buildWriteReviewBoxHtml(activeThread.pid, "window.__toggleChatReview('" + String(activeThread.pid).replace(/'/g, "\\'") + "', false)") + '</div>'
+                        : '') +
                       '<div class="pibi-enq-meta3">' +
                         '<div><span>Product</span><b>' + esc(activeThread.prodName) + '</b></div>' +
                         '<div><span>Category</span><b>' + esc(activeThread.catName) + '</b></div>' +
@@ -2344,6 +2515,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.daysRemaining = Number(access.daysRemaining != null ? access.daysRemaining : 30);
     S.planExpiresAt = access.planExpiresAt || null;
     S.isExpired = Boolean(access.isExpired);
+    S.planPrices = (bundle && bundle.planPrices) ? bundle.planPrices : { buyerAnnual: 365, buyerTopup10: 10 };
     S.userProfile = profBundle;
 
     S.py = payHist.map(function (p) {
@@ -2435,25 +2607,58 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     render();
     if (P.length > 0 && B && typeof B.fetchReviews === "function") {
+      var sellerReviewsMap = {};
       Promise.all(
         P.map(function (prodRow) {
           var rpid = prodRow && prodRow[0];
+          var sid = prodRow ? String(prodRow[3] || "") : "";
           if (!rpid || String(rpid).indexOf("enq_") === 0) return Promise.resolve();
           return B.fetchReviews(rpid).then(function (res) {
             if (res && res.success) {
               var d = res.raw || res.data || res;
+              var list = d && Array.isArray(d.reviews) ? d.reviews : [];
+              if (sid) {
+                sellerReviewsMap[sid] = sellerReviewsMap[sid] || [];
+                list.forEach(function (r) { sellerReviewsMap[sid].push(r); });
+              }
               var avgVal = Number(d.averageRating || 0);
               var cntVal = Number(d.totalCount || 0);
               window.__LIVE_RT__ = window.__LIVE_RT__ || {};
               window.__LIVE_RT__[rpid] = [avgVal, cntVal];
               if (typeof RT !== "undefined") RT[rpid] = [avgVal, cntVal];
-              document.querySelectorAll('[data-live-rating-pid="' + rpid + '"]').forEach(function (el) {
-                el.innerHTML = formatRatingBadge(avgVal, cntVal);
-              });
             }
           }).catch(function () {});
         })
       ).then(function () {
+        var sellerRt = {};
+        Object.keys(sellerReviewsMap).forEach(function (sid) {
+          var seen = {};
+          var unique = [];
+          sellerReviewsMap[sid].forEach(function (r) {
+            var rid = r && (r.id || r._id);
+            var dk = rid ? String(rid) : JSON.stringify([r.buyerName || "", r.rating || 0, r.comment || "", r.createdAt || ""]);
+            if (!seen[dk]) {
+              seen[dk] = true;
+              unique.push(r);
+            }
+          });
+          var sum = 0;
+          unique.forEach(function (r) { sum += Number(r.rating || 0); });
+          var cnt = unique.length;
+          sellerRt[sid] = [cnt > 0 ? Number((sum / cnt).toFixed(1)) : 0, cnt];
+        });
+        P.forEach(function (prodRow) {
+          var rpid = prodRow && prodRow[0];
+          var sid = prodRow ? String(prodRow[3] || "") : "";
+          if (rpid && sid && sellerRt[sid]) {
+            window.__LIVE_RT__ = window.__LIVE_RT__ || {};
+            window.__LIVE_RT__[rpid] = sellerRt[sid];
+            if (typeof RT !== "undefined") RT[rpid] = sellerRt[sid];
+            document.querySelectorAll('[data-live-rating-pid="' + rpid + '"]').forEach(function (el) {
+              el.innerHTML = formatRatingBadge(sellerRt[sid][0], sellerRt[sid][1]);
+            });
+          }
+        });
         P.sort(function (a, b) {
           var ra = (typeof RT !== "undefined" && RT[a[0]]) ? RT[a[0]] : [0, 0];
           var rb = (typeof RT !== "undefined" && RT[b[0]]) ? RT[b[0]] : [0, 0];
@@ -2574,15 +2779,25 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       fetch("/api/v1/hero-banners", { cache: "no-store" })
         .then(function (r) { return r.json(); })
         .catch(function () { return { success: false, banners: [] }; }),
+      fetch("/api/hero-ui-config", { cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .catch(function () { return { success: false, config: null }; }),
     ]);
     var bundle = results[0];
     var bannerRes = results[1];
+    var uiRes = results[2];
     window.__LIVE_HERO_BANNERS__ = bannerRes && bannerRes.success && Array.isArray(bannerRes.banners)
       ? bannerRes.banners
       : [];
     window.__LIVE_DEFAULT_SLIDES__ = bannerRes && bannerRes.success && bannerRes.defaultSlides
       ? bannerRes.defaultSlides
       : {};
+    var baseTheme = bannerRes && bannerRes.success && bannerRes.pageTheme
+      ? bannerRes.pageTheme
+      : {};
+    var uiCfg = uiRes && uiRes.success && uiRes.config ? uiRes.config : {};
+    window.__LIVE_PAGE_THEME__ = Object.assign({}, baseTheme, uiCfg);
+    applyBuyerPageTheme();
     window.__BUYER_APPLY_DATA__(bundle);
     window.__BUYER_ALREADY_HYDRATED__ = true;
     try { window.dispatchEvent(new Event("buyer:hydrated")); } catch (err) {}

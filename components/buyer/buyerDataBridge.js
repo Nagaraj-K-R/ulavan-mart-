@@ -23,6 +23,7 @@ import {
   verifyRazorpayPayment,
   getPaymentHistory,
   fetchCurrentUserProfile,
+  fetchLiveMembershipPlans,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
 
@@ -36,6 +37,7 @@ export function createBuyerBackendBridge(navigate) {
       enqRes,
       profRes,
       histRes,
+      plansRes,
     ] = await Promise.all([
       fetchActiveCategories().catch(() => null),
       fetchMarketplaceProducts().catch(() => null),
@@ -44,6 +46,7 @@ export function createBuyerBackendBridge(navigate) {
       getBuyerEnquiries().catch(() => null),
       fetchBuyerProfile().catch(() => null),
       getPaymentHistory().catch(() => null),
+      fetchLiveMembershipPlans().catch(() => null),
     ]);
 
     const categories = Array.isArray(catsRes?.data)
@@ -62,6 +65,10 @@ export function createBuyerBackendBridge(navigate) {
       profRes?.success && profRes.data ? profRes.data : {};
     const paymentHistory =
       histRes?.success && Array.isArray(histRes.data) ? histRes.data : [];
+    const planPrices = {
+      buyerAnnual: plansRes?.buyerAnnual || 365,
+      buyerTopup10: plansRes?.buyerTopup10 || 10,
+    };
 
     return {
       categories,
@@ -71,6 +78,7 @@ export function createBuyerBackendBridge(navigate) {
       enquiries,
       profileBundle,
       paymentHistory,
+      planPrices,
     };
   };
 

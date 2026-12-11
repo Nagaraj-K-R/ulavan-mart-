@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -45,6 +47,7 @@ export default function PaymentView({
   const [paymentResult, setPaymentResult] = useState(externalPaymentResult || null);
   const [isUnlockProcessing, setIsUnlockProcessing] = useState(false);
   const [unlockHookError, setUnlockHookError] = useState("");
+  const hasMounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
   const {
     initiatePayment,
@@ -56,7 +59,7 @@ export default function PaymentView({
 
   const currentRole = onRoleChange ? role : activeRole;
   const isProcessing = isHookProcessing || isProcessingExternal || isUnlockProcessing;
-  const activeResult = externalPaymentResult || paymentResult;
+  const activeResult = hasMounted ? (externalPaymentResult || paymentResult) : null;
   const isBuyer = currentRole === "buyer";
   const sellerRoleCount = selectedRoles.length > 0 ? selectedRoles.length : 1;
   const waitingForAmount = Boolean(isLoadingAmount || payableAmount === null || payableAmount === undefined);
@@ -458,7 +461,7 @@ export default function PaymentView({
                     <>
                       Your payment of{" "}
                       <strong className="text-gray-900">
-                        ₹{activeResult.totalAmount || effectiveAmount || 365}.00
+                        ₹{activeResult.totalAmount || activeResult.amount || effectiveAmount || sellerUnitPrice}.00
                       </strong>{" "}
                       has been verified via Razorpay. Your Seller Dashboard and product listings on Ulavan Santhai are now active.
                     </>
@@ -466,7 +469,7 @@ export default function PaymentView({
                     <>
                       Your payment of{" "}
                       <strong className="text-gray-900">
-                        ₹{activeResult.totalAmount || 365}.00
+                        ₹{activeResult.totalAmount || activeResult.amount || effectiveAmount || buyerUnitPrice}.00
                       </strong>{" "}
                       has been verified via Razorpay. Your verified trading
                       credentials on UlavanSanthai are now active.

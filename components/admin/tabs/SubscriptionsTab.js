@@ -1,64 +1,56 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { CreditCard, Check, Edit2, X } from "lucide-react";
+import { getAdminPlans, updateAdminPlan } from "@/services/adminApi";
 
 export default function SubscriptionsTab({ onNotify }) {
-  const [plans, setPlans] = useState([
-    {
-      id: "plan-seller-annual",
-      name: "Direct Cultivator Annual Plan",
-      target: "Farmers, Collectives & FPOs",
-      price: "₹365",
-      period: "per year (₹1/day)",
-      badge: "Most Popular",
-      status: "Active",
-      features: [
-        "Direct farm-gate listing without commission",
-        "Unlimited agricultural harvest lots",
-        "Direct buyer inquiries & WhatsApp alerts",
-        "Free land document & organic verification desk",
-        "Access to daily mandi price trends",
-      ],
-    },
-    {
-      id: "plan-buyer-mandi",
-      name: "Wholesale Mandi Buyer Access",
-      target: "Agri Traders, Processors & Exporters",
-      price: "₹365",
-      period: "per year",
-      badge: "Verified Sourcing",
-      status: "Active",
-      features: [
-        "Direct farmer contact unmasking (10 cultivators included)",
-        "Top-up quota: +10 sellers for ₹365",
-        "Physical inspection certification check",
-        "Real-time harvest lot notifications",
-        "Zero brokerage guarantee on direct trade",
-      ],
-    },
-  ]);
+  const [plans, setPlans] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [editingPlan, setEditingPlan] = useState(null);
   const [editError, setEditError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await getAdminPlans().catch(() => null);
+      if (!cancelled && res?.success && Array.isArray(res.data)) {
+        setPlans(res.data);
+      }
+      if (!cancelled) setIsLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleOpenEdit = (plan) => {
     setEditError("");
     setEditingPlan({
       ...plan,
+      priceRupees: plan.priceRupees ?? String(plan.price || "").replace(/[^\d.]/g, ""),
+      durationDays: plan.durationDays ?? 365,
       featuresText: (plan.features || []).join("\n"),
     });
   };
 
-  const handleSavePlan = (e) => {
+  const handleSavePlan = async (e) => {
     e.preventDefault();
-    if (!editingPlan) return;
+    if (!editingPlan || isSaving) return;
     if (!editingPlan.name?.trim()) {
       setEditError("Plan name cannot be empty.");
       return;
     }
-    if (!editingPlan.price?.trim()) {
-      setEditError("Price cannot be empty.");
+    const numericRupees = Number(String(editingPlan.priceRupees || "").replace(/[^\d.]/g, ""));
+    if (!Number.isFinite(numericRupees) || numericRupees < 1) {
+      setEditError("Please enter a valid price in ₹ (minimum ₹1).");
+      return;
+    }
+    const numericDays = Math.round(Number(editingPlan.durationDays || 365));
+    if (!Number.isFinite(numericDays) || numericDays < 1) {
+      setEditError("Duration days must be at least 1.");
       return;
     }
 
@@ -67,25 +59,37 @@ export default function SubscriptionsTab({ onNotify }) {
       .map((line) => line.trim())
       .filter(Boolean);
 
-    const nextPlan = {
-      id: editingPlan.id,
+    setIsSaving(true);
+    setEditError("");
+    const res = await updateAdminPlan(editingPlan.id, {
       name: editingPlan.name.trim(),
-      target: editingPlan.target?.trim() || "",
-      price: editingPlan.price.trim(),
-      period: editingPlan.period?.trim() || "",
-      badge: editingPlan.badge?.trim() || "Plan",
-      status: editingPlan.status || "Active",
+      description: editingPlan.target?.trim() || "",
+      priceRupees: numericRupees,
+      durationDays: numericDays,
+      isActive: editingPlan.status === "Active",
       features: updatedFeatures,
-    };
+    }).catch(() => null);
+    setIsSaving(false);
 
-    setPlans((prev) => prev.map((p) => (p.id === nextPlan.id ? nextPlan : p)));
+    if (!res?.success || !res.data) {
+      setEditError(res?.error || "Failed to save plan changes to database.");
+      return;
+    }
+
+    const savedPlan = res.data;
+    setPlans((prev) => prev.map((p) => (p.id === savedPlan.id ? savedPlan : p)));
     setEditingPlan(null);
-    if (onNotify) onNotify(`Updated pricing for "${nextPlan.name}".`);
+    if (onNotify) onNotify(`Saved "${savedPlan.name}" (₹${savedPlan.priceRupees}) to Supabase.`);
   };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-150">
-      {/* Plans Grid (3 Columns) */}
+      {isLoading ? (
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-8 text-center text-xs text-gray-500">
+          Loading membership plans from database...
+        </div>
+      ) : (
+      /* Plans Grid (3 Columns) */
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {plans.map((plan) => (
           <div
@@ -145,6 +149,7 @@ export default function SubscriptionsTab({ onNotify }) {
           </div>
         ))}
       </div>
+      )}
 
       {/* Adjust Pricing Modal */}
       {editingPlan && (
@@ -204,23 +209,25 @@ export default function SubscriptionsTab({ onNotify }) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1">
-                    Price
+                    Price (₹)
                   </label>
                   <input
-                    type="text"
-                    value={editingPlan.price}
-                    onChange={(e) => setEditingPlan({ ...editingPlan, price: e.target.value })}
+                    type="number"
+                    min="1"
+                    value={editingPlan.priceRupees}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, priceRupees: e.target.value })}
                     className="w-full px-3 py-2 text-xs font-bold bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1">
-                    Billing Period
+                    Duration (Days)
                   </label>
                   <input
-                    type="text"
-                    value={editingPlan.period}
-                    onChange={(e) => setEditingPlan({ ...editingPlan, period: e.target.value })}
+                    type="number"
+                    min="1"
+                    value={editingPlan.durationDays}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, durationDays: e.target.value })}
                     className="w-full px-3 py-2 text-xs bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
                   />
                 </div>
@@ -229,13 +236,13 @@ export default function SubscriptionsTab({ onNotify }) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1">
-                    Badge Label
+                    Plan ID
                   </label>
                   <input
                     type="text"
-                    value={editingPlan.badge}
-                    onChange={(e) => setEditingPlan({ ...editingPlan, badge: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+                    readOnly
+                    value={editingPlan.id}
+                    className="w-full px-3 py-2 text-xs font-mono text-gray-500 bg-gray-100 border border-gray-200 rounded-xl cursor-not-allowed"
                   />
                 </div>
                 <div>
@@ -248,7 +255,7 @@ export default function SubscriptionsTab({ onNotify }) {
                     className="w-full px-3 py-2 text-xs font-semibold bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35] cursor-pointer"
                   >
                     <option value="Active">Active</option>
-                    <option value="Paused">Paused</option>
+                    <option value="Inactive">Inactive</option>
                   </select>
                 </div>
               </div>
@@ -275,9 +282,10 @@ export default function SubscriptionsTab({ onNotify }) {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#2B8A56] hover:bg-[#237347] text-white text-xs font-semibold cursor-pointer shadow-2xs"
+                  disabled={isSaving}
+                  className="px-4 py-2 rounded-xl bg-[#2B8A56] hover:bg-[#237347] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shadow-2xs"
                 >
-                  Save Pricing
+                  {isSaving ? "Saving..." : "Save Pricing"}
                 </button>
               </div>
             </form>

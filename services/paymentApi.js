@@ -152,3 +152,32 @@ export async function getPaymentHistory() {
 }
 
 export const fetchPaymentHistory = getPaymentHistory;
+
+export async function fetchLiveMembershipPlans() {
+  const res = await apiFetch("/api/v1/payments/plans", { method: "GET" });
+  const list = Array.isArray(res?.raw?.plans)
+    ? res.raw.plans
+    : Array.isArray(res?.data?.plans)
+    ? res.data.plans
+    : Array.isArray(res?.data)
+    ? res.data
+    : [];
+
+  const byId = {};
+  for (const p of list) {
+    if (!p?.id) continue;
+    const rupees = Math.round(Number(p.priceInPaise || 0) / 100) || Number(p.amountRupees || 0) || 0;
+    byId[String(p.id).toUpperCase()] = {
+      ...p,
+      priceRupees: rupees,
+    };
+  }
+  return {
+    success: Boolean(res?.success),
+    list,
+    byId,
+    sellerAnnual: byId.SELLER_ANNUAL?.priceRupees || 365,
+    buyerAnnual: byId.BUYER_ANNUAL?.priceRupees || 365,
+    buyerTopup10: byId.BUYER_TOPUP_10?.priceRupees || 10,
+  };
+}
