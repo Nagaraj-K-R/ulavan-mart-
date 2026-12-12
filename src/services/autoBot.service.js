@@ -226,10 +226,11 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
         ? 'Auto-approved by Unattended Bot: Profile details and required documents verified.'
         : `Auto-approved by Unattended Bot (Auto-Approve All mode active; notes: ${failures.join('; ')})`;
 
-    await adminService.updateSellerService(userId, {
+    const updatedSeller = await adminService.updateSellerService(sp?.id || userId, {
       status: decision === 'APPROVED' ? 'Approved' : 'Rejected',
       adminComments: reason,
     });
+    if (!updatedSeller) return null;
 
     return logBotDecision({
       entityType: 'SELLER',
@@ -280,10 +281,11 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
       ? 'Auto-approved by Unattended Bot: Buyer profile and verification documents verified.'
       : `Auto-approved by Unattended Bot (Auto-Approve All mode active; notes: ${failures.join('; ')})`;
 
-  await adminService.updateBuyerService(userId, {
+  const updatedBuyer = await adminService.updateBuyerService(bp?.id || userId, {
     status: decision === 'APPROVED' ? 'Approved' : 'Rejected',
     adminComments: reason,
   });
+  if (!updatedBuyer) return null;
 
   return logBotDecision({
     entityType: 'BUYER',
@@ -367,13 +369,13 @@ export const runBotOnPendingQueue = async () => {
     db
       .select()
       .from(applications)
-      .where(inArray(applications.overallStatus, ['PENDING_REVIEW', 'SUBMITTED', 'UNDER_REVIEW', 'PENDING'])),
+      .where(inArray(applications.overallStatus, ['PENDING_REVIEW', 'SUBMITTED', 'UNDER_REVIEW', 'PENDING', 'PAYMENT_PENDING'])),
     db.select().from(sellerProfiles),
     db.select().from(buyerProfiles),
     db
       .select()
       .from(products)
-      .where(inArray(products.status, ['SUBMITTED', 'UNDER_REVIEW', 'PENDING', 'APPROVED'])),
+      .where(inArray(products.status, ['SUBMITTED', 'UNDER_REVIEW', 'PENDING', 'PENDING_REVIEW', 'APPROVED'])),
   ]);
 
   const results = [];

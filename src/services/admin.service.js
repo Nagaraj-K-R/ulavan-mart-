@@ -184,6 +184,10 @@ export const adminLoginService = async ({ email, password } = {}) => {
  * @returns {Promise<Array<object>>}
  */
 export const getAllBuyersService = async () => {
+  const autoBotService = await import('./autoBot.service.js').catch(() => null);
+  const botEnabled = autoBotService
+    ? await autoBotService.isAutoApprovalBotEnabled().catch(() => false)
+    : false;
   const [{ buyers, sellers, onboardedBuyerUsers = [], buyerAccessRows = [] }, allPayments] = await Promise.all([
     profileRepository.findAllBuyersWithUserDetails(),
     paymentRepository.findAllWithUsers().catch(() => []),
@@ -290,11 +294,20 @@ export const getAllBuyersService = async () => {
 
     const buyerCatReq = buyerCategoryRequestByUser[bp.userId] || null;
     const rawAdminStatus = bp.categoryDetails?.adminStatus;
-    const resolvedBuyerStatus = rawAdminStatus
+    let resolvedBuyerStatus = rawAdminStatus
       ? rawAdminStatus
       : payInfo.isPaid
         ? 'Approved'
         : 'Pending Review';
+
+    if (
+      botEnabled &&
+      autoBotService &&
+      (resolvedBuyerStatus === 'Pending Review' || resolvedBuyerStatus === 'Payment Pending')
+    ) {
+      await autoBotService.evaluateAndProcessApplication(bp.userId, 'BUYER').catch(() => null);
+      resolvedBuyerStatus = 'Approved';
+    }
 
     formattedBuyers.push({
       id: bp.id,
@@ -421,7 +434,7 @@ export const getAllBuyersService = async () => {
         invoiceNumber: payInfo.invoiceNumber,
         paymentMethod: payInfo.paymentMethod,
         paidAt: payInfo.paidAt,
-        status: payInfo.isPaid ? 'Active' : 'Payment Pending',
+        status: payInfo.isPaid ? 'Active' : botEnabled ? 'Approved' : 'Payment Pending',
         registeredDate,
         interestCommodities: 'Fresh Vegetables, Fruits, Millets, Paddy',
         procurementVolume: 'Regular',
@@ -761,6 +774,10 @@ const buildSellerCertifications = ({
  * @returns {Promise<Array<object>>}
  */
 export const getAllSellersService = async () => {
+  const autoBotService = await import('./autoBot.service.js').catch(() => null);
+  const botEnabled = autoBotService
+    ? await autoBotService.isAutoApprovalBotEnabled().catch(() => false)
+    : false;
   const [
     {
       sellers,
@@ -809,6 +826,21 @@ export const getAllSellersService = async () => {
     if (cat.code) categoryNameMap.set(cat.code, cat.name);
   }
 
+  if (botEnabled && autoBotService) {
+    for (const sp of sellers) {
+      const details = sp.categoryDetails || {};
+      const app = latestAppByUser.get(sp.userId);
+      const payInfo = resolveMemberPaymentDetails(allPayments, sp.userId, 'SELLER', sp.sellerPaid);
+      const currStatus =
+        details.adminStatus ||
+        (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
+        (sp.sellerOnboarded || payInfo.isPaid ? 'Pending Review' : 'Payment Pending');
+      if (currStatus === 'Pending Review' || currStatus === 'Payment Pending') {
+        await autoBotService.evaluateAndProcessApplication(sp.userId, 'SELLER').catch(() => null);
+      }
+    }
+  }
+
   const formattedSellers = sellers.map((sp) => {
     sellerUserIds.add(sp.userId);
     const details = sp.categoryDetails || {};
@@ -849,10 +881,13 @@ export const getAllSellersService = async () => {
           ]
         : ['Agricultural Products'];
 
-    const uiStatus =
+    let uiStatus =
       details.adminStatus ||
       (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
       (sp.sellerOnboarded || payInfo.isPaid ? 'Pending Review' : 'Payment Pending');
+    if (botEnabled && (uiStatus === 'Pending Review' || uiStatus === 'Payment Pending')) {
+      uiStatus = 'Approved';
+    }
 
     const sellerSubscriptionLabel = payInfo.isPaid
       ? payInfo.subscriptionLabel

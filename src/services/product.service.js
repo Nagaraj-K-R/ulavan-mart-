@@ -173,13 +173,41 @@ export const createProductService = async (sellerId, payload = {}) => {
   );
 
   // Section 4: Minimum Order Quantity & Availability (strip null/empty keys)
-  const moq = compactObj(
+  const rawMoq =
     payload.moq || {
       quantity: payload.moqQuantity || payload.quantity,
       unit: payload.moqUnit || payload.unit || 'kg',
       availability: payload.availability || 'Available',
+      priceAmount: payload.priceAmount || payload.price || undefined,
+      price: payload.price ? String(payload.price) : undefined,
+    };
+  if (rawMoq.priceAmount && !rawMoq.price) {
+    rawMoq.price = `₹${Number(rawMoq.priceAmount)} / ${rawMoq.unit || 'kg'}`;
+  }
+  const moq = compactObj(rawMoq);
+
+  if (status === 'SUBMITTED') {
+    if (!payload.productType || !String(payload.productType).trim()) {
+      const error = new Error('Product type is required.');
+      error.statusCode = 400;
+      throw error;
     }
-  );
+    if (!moq.price && (!moq.priceAmount || Number(moq.priceAmount) <= 0)) {
+      const error = new Error('Product price is required.');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (!moq.quantity || Number(moq.quantity) <= 0) {
+      const error = new Error('Minimum order quantity (MOQ) is required.');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (!moq.availability || !String(moq.availability).trim()) {
+      const error = new Error('Product availability is required.');
+      error.statusCode = 400;
+      throw error;
+    }
+  }
 
   // Section 5: Packaging details (strip null/empty keys)
   const processing = compactObj(

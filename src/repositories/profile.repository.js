@@ -368,12 +368,12 @@ export const updateBuyerById = async (id, updateData = {}) => {
   const [existing] = await db
     .select()
     .from(buyerProfiles)
-    .where(eq(buyerProfiles.id, cleanId))
+    .where(or(eq(buyerProfiles.id, cleanId), eq(buyerProfiles.userId, cleanId)))
     .limit(1);
 
   if (!existing) return null;
 
-  const { status, comments, ...profileFields } = updateData;
+  const { status, comments, adminComments, ...profileFields } = updateData;
   const now = new Date();
   const nextDetails = {
     ...(existing.categoryDetails || {}),
@@ -420,6 +420,7 @@ export const updateBuyerById = async (id, updateData = {}) => {
 
     const resolvedAdminComments =
       comments ||
+      adminComments ||
       (status === 'Approved'
         ? 'Buyer profile verified & approved by Admin. Please complete activation payment to access the marketplace.'
         : status === 'Rejected'
@@ -587,7 +588,7 @@ export const updateSellerById = async (id, updateData = {}) => {
         categoryDetails: sellerProfiles.categoryDetails,
       })
       .from(sellerProfiles)
-      .where(eq(sellerProfiles.id, cleanId))
+      .where(or(eq(sellerProfiles.id, cleanId), eq(sellerProfiles.userId, cleanId)))
       .limit(1);
     existing = found || null;
   }
@@ -668,6 +669,7 @@ export const updateSellerById = async (id, updateData = {}) => {
     if (existingApps.length > 0) {
       const resolvedAdminComments =
         updateData?.comments ||
+        updateData?.adminComments ||
         (status === 'Approved'
           ? 'Profile verified & approved by Admin. Please complete activation payment to access your Seller Dashboard.'
           : status === 'Rejected'

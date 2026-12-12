@@ -782,7 +782,7 @@ export const submitApplicationService = async ({
     );
   }
 
-  const resolvedOverallStatus = isPaymentPending
+  let resolvedOverallStatus = isPaymentPending
     ? 'PAYMENT_PENDING'
     : (normalizedRole === 'BUYER' && isAlreadyApprovedBuyer && !buyerHasPendingOther) ||
         (normalizedRole === 'SELLER' && isAlreadyApprovedSeller && !sellerHasPendingOther)
@@ -915,6 +915,17 @@ export const getApplicationStatusService = async ({ applicationId, user } = {}) 
   }
 
   if (app) {
+    const appUpperStatus = String(app.overallStatus || '').toUpperCase();
+    if (['PENDING_REVIEW', 'SUBMITTED', 'UNDER_REVIEW', 'PENDING', 'PAYMENT_PENDING'].includes(appUpperStatus)) {
+      const botEnabled = await autoBotService.isAutoApprovalBotEnabled().catch(() => false);
+      if (botEnabled) {
+        const botRes = await autoBotService.evaluateAndProcessApplication(app.userId, app.role).catch(() => null);
+        if (botRes?.decision === 'APPROVED') {
+          app = (await applicationRepository.findById(app.id)) || { ...app, overallStatus: 'APPROVED' };
+        }
+      }
+    }
+
     const [verifiedDocuments, userRecord, sellerWithCategories, latestCategoryRequest] = await Promise.all([
       documentRepository.findByUserId(app.userId),
       userRepository.findById(app.userId),
