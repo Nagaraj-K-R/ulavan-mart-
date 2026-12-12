@@ -1,4 +1,5 @@
 import "@/components/buyer/buyer.css";
+import BuyerAuthGuard from "@/components/buyer/BuyerAuthGuard";
 
 export const metadata = {
   title: "Ulavan Santhai - Buyer Portal",
@@ -6,5 +7,5 @@ export const metadata = {
 };
 
 export default function BuyerLayout({ children }) {
-  return <>{children}</>;
+  return <BuyerAuthGuard>{children}</BuyerAuthGuard>;
 }

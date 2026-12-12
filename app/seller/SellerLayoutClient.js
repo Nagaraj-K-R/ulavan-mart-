@@ -30,7 +30,7 @@ function SellerLayoutShell({ children }) {
         "";
 
       if (!token) {
-        setIsCheckingVerification(false);
+        router.replace("/login");
         return;
       }
 
@@ -59,6 +59,16 @@ function SellerLayoutShell({ children }) {
       }
 
       let userData = null;
+      if (userRes && userRes.status === 401) {
+        if (typeof window !== "undefined") {
+          sessionStorage.removeItem("ulavan_auth_token");
+          sessionStorage.removeItem("ulavan_user");
+          localStorage.removeItem("ulavan_auth_token");
+          localStorage.removeItem("ulavan_user");
+        }
+        router.replace("/login");
+        return;
+      }
       if (userRes && userRes.ok) {
         const result = await userRes.json().catch(() => null);
         userData = result?.data || result?.user || result || null;
@@ -115,9 +125,12 @@ function SellerLayoutShell({ children }) {
     } catch {
       // ignore
     } finally {
-      setIsCheckingVerification(false);
+      const hasTokenNow =
+        typeof window !== "undefined" &&
+        Boolean(sessionStorage.getItem("ulavan_auth_token") || localStorage.getItem("ulavan_auth_token"));
+      if (hasTokenNow) setIsCheckingVerification(false);
     }
-  }, []);
+  }, [router]);
 
   const checkVerification = useCallback(async () => {
     setIsCheckingVerification(true);
@@ -135,7 +148,7 @@ function SellerLayoutShell({ children }) {
     return () => {
       active = false;
     };
-  }, [fetchVerification]);
+  }, [fetchVerification, router]);
 
   const verification = getSellerVerificationState(liveUser || sessionUser);
 

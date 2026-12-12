@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Settings, Bot, Play, CheckCircle2, XCircle, AlertCircle, Check } from "lucide-react";
+import { Settings, Bot, CheckCircle2, XCircle, AlertCircle, Check } from "lucide-react";
 
 export default function SettingsTab({ onNotify }) {
   const [settings, setSettings] = useState({
@@ -15,7 +15,6 @@ export default function SettingsTab({ onNotify }) {
   const [botLogs, setBotLogs] = useState([]);
   const [saving, setSaving] = useState(false);
   const [togglingBot, setTogglingBot] = useState(false);
-  const [runningBot, setRunningBot] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,7 +56,9 @@ export default function SettingsTab({ onNotify }) {
   };
 
   const handleToggleBot = async () => {
-    const nextVal = !settings.autoApprovalBotEnabled;
+    const prevVal = Boolean(settings.autoApprovalBotEnabled);
+    const nextVal = !prevVal;
+    setSettings((prev) => ({ ...prev, autoApprovalBotEnabled: nextVal }));
     setTogglingBot(true);
     try {
       const res = await fetch("/api/v1/admin/settings", {
@@ -70,36 +71,20 @@ export default function SettingsTab({ onNotify }) {
       setSettings((prev) => ({ ...prev, ...(json.settings || { autoApprovalBotEnabled: nextVal }) }));
       if (Array.isArray(json.logs)) setBotLogs(json.logs);
       if (nextVal) {
-        const sum = json.botSummary;
-        const msg = sum && sum.processed > 0
-          ? `Unattended Bot ON · Checked ${sum.processed} pending item(s): ${sum.approved} approved, ${sum.rejected} rejected.`
-          : "Unattended Auto-Approval Bot is now ON.";
-        onNotify?.(msg);
+        onNotify?.("Unattended Auto-Approval Bot is now ON.");
+        setTimeout(async () => {
+          const r2 = await fetch("/api/v1/admin/settings", { cache: "no-store" }).catch(() => null);
+          const j2 = r2 ? await r2.json().catch(() => null) : null;
+          if (j2?.success && Array.isArray(j2.logs)) setBotLogs(j2.logs);
+        }, 1500);
       } else {
         onNotify?.("Unattended Bot turned OFF · Switched to Manual Admin Approval.");
       }
     } catch (err) {
+      setSettings((prev) => ({ ...prev, autoApprovalBotEnabled: prevVal }));
       onNotify?.(err.message || "Failed to toggle Auto-Approval Bot", "error");
     } finally {
       setTogglingBot(false);
-    }
-  };
-
-  const handleRunBotNow = async () => {
-    setRunningBot(true);
-    try {
-      const res = await fetch("/api/v1/admin/bot/run", { method: "POST" });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) throw new Error(json?.message || "Failed to run Bot");
-      if (Array.isArray(json.logs)) setBotLogs(json.logs);
-      const s = json.summary || {};
-      onNotify?.(
-        `Bot scan complete: ${s.processed || 0} checked (${s.approved || 0} approved, ${s.rejected || 0} rejected, ${s.skipped || 0} skipped).`
-      );
-    } catch (err) {
-      onNotify?.(err.message || "Failed to run Bot", "error");
-    } finally {
-      setRunningBot(false);
     }
   };
 
@@ -156,15 +141,6 @@ export default function SettingsTab({ onNotify }) {
               <span
                 className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${botOn ? "translate-x-9" : "translate-x-1"}`}
               />
-            </button>
-            <button
-              type="button"
-              disabled={runningBot}
-              onClick={handleRunBotNow}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-700/30 bg-white hover:bg-emerald-50 text-[#174B35] text-xs font-bold shadow-2xs cursor-pointer disabled:opacity-60"
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>{runningBot ? "Scanning..." : "Run Bot Now"}</span>
             </button>
           </div>
         </div>

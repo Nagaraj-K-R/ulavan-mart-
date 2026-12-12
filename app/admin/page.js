@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import AdminSidebar, { ADMIN_NAV_ITEMS } from "@/components/admin/AdminSidebar";
 import AdminHeader from "@/components/admin/AdminHeader";
 import AdminToast from "@/components/admin/AdminToast";
@@ -387,6 +387,33 @@ function AdminPortalContent() {
 }
 
 export default function AdminPage() {
+  const router = useRouter();
+  const [adminAuthorized, setAdminAuthorized] = useState(false);
+
+  useEffect(() => {
+    const token =
+      sessionStorage.getItem("ulavan_admin_token") ||
+      localStorage.getItem("ulavan_admin_token") ||
+      "";
+    const adminUser =
+      sessionStorage.getItem("ulavan_admin_user") ||
+      localStorage.getItem("ulavan_admin_user") ||
+      "";
+    if (!token && !adminUser) {
+      router.replace("/admin/login");
+      return;
+    }
+    Promise.resolve().then(() => setAdminAuthorized(true));
+  }, [router]);
+
+  if (!adminAuthorized) {
+    return (
+      <div className="min-h-screen bg-[#F8FAF7] flex items-center justify-center p-4">
+        <div className="w-10 h-10 border-4 border-[#174B35] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
   return (
     <Suspense
       fallback={
