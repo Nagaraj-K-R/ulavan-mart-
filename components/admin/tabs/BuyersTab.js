@@ -45,7 +45,7 @@ export const TAMIL_NADU_DISTRICTS = [
   "Perambalur",
 ];
 
-export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotify }) {
+export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = false, onLogAction, onNotify }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [sortBy, setSortBy] = useState("newest");
@@ -443,7 +443,7 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                               <Eye className="w-3.5 h-3.5" />
                             </button>
 
-                            {buyer.status !== "Approved" && buyer.status !== "Active" ? (
+                            {!autoBotEnabled && buyer.status !== "Approved" && buyer.status !== "Active" ? (
                               <button
                                 type="button"
                                 title="Approve Buyer for Payment"
@@ -452,7 +452,7 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                               </button>
-                            ) : (
+                            ) : !autoBotEnabled ? (
                               <button
                                 type="button"
                                 title="Reject Buyer"
@@ -461,7 +461,7 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                               >
                                 <XCircle className="w-3.5 h-3.5" />
                               </button>
-                            )}
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -754,7 +754,7 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
 
             {/* Administrative Action Bar inside the Full Card */}
             <div className="pt-4 border-t border-gray-100 flex items-center justify-end gap-2 text-xs">
-              {fullViewBuyer.status !== "Approved" && fullViewBuyer.status !== "Active" && (
+              {!autoBotEnabled && fullViewBuyer.status !== "Approved" && fullViewBuyer.status !== "Active" && (
                 <button
                   type="button"
                   onClick={() => handleApproveBuyer(fullViewBuyer.id, fullViewBuyer.name)}
@@ -763,7 +763,7 @@ export default function BuyersTab({ buyers = [], setBuyers, onLogAction, onNotif
                   Approve for Payment
                 </button>
               )}
-              {fullViewBuyer.status !== "Rejected" && (
+              {!autoBotEnabled && fullViewBuyer.status !== "Rejected" && (
                 <button
                   type="button"
                   onClick={() => handleRejectBuyer(fullViewBuyer.id, fullViewBuyer.name)}

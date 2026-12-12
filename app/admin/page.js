@@ -43,7 +43,10 @@ function mapDbProductToAdminUi(p) {
     productType: p.productType || "",
     variety: p.dynamicFields?.variety || p.productType || "Standard",
     grade: p.dynamicFields?.qualityGrade || "Standard",
-    price: p.specifications?.price || p.moq?.price || "Price on Request",
+    price:
+      p.specifications?.price ||
+      p.moq?.price ||
+      (p.moq?.priceAmount ? `₹${p.moq.priceAmount} / ${p.moq?.unit || "kg"}` : "Price on Request"),
     moq: moqQty ? `${moqQty} ${moqUnit}` : "—",
     availability: p.moq?.availability || "Available",
     location: p.originLocation?.placeOfOrigin || p.sellerDistrict || "Tamil Nadu",
@@ -88,6 +91,7 @@ function AdminPortalContent() {
   const [transactions, setTransactions] = useState(INITIAL_ADMIN_TRANSACTIONS);
   const [auditLogs, setAuditLogs] = useState(INITIAL_ADMIN_AUDIT_LOGS);
   const [categories, setCategories] = useState([]);
+  const [autoBotEnabled, setAutoBotEnabled] = useState(false);
   const [isLoadedFromStorage, setIsLoadedFromStorage] = useState(false);
 
   // Restore existing records from localStorage safely on client mount (filter out old dummy data)
@@ -159,12 +163,16 @@ function AdminPortalContent() {
 
     (async () => {
       try {
-        const [buyersRes, sellersRes, paymentsRes, productsRes] = await Promise.all([
+        const [buyersRes, sellersRes, paymentsRes, productsRes, settingsRes] = await Promise.all([
           getAdminBuyers(),
           getAdminSellers(),
           getAdminPayments(),
           getAdminProducts(),
+          fetch("/api/v1/admin/settings", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
         ]);
+        if (settingsRes?.success && settingsRes?.settings) {
+          setAutoBotEnabled(Boolean(settingsRes.settings.autoApprovalBotEnabled));
+        }
 
         if (buyersRes?.success && Array.isArray(buyersRes.data)) {
           setBuyers(buyersRes.data);
@@ -304,6 +312,7 @@ function AdminPortalContent() {
               sellers={sellers}
               setSellers={setSellers}
               transactions={transactions}
+              autoBotEnabled={autoBotEnabled}
               onLogAction={logAdminAction}
               onNotify={showToast}
               onCategoriesChanged={(updatedCat) => {
@@ -322,6 +331,7 @@ function AdminPortalContent() {
             <BuyersTab
               buyers={buyers}
               setBuyers={setBuyers}
+              autoBotEnabled={autoBotEnabled}
               onLogAction={logAdminAction}
               onNotify={showToast}
             />
@@ -332,6 +342,7 @@ function AdminPortalContent() {
               products={products}
               setProducts={setProducts}
               sellers={sellers}
+              autoBotEnabled={autoBotEnabled}
               onLogAction={logAdminAction}
               onNotify={showToast}
             />
@@ -378,7 +389,7 @@ function AdminPortalContent() {
           )}
 
           {activeTab === "settings" && (
-            <SettingsTab onNotify={showToast} />
+            <SettingsTab onNotify={showToast} onBotStatusChanged={setAutoBotEnabled} />
           )}
         </main>
       </div>

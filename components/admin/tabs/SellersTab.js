@@ -45,7 +45,7 @@ export const TAMIL_NADU_DISTRICTS = [
   "Perambalur",
 ];
 
-export default function SellersTab({ sellers = [], setSellers, transactions = [], onLogAction, onNotify, onCategoriesChanged }) {
+export default function SellersTab({ sellers = [], setSellers, transactions = [], autoBotEnabled = false, onLogAction, onNotify, onCategoriesChanged }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [sortBy, setSortBy] = useState("newest");
@@ -695,43 +695,47 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                               <Eye className="w-3.5 h-3.5" />
                             </button>
 
-                            <button
-                              type="button"
-                              disabled={seller.status === "Approved"}
-                              title={
-                                seller.status === "Approved"
-                                  ? "Already Approved"
-                                  : seller.categoryRequest?.status === "PENDING"
-                                    ? "Inspect & resolve custom category request first"
-                                    : "Approve Seller"
-                              }
-                              onClick={() => {
-                                if (seller.categoryRequest?.status === "PENDING") {
-                                  openSellerDossier(seller);
-                                  if (onNotify) {
-                                    onNotify(
-                                      `Review "${seller.categoryRequest.requestedName}" classification request first.`,
-                                      "info"
-                                    );
+                            {!autoBotEnabled && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={seller.status === "Approved"}
+                                  title={
+                                    seller.status === "Approved"
+                                      ? "Already Approved"
+                                      : seller.categoryRequest?.status === "PENDING"
+                                        ? "Inspect & resolve custom category request first"
+                                        : "Approve Seller"
                                   }
-                                  return;
-                                }
-                                handleUpdateStatus(seller.id, "Approved");
-                              }}
-                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-[#1D7A47] hover:bg-[#E2F5EA] hover:border-[#CBEAD7] disabled:opacity-45 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </button>
+                                  onClick={() => {
+                                    if (seller.categoryRequest?.status === "PENDING") {
+                                      openSellerDossier(seller);
+                                      if (onNotify) {
+                                        onNotify(
+                                          `Review "${seller.categoryRequest.requestedName}" classification request first.`,
+                                          "info"
+                                        );
+                                      }
+                                      return;
+                                    }
+                                    handleUpdateStatus(seller.id, "Approved");
+                                  }}
+                                  className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-[#1D7A47] hover:bg-[#E2F5EA] hover:border-[#CBEAD7] disabled:opacity-45 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
 
-                            <button
-                              type="button"
-                              disabled={seller.status === "Rejected"}
-                              title={seller.status === "Rejected" ? "Already Rejected" : "Reject Application"}
-                              onClick={() => handleUpdateStatus(seller.id, "Rejected")}
-                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-rose-500 hover:bg-rose-50 hover:border-rose-200 disabled:opacity-45 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
+                                <button
+                                  type="button"
+                                  disabled={seller.status === "Rejected"}
+                                  title={seller.status === "Rejected" ? "Already Rejected" : "Reject Application"}
+                                  onClick={() => handleUpdateStatus(seller.id, "Rejected")}
+                                  className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-rose-500 hover:bg-rose-50 hover:border-rose-200 disabled:opacity-45 disabled:pointer-events-none flex items-center justify-center transition-colors cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1325,7 +1329,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
               </div>
 
               <div className="flex items-center justify-end gap-2">
-                {fullViewSeller.status !== "Approved" && (
+                {!autoBotEnabled && fullViewSeller.status !== "Approved" && (
                   <button
                     type="button"
                     disabled={fullViewSeller.categoryRequest?.status === "PENDING"}
@@ -1350,7 +1354,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   </button>
                 )}
 
-                {fullViewSeller.status !== "Rejected" && (
+                {!autoBotEnabled && fullViewSeller.status !== "Rejected" && (
                   <button
                     type="button"
                     onClick={() => {

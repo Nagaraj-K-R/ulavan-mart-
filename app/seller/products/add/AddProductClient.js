@@ -48,13 +48,29 @@ const AVAILABILITY_OPTIONS = [
 ];
 
 const MOQ_UNIT_OPTIONS = [
+  "gram (g)",
   "kg",
   "quintal",
   "tonne",
+  "ml",
+  "litre",
+  "gallon",
+  "piece",
+  "dozen",
+  "pack",
+  "box",
+  "crate",
+  "bunch",
+  "bundle",
+  "sack",
+  "bag (10kg)",
   "bag (25kg)",
   "bag (50kg)",
-  "litre",
-  "piece",
+  "bottle",
+  "jar",
+  "pouch",
+  "tin / can",
+  "drum",
 ];
 
 // Exact category -> fields mapping matching the HTML specification
@@ -140,6 +156,7 @@ function AddProductFormContent() {
 
   // Step 2: Common Listing Details & Category-Specific Fields
   const [productType, setProductType] = useState("");
+  const [price, setPrice] = useState("");
   const [placeOfOrigin, setPlaceOfOrigin] = useState("");
   const [productionLocation, setProductionLocation] = useState("");
   const [moqQty, setMoqQty] = useState("");
@@ -444,6 +461,8 @@ function AddProductFormContent() {
           setMoqQty(p.moq.quantity ? String(p.moq.quantity) : "");
           setMoqUnit(p.moq.unit || "kg");
           setAvailability(p.moq.availability || "");
+          const rawP = p.moq.priceAmount || (typeof p.moq.price === "string" ? p.moq.price.replace(/[^\d.]/g, "") : "");
+          if (rawP) setPrice(String(rawP));
         }
         if (p.processing) {
           setProcessingDetails(p.processing.processingDetails || "");
@@ -547,6 +566,32 @@ function AddProductFormContent() {
     return true;
   };
 
+  const validateStep2 = () => {
+    if (!productType.trim()) {
+      setStepError("Product type is required.");
+      return false;
+    }
+    const numPrice = Number(price);
+    if (!price || Number.isNaN(numPrice) || numPrice <= 0) {
+      setStepError("Please enter a valid Price (₹).");
+      return false;
+    }
+    const numMoq = Number(moqQty);
+    if (!moqQty || Number.isNaN(numMoq) || numMoq <= 0) {
+      setStepError("Please enter a valid Minimum order quantity (MOQ).");
+      return false;
+    }
+    if (!moqUnit) {
+      setStepError("Please select a unit for Minimum order quantity.");
+      return false;
+    }
+    if (!availability) {
+      setStepError("Please select product Availability.");
+      return false;
+    }
+    return true;
+  };
+
   const goToStep = (nextStep) => {
     setStepError("");
     setStatusMessage("");
@@ -558,6 +603,7 @@ function AddProductFormContent() {
 
   const handleNext = () => {
     if (currentStep === 1 && !validateStep1()) return;
+    if (currentStep === 2 && !validateStep2()) return;
     if (currentStep < 4) {
       goToStep(currentStep + 1);
     }
@@ -578,6 +624,10 @@ function AddProductFormContent() {
     if (!isDraft) {
       if (!validateStep1()) {
         setCurrentStep(1);
+        return;
+      }
+      if (!validateStep2()) {
+        setCurrentStep(2);
         return;
       }
     } else if (!productName.trim()) {
@@ -614,6 +664,7 @@ function AddProductFormContent() {
         images,
         placeOfOrigin,
         productionLocation,
+        price,
         moqQty,
         moqUnit,
         moqVariesBy: "Not specified",
@@ -872,18 +923,44 @@ function AddProductFormContent() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="min-w-0">
                   <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                    Product type
+                    Product type <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
+                    required
                     placeholder="e.g. Flour, spice, grain"
                     value={productType}
-                    onChange={(e) => setProductType(e.target.value)}
+                    onChange={(e) => {
+                      setProductType(e.target.value);
+                      setStepError("");
+                    }}
                     className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
                   />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
+                    Price (₹ per {moqUnit || "unit"}) <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#174B35]">₹</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      required
+                      placeholder="e.g. 120"
+                      value={price}
+                      onChange={(e) => {
+                        setPrice(e.target.value);
+                        setStepError("");
+                      }}
+                      className="w-full min-w-0 pl-7 pr-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs font-semibold text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
+                    />
+                  </div>
                 </div>
 
                 <div className="min-w-0">
@@ -916,20 +993,28 @@ function AddProductFormContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="min-w-0">
                   <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                    Minimum order quantity (include unit)
+                    Minimum order quantity (include unit) <span className="text-red-500">*</span>
                   </label>
                   <div className="flex gap-2 min-w-0">
                     <input
-                      type="text"
+                      type="number"
+                      min="1"
+                      required
                       placeholder="e.g. 25"
                       value={moqQty}
-                      onChange={(e) => setMoqQty(e.target.value)}
+                      onChange={(e) => {
+                        setMoqQty(e.target.value);
+                        setStepError("");
+                      }}
                       className="flex-1 min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
                     />
-                    <div className="w-28 shrink-0">
+                    <div className="w-32 shrink-0">
                       <SellerSelect
                         value={moqUnit}
-                        onChange={setMoqUnit}
+                        onChange={(val) => {
+                          setMoqUnit(val);
+                          setStepError("");
+                        }}
                         options={MOQ_UNIT_OPTIONS}
                         ariaLabel="MOQ unit"
                       />
@@ -939,11 +1024,14 @@ function AddProductFormContent() {
 
                 <div className="min-w-0">
                   <label className="block text-[11px] font-bold text-[#3C5840] mb-1">
-                    Availability
+                    Availability <span className="text-red-500">*</span>
                   </label>
                   <SellerSelect
                     value={availability}
-                    onChange={setAvailability}
+                    onChange={(val) => {
+                      setAvailability(val);
+                      setStepError("");
+                    }}
                     options={AVAILABILITY_OPTIONS}
                     ariaLabel="Availability"
                   />

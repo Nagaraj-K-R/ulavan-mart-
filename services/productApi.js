@@ -308,6 +308,10 @@ async function buildProductPayload(formData, statusValue = null) {
     availability: formData.availability || "Available",
   };
   if (formData.moqQty) moq.quantity = Number(formData.moqQty);
+  if (formData.price && Number(formData.price) > 0) {
+    moq.priceAmount = Number(formData.price);
+    moq.price = `₹${Number(formData.price)} / ${formData.moqUnit || "kg"}`;
+  }
 
   const processing = {};
   if (formData.packagingDetails?.trim()) processing.packagingDetails = formData.packagingDetails.trim();

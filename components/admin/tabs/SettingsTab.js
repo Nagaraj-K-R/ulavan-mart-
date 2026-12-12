@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Settings, Bot, CheckCircle2, XCircle, AlertCircle, Check } from "lucide-react";
 
-export default function SettingsTab({ onNotify }) {
+export default function SettingsTab({ onNotify, onBotStatusChanged }) {
   const [settings, setSettings] = useState({
     platformName: "Ulavan Santhai Direct Agricultural Marketplace",
     supportEmail: "support@ulavansanthai.in",
@@ -24,6 +24,7 @@ export default function SettingsTab({ onNotify }) {
         const json = await res.json().catch(() => null);
         if (!cancelled && json?.success && json.settings) {
           setSettings((prev) => ({ ...prev, ...json.settings }));
+          onBotStatusChanged?.(Boolean(json.settings.autoApprovalBotEnabled));
           if (Array.isArray(json.logs)) setBotLogs(json.logs);
         }
       } catch {
@@ -69,6 +70,7 @@ export default function SettingsTab({ onNotify }) {
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.message || "Failed to update Bot status");
       setSettings((prev) => ({ ...prev, ...(json.settings || { autoApprovalBotEnabled: nextVal }) }));
+      onBotStatusChanged?.(Boolean(json?.settings?.autoApprovalBotEnabled ?? nextVal));
       if (Array.isArray(json.logs)) setBotLogs(json.logs);
       if (nextVal) {
         onNotify?.("Unattended Auto-Approval Bot is now ON.");

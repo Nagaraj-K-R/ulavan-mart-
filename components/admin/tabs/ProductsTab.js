@@ -89,6 +89,7 @@ export default function ProductsTab({
   products = [],
   setProducts,
   sellers = [],
+  autoBotEnabled = false,
   onLogAction,
   onNotify,
 }) {
@@ -671,7 +672,7 @@ export default function ProductsTab({
                       className="px-4 pb-4 pt-1 space-y-2.5"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {!isPublished && (
+                      {!autoBotEnabled && !isPublished && (
                         <button
                           type="button"
                           title="Approve & Publish Listing"
@@ -701,7 +702,7 @@ export default function ProductsTab({
                           <Edit2 className="w-3 h-3 shrink-0" />
                           <span>Edit</span>
                         </button>
-                        {!isRejected && (
+                        {!autoBotEnabled && !isRejected && (
                           <button
                             type="button"
                             title="Reject Listing"
@@ -872,7 +873,7 @@ export default function ProductsTab({
                               <Edit2 className="w-3.5 h-3.5" />
                             </button>
 
-                            {!isPublished && (
+                            {!autoBotEnabled && !isPublished && (
                               <button
                                 type="button"
                                 title="Approve & Publish Listing"
@@ -883,7 +884,7 @@ export default function ProductsTab({
                               </button>
                             )}
 
-                            {!isRejected && (
+                            {!autoBotEnabled && !isRejected && (
                               <button
                                 type="button"
                                 title="Reject Listing"
@@ -1189,7 +1190,7 @@ export default function ProductsTab({
               </div>
 
               <div className="flex items-center gap-2">
-                {fullViewProduct.status !== "Published" && (
+                {!autoBotEnabled && fullViewProduct.status !== "Published" && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1202,7 +1203,7 @@ export default function ProductsTab({
                   </button>
                 )}
 
-                {fullViewProduct.status !== "Rejected" && (
+                {!autoBotEnabled && fullViewProduct.status !== "Rejected" && (
                   <button
                     type="button"
                     onClick={() => {

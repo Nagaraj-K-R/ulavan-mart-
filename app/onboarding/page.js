@@ -1549,7 +1549,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           selectedSellerTypes: role === "seller" ? resolvedSellerTypes : [sellerType],
           profile: role === "buyer" ? buyerProfileWithCategory : resolvedSellerData,
           documents: uploadedDocs,
-          status: role === "seller" ? "PENDING_REVIEW" : "PAYMENT_PENDING",
+          status: "PENDING_REVIEW",
           submittedAt: submitNow.toISOString(),
         };
 
@@ -1570,6 +1570,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             (appSubmitRes.status === "fulfilled" &&
               (appSubmitRes.value?.applicationId || appSubmitRes.value?.data?.applicationId)) ||
             submitAppId;
+          const returnedOverallStatus =
+            appSubmitRes.status === "fulfilled"
+              ? String(appSubmitRes.value?.data?.overallStatus || "").toUpperCase()
+              : "";
+          const isAutoApproved = returnedOverallStatus === "APPROVED";
           const isOtherBuyer = String(buyerType || "").trim().toLowerCase() === "other";
 
           if (typeof window !== "undefined") {
@@ -1582,9 +1587,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 activeRole: "buyer",
                 subType: buyerType,
                 buyerOnboarded: true,
-                buyerApproved: false,
+                buyerApproved: isAutoApproved,
                 buyerPaid: false,
-                buyerStatus: "PENDING_REVIEW",
+                buyerStatus: isAutoApproved ? "APPROVED" : "PENDING_REVIEW",
               };
               sessionStorage.setItem("ulavan_user", JSON.stringify(updatedBuyerSession));
               sessionStorage.setItem("ulavan_latest_app_id", finalAppId);
@@ -1600,27 +1605,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
           setBuyerApprovalInfo({
             onboarded: true,
-            approved: false,
+            approved: isAutoApproved,
             paid: false,
-            status: "Pending Review",
-            comments: isOtherBuyer
-              ? `Custom buyer classification "${buyerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
-              : "Application submitted. Waiting for Admin verification before payment request.",
+            status: isAutoApproved ? "Approved" : "Pending Review",
+            comments: isAutoApproved
+              ? "Auto-approved by Unattended Bot. Complete payment to activate your Buyer Portal."
+              : isOtherBuyer
+                ? `Custom buyer classification "${buyerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
+                : "Application submitted. Waiting for Admin verification before payment request.",
             applicationId: finalAppId,
             submittedAt: submitNow.toISOString(),
             categoryRequest: isOtherBuyer
               ? {
                 requestedName: buyerData.otherCategoryName?.trim() || "Other",
                 description: buyerData.otherCategoryDescription?.trim() || "",
-                status: "PENDING",
+                status: isAutoApproved ? "APPROVED" : "PENDING",
               }
               : null,
             refreshing: false,
           });
           setIsSubmitting(false);
-          setCurrentStep(4);
+          const nextStep = isAutoApproved ? 5 : 4;
+          setCurrentStep(nextStep);
           scrollToTop();
-          router.replace("/onboarding?role=buyer&step=4");
+          router.replace(`/onboarding?role=buyer&step=${nextStep}`);
           return;
         }
 
@@ -1629,6 +1637,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             (appSubmitRes.status === "fulfilled" &&
               (appSubmitRes.value?.applicationId || appSubmitRes.value?.data?.applicationId)) ||
             submitAppId;
+          const returnedOverallStatus =
+            appSubmitRes.status === "fulfilled"
+              ? String(appSubmitRes.value?.data?.overallStatus || "").toUpperCase()
+              : "";
+          const isAutoApproved = returnedOverallStatus === "APPROVED";
 
           if (typeof window !== "undefined") {
             try {
@@ -1640,9 +1653,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 activeRole: "seller",
                 subType: sellerTypesLabel,
                 sellerOnboarded: true,
-                sellerApproved: false,
+                sellerApproved: isAutoApproved,
                 sellerPaid: false,
-                sellerStatus: "PENDING_REVIEW",
+                sellerStatus: isAutoApproved ? "APPROVED" : "PENDING_REVIEW",
               };
               sessionStorage.setItem("ulavan_user", JSON.stringify(updatedSellerSession));
               sessionStorage.setItem("ulavan_latest_app_id", finalAppId);
@@ -1658,27 +1671,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
           setSellerApprovalInfo({
             onboarded: true,
-            approved: false,
+            approved: isAutoApproved,
             paid: false,
-            status: "Pending Review",
-            comments: hasSellerRole("Other")
-              ? `Custom classification "${sellerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
-              : "Application submitted. Waiting for Admin verification before payment request.",
+            status: isAutoApproved ? "Approved" : "Pending Review",
+            comments: isAutoApproved
+              ? "Auto-approved by Unattended Bot. Complete payment to activate your Seller Dashboard."
+              : hasSellerRole("Other")
+                ? `Custom classification "${sellerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
+                : "Application submitted. Waiting for Admin verification before payment request.",
             applicationId: finalAppId,
             submittedAt: submitNow.toISOString(),
             categoryRequest: hasSellerRole("Other")
               ? {
                 requestedName: sellerData.otherCategoryName?.trim() || "Other",
                 description: sellerData.otherCategoryDescription?.trim() || "",
-                status: "PENDING",
+                status: isAutoApproved ? "APPROVED" : "PENDING",
               }
               : null,
             refreshing: false,
           });
           setIsSubmitting(false);
-          setCurrentStep(4);
+          const nextStep = isAutoApproved ? 5 : 4;
+          setCurrentStep(nextStep);
           scrollToTop();
-          router.replace("/onboarding?role=seller&step=4");
+          router.replace(`/onboarding?role=seller&step=${nextStep}`);
           return;
         }
       }

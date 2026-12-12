@@ -832,15 +832,6 @@ function SellerSubscriptionContent() {
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {lockedCategoryCards.map((cat) => {
-                  const priceRupees = cat.priceInPaise
-                    ? Math.round(Number(cat.priceInPaise) / 100)
-                    : sellerPlanPrice;
-                  const docsCount = Array.isArray(cat.requiredDocuments)
-                    ? cat.requiredDocuments.length
-                    : 0;
-                  const isExpired = expiredCategoryNameSet.has(cat.name);
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 {/* Left: Available Categories List */}
                 <div className="lg:col-span-7 bg-white border border-[#D6E8CA] rounded-2xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] space-y-4 min-w-0">

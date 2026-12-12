@@ -199,7 +199,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
     open_(
       '<h3 style="margin:0 0 12px">Connect &amp; Chat with Seller</h3>' +
-        '<div class=mpc><div class=mpi>' + img(id, p[1]) + '</div><div><b>' + esc(p[1]) + '</b><div class=mt>Seller: ' + esc(SEL[p[3]][0]) + ' · ' + esc(SEL[p[3]][2]) + '</div><div class=mt>MOQ ' + p[6] + ' kg · Price on request</div></div></div>' +
+        '<div class=mpc><div class=mpi>' + img(id, p[1]) + '</div><div><b>' + esc(p[1]) + '</b><div class=mt>Seller: ' + esc(SEL[p[3]][0]) + ' · ' + esc(SEL[p[3]][2]) + '</div><div class=mt>MOQ ' + p[6] + ' ' + esc(p[11] || "kg") + ' · ' + esc(p[10] || "Price on request") + '</div></div></div>' +
         '<div class=f2><div><label>Quantity (kg)</label><input id=eq type=number value="' + (S.pqi == id && S.pq ? S.pq : p[6]) + '"></div>' +
         '<div><label>Delivery location</label><input id=edl value="' + esc(S.loc && S.loc[0] != "All India" ? S.loc[0] + (S.loc[1] ? ", " + S.loc[1] : "") : "") + '" placeholder="City, state"></div></div>' +
         '<label style="margin-top:12px">First message to seller</label><textarea id=em rows=3 placeholder="Hi, I am interested in this product. Please share price, packing, and availability."></textarea>' +
@@ -1523,7 +1523,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
               '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>' +
               '<span>' + esc(origin) + '</span>' +
             '</span>' +
-            '<span class="moq-pill">MOQ: ' + esc(String(moq)) + ' kg</span>' +
+            '<span class="moq-pill">' + (p[10] ? esc(p[10]) + ' · ' : '') + 'MOQ: ' + esc(String(moq)) + ' ' + esc(p[11] || "kg") + '</span>' +
           '</div>' +
           '<button type="button" class="btn-view-details" onclick="event.stopPropagation();view(\'' + safeId + '\')">View details →</button>' +
         '</div>' +
@@ -2448,6 +2448,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         String(df.organicCertStatus || "").length > 0;
       var orgOrGrade = isOrganic ? "Organic" : (df.qualityGrade || "Standard");
       var moqQty = Number(prod.moq && prod.moq.quantity) || 25;
+      var moqUnit = (prod.moq && prod.moq.unit) || "kg";
+      var priceStr = (prod.moq && prod.moq.price)
+        ? String(prod.moq.price)
+        : (prod.moq && prod.moq.priceAmount ? "₹" + prod.moq.priceAmount + " / " + moqUnit : "");
       var avail = (prod.moq && prod.moq.availability) || "Available";
       var pType = prod.productType || prod.subcategory || prod.category || "Agricultural Produce";
 
@@ -2462,6 +2466,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         avail,
         pType,
         prod.description || "",
+        priceStr,
+        moqUnit,
       ]);
 
       window.__LIVE_RT__ = window.__LIVE_RT__ || {};
