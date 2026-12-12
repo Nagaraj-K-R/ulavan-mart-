@@ -318,6 +318,14 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
     if (details.vaFssaiNumber && !fssaiNumber) fssaiNumber = details.vaFssaiNumber;
   }
 
+  const aadhaarNumber =
+    String(profile.aadhaarNumber || onboardingDetails.aadhaarNumber || '')
+      .replace(/\D/g, '')
+      .slice(0, 12) || null;
+  if (aadhaarNumber) {
+    categoryDetails.aadhaarNumber = aadhaarNumber;
+  }
+
   return {
     sellerType: categoryIds,
     businessName,
@@ -328,6 +336,7 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
     isGst,
     gstin,
     fssaiNumber,
+    aadhaarNumber,
     categoryDetails,
   };
 };
@@ -612,6 +621,14 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
     ? explicitBusinessName || dynamicBusinessEntry?.[1]?.trim() || businessName || registeredUserName
     : registeredUserName || explicitBusinessName || null;
 
+  const aadhaarNumber =
+    String(profile.aadhaarNumber || onboardingDetails.aadhaarNumber || '')
+      .replace(/\D/g, '')
+      .slice(0, 12) || null;
+  if (aadhaarNumber) {
+    categoryDetails.aadhaarNumber = aadhaarNumber;
+  }
+
   return {
     buyerCategoryId,
     buyerType,
@@ -623,6 +640,7 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
     isGst,
     gstin,
     fssaiNumber,
+    aadhaarNumber,
     targetCommodities: targetCommodities || null,
     procurementVolume: procurementVolume || null,
     categoryDetails,
@@ -698,6 +716,11 @@ export const submitApplicationService = async ({
       userName: profile.userName || profile.name || buyerUserRecord?.name || account?.name || null,
     };
     const buyerData = await extractBuyerProfile(cleanSubType, buyerProfileInput);
+    if (!buyerData.aadhaarNumber || !/^\d{12}$/.test(buyerData.aadhaarNumber)) {
+      const error = new Error('Please enter a valid 12-digit Aadhaar number.');
+      error.statusCode = 400;
+      throw error;
+    }
     buyerHasPendingOther =
       cleanSubType.toLowerCase() === 'other' ||
       String(profile.buyerCategoryId || '').trim().toUpperCase() === 'OTHER' ||
@@ -738,6 +761,11 @@ export const submitApplicationService = async ({
   } else {
     // SELLER
     const sellerData = await extractSellerProfile(cleanSubType, profile);
+    if (!sellerData.aadhaarNumber || !/^\d{12}$/.test(sellerData.aadhaarNumber)) {
+      const error = new Error('Please enter a valid 12-digit Aadhaar number.');
+      error.statusCode = 400;
+      throw error;
+    }
     sellerHasPendingOther = Array.isArray(sellerData.sellerType) && sellerData.sellerType.includes('OTHER');
     if (isResubmittingSeller) {
       sellerData.categoryDetails = {

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { eq, desc, and, or, inArray } from 'drizzle-orm';
+import { eq, desc, and, or, inArray, sql } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import {
   buyerProfiles,
@@ -18,12 +18,27 @@ import {
  * Encapsulates all database operations on 'buyer_profiles' and 'seller_profiles' tables.
  */
 
+let aadhaarColsEnsured = false;
+const ensureAadhaarColumns = async () => {
+  if (aadhaarColsEnsured) return;
+  try {
+    await db.execute(sql`
+      ALTER TABLE public.buyer_profiles ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20);
+      ALTER TABLE public.seller_profiles ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20);
+    `);
+    aadhaarColsEnsured = true;
+  } catch {
+    // ignore if already exists or insufficient DDL privileges
+  }
+};
+
 /**
  * Find buyer profile by user ID
  * @param {string} userId
  * @returns {Promise<object|null>}
  */
 export const findBuyerByUserId = async (userId) => {
+  await ensureAadhaarColumns();
   const [profile] = await db
     .select()
     .from(buyerProfiles)
@@ -74,6 +89,7 @@ export const upsertBuyer = async (userId, buyerData) => {
  * @returns {Promise<object|null>}
  */
 export const findSellerByUserId = async (userId) => {
+  await ensureAadhaarColumns();
   const [profile] = await db
     .select()
     .from(sellerProfiles)

@@ -86,6 +86,7 @@ export const buyerProfiles = pgTable('buyer_profiles', {
   isGst: boolean('is_gst').default(false).notNull(),
   gstin: varchar('gstin', { length: 50 }),
   fssaiNumber: varchar('fssai_number', { length: 50 }),
+  aadhaarNumber: varchar('aadhaar_number', { length: 20 }),
 
   // Unified Discovery & Sourcing
   targetCommodities: text('target_commodities'),
@@ -127,6 +128,7 @@ export const sellerProfiles = pgTable('seller_profiles', {
   isGst: boolean('is_gst').default(false).notNull(),
   gstin: varchar('gstin', { length: 50 }),
   fssaiNumber: varchar('fssai_number', { length: 50 }),
+  aadhaarNumber: varchar('aadhaar_number', { length: 20 }),
 
   // Dynamic Full-Fidelity Category Attributes
   categoryDetails: jsonb('category_details').default({}).notNull(),
