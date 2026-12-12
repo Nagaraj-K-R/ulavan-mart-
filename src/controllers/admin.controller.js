@@ -200,12 +200,13 @@ export const getAdminSettings = async (_req, res) => {
 export const updateAdminSettings = async (req, res) => {
   try {
     const settings = await autoBotService.updateGovernanceSettings(req.body || {});
-    let botSummary = null;
     if (settings.autoApprovalBotEnabled && req.body?.runNow !== false) {
-      botSummary = await autoBotService.runBotOnPendingQueue();
+      autoBotService.runBotOnPendingQueue().catch((err) => {
+        console.error('[AUTO-BOT ASYNC QUEUE ERROR]', err?.message || err);
+      });
     }
     const logs = await autoBotService.getBotAuditLogs(30);
-    return res.status(200).json({ success: true, settings, botSummary, logs });
+    return res.status(200).json({ success: true, settings, botSummary: null, logs });
   } catch (err) {
     return res.status(500).json({
       success: false,

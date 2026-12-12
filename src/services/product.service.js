@@ -228,7 +228,7 @@ export const createProductService = async (sellerId, payload = {}) => {
   return {
     success: true,
     message:
-      finalProduct.status === 'APPROVED'
+      finalProduct.status === 'PUBLISHED' || finalProduct.status === 'APPROVED'
         ? 'Product auto-approved and published by Unattended Bot.'
         : status === 'SUBMITTED'
           ? 'Product submitted for review successfully.'
@@ -356,10 +356,24 @@ export const updateProductService = async (id, sellerId, payload = {}) => {
 
   const updated = await productRepository.update(id, sellerId, updateData);
 
+  let finalUpdated = updated;
+  if (finalUpdated && String(finalUpdated.status || '').toUpperCase() === 'SUBMITTED') {
+    const botEnabled = await autoBotService.isAutoApprovalBotEnabled().catch(() => false);
+    if (botEnabled) {
+      const botRes = await autoBotService.evaluateAndProcessProduct(finalUpdated.id).catch(() => null);
+      if (botRes?.decision === 'APPROVED') {
+        finalUpdated = (await productRepository.findById(finalUpdated.id)) || finalUpdated;
+      }
+    }
+  }
+
   return {
     success: true,
-    message: 'Product updated successfully.',
-    product: updated,
+    message:
+      finalUpdated?.status === 'PUBLISHED' || finalUpdated?.status === 'APPROVED'
+        ? 'Product auto-approved and published by Unattended Bot.'
+        : 'Product updated successfully.',
+    product: finalUpdated,
   };
 };
 

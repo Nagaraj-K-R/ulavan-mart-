@@ -175,17 +175,6 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
       failures.push('Seller profile missing');
     } else {
       const types = Array.isArray(sp.sellerType) ? sp.sellerType : [];
-      if (types.some((t) => String(t).trim().toUpperCase() === 'OTHER') || sp.categoryDetails?.otherCategoryRequest?.status === 'PENDING') {
-        return logBotDecision({
-          entityType: 'SELLER',
-          entityId: userId,
-          entityName: sp.businessName || userRow.name,
-          decision: 'SKIPPED',
-          reason: 'Custom "Other" category request left for manual Admin review.',
-          checks,
-        });
-      }
-
       if (!sp.district || !String(sp.district).trim()) {
         failures.push('District / location missing');
       } else {
@@ -257,16 +246,6 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
   if (!bp) {
     failures.push('Buyer profile missing');
   } else {
-    if (String(bp.buyerType || '').toUpperCase() === 'OTHER' || bp.categoryDetails?.otherCategoryRequest?.status === 'PENDING') {
-      return logBotDecision({
-        entityType: 'BUYER',
-        entityId: userId,
-        entityName: bp.businessName || userRow.name,
-        decision: 'SKIPPED',
-        reason: 'Custom "Other" buyer category request left for manual Admin review.',
-        checks,
-      });
-    }
     if (!bp.district || !String(bp.district).trim()) {
       failures.push('District / location missing');
     } else {
@@ -366,7 +345,7 @@ export const evaluateAndProcessProduct = async (productId) => {
       : `Auto-approved by Unattended Bot (Auto-Approve All mode active; notes: ${failures.join('; ')})`;
 
   await productService.updateProductStatusService(productId, {
-    status: decision === 'APPROVED' ? 'APPROVED' : 'REJECTED',
+    status: decision === 'APPROVED' ? 'PUBLISHED' : 'REJECTED',
     adminComments: reason,
   });
 
@@ -384,15 +363,18 @@ export const evaluateAndProcessProduct = async (productId) => {
  * Scan all currently pending Sellers, Buyers, and Products and run the Bot on each.
  */
 export const runBotOnPendingQueue = async () => {
-  const pendingApps = await db
-    .select()
-    .from(applications)
-    .where(eq(applications.overallStatus, 'PENDING_REVIEW'));
-
-  const pendingProducts = await db
-    .select()
-    .from(products)
-    .where(inArray(products.status, ['SUBMITTED', 'UNDER_REVIEW']));
+  const [pendingApps, allSellers, allBuyers, pendingProducts] = await Promise.all([
+    db
+      .select()
+      .from(applications)
+      .where(inArray(applications.overallStatus, ['PENDING_REVIEW', 'SUBMITTED', 'UNDER_REVIEW', 'PENDING'])),
+    db.select().from(sellerProfiles),
+    db.select().from(buyerProfiles),
+    db
+      .select()
+      .from(products)
+      .where(inArray(products.status, ['SUBMITTED', 'UNDER_REVIEW', 'PENDING', 'APPROVED'])),
+  ]);
 
   const results = [];
   const seenUserRoles = new Set();
@@ -402,6 +384,26 @@ export const runBotOnPendingQueue = async () => {
     if (seenUserRoles.has(key)) continue;
     seenUserRoles.add(key);
     const res = await evaluateAndProcessApplication(app.userId, app.role).catch(() => null);
+    if (res) results.push(res);
+  }
+
+  for (const sp of allSellers) {
+    const st = String(sp?.categoryDetails?.adminStatus || '').toLowerCase();
+    if (st === 'approved' || st === 'rejected' || st === 'suspended') continue;
+    const key = `${sp.userId}:SELLER`;
+    if (seenUserRoles.has(key)) continue;
+    seenUserRoles.add(key);
+    const res = await evaluateAndProcessApplication(sp.userId, 'SELLER').catch(() => null);
+    if (res) results.push(res);
+  }
+
+  for (const bp of allBuyers) {
+    const st = String(bp?.categoryDetails?.adminStatus || '').toLowerCase();
+    if (st === 'approved' || st === 'rejected' || st === 'suspended') continue;
+    const key = `${bp.userId}:BUYER`;
+    if (seenUserRoles.has(key)) continue;
+    seenUserRoles.add(key);
+    const res = await evaluateAndProcessApplication(bp.userId, 'BUYER').catch(() => null);
     if (res) results.push(res);
   }
 
