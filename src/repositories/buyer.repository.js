@@ -102,11 +102,16 @@ export const getBuyerAccessState = async (buyerId) => {
   const remainingSlots = Math.max(0, sellerSlotsLimit - usedSlots);
 
   const nowMs = Date.now();
+  const toUtcDayStart = (d) => {
+    const dt = new Date(d);
+    return Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
+  };
+  const todayUtc = toUtcDayStart(nowMs);
   const expDate = profile?.planExpiresAt ? new Date(profile.planExpiresAt) : null;
   const expMs = expDate ? expDate.getTime() : null;
-  const isExpired = expMs !== null ? expMs <= nowMs : false;
   const daysRemaining =
-    expMs !== null ? Math.max(0, Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24))) : 365;
+    expMs !== null ? Math.max(0, Math.round((toUtcDayStart(expMs) - todayUtc) / 86400000)) : 365;
+  const isExpired = expMs !== null ? (daysRemaining <= 0 || expMs <= nowMs) : false;
 
   return {
     user: userRow || null,
@@ -150,20 +155,16 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
 
   const accessState = await getBuyerAccessState(buyerId);
 
+  // Allow continuing chats with previously unlocked/contacted sellers even after plan expiry
+  if (existing) {
+    return { alreadyUnlocked: true, accessState };
+  }
+
   if (accessState.isExpired) {
-    const error = new Error('Your 1-year Buyer access plan has expired. Please pay ₹365 to renew.');
+    const error = new Error('Your 1-year Buyer access plan has expired. Please pay ₹365 to renew and contact new sellers.');
     error.statusCode = 403;
     error.code = 'BUYER_PLAN_EXPIRED';
     throw error;
-  }
-
-  const planStartedAtMs = accessState.planStartedAt ? new Date(accessState.planStartedAt).getTime() : null;
-  const isExistingInCurrentCycle =
-    existing &&
-    (!planStartedAtMs || (existing.createdAt && new Date(existing.createdAt).getTime() >= planStartedAtMs));
-
-  if (isExistingInCurrentCycle) {
-    return { alreadyUnlocked: true, accessState };
   }
 
   if (accessState.remainingSlots <= 0) {

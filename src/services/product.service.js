@@ -101,6 +101,14 @@ export const createProductService = async (sellerId, payload = {}) => {
     dynamicFields.otherAttributes = payload.otherAttributes;
   }
 
+  const allSellerSubs = await sellerCategoryAccessRepo.findAllWithExpiryBySellerId(sellerId);
+  if (allSellerSubs.length > 0 && allSellerSubs.every((s) => s.isExpired || s.daysRemaining <= 0)) {
+    const error = new Error('Your 365-day Seller subscription has expired. Please renew your plan to add new products.');
+    error.statusCode = 403;
+    error.code = 'SELLER_PLAN_EXPIRED';
+    throw error;
+  }
+
   if (status === 'SUBMITTED') {
     const hasAccess = await sellerCategoryAccessRepo.hasCategoryAccess(sellerId, matchedCategory.id);
     if (!hasAccess) {
