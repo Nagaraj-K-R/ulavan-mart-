@@ -113,20 +113,23 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   window.openMonthlyRenewalModal = function () {
+    var annualPrice = (S.planPrices && S.planPrices.buyerAnnual) ? Number(S.planPrices.buyerAnnual) : 365;
+    var topupPrice = (S.planPrices && S.planPrices.buyerTopup10) ? Number(S.planPrices.buyerTopup10) : 10;
     open_(
       '<h3 style="margin:0 0 6px;color:#CC0C39">Annual Plan Expired</h3>' +
-        '<p class=mt style="margin-bottom:12px">Your 1-year Buyer access plan has expired. Renew to continue contacting and messaging sellers.</p>' +
+        '<p class=mt style="margin-bottom:12px">Your 1-year Buyer access plan has expired. Renew to continue contacting and messaging new sellers.</p>' +
         '<div class=card style="background:var(--bg);margin-bottom:12px">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center"><b>Buyer Annual Plan (1 Year)</b><b>₹365</b></div>' +
-          '<p class=mt style="margin:6px 0 0">Includes <b>10 Seller slots</b> valid for <b>1 year (365 days)</b> from today. Add 10 more Sellers anytime for ₹10.</p>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center"><b>Buyer Annual Plan (1 Year)</b><b>₹' + annualPrice + '</b></div>' +
+          '<p class=mt style="margin:6px 0 0">Includes <b>10 Seller slots</b> valid for <b>1 year (365 days)</b> from today. Add 10 more Sellers anytime for ₹' + topupPrice + '.</p>' +
         '</div>' +
-        '<div class=row><button class=btn onclick="close_()">Later</button><button class="btn pr" ' + GB + ' onclick="window.startMonthlyRenewal()">Pay ₹365 &amp; Renew</button></div>',
+        '<div class=row><button class=btn onclick="close_()">Later</button><button class="btn pr" ' + GB + ' onclick="window.startMonthlyRenewal()">Pay ₹' + annualPrice + ' &amp; Renew</button></div>',
       "460px"
     );
   };
 
   window.startMonthlyRenewal = function () {
-    open_('<div class=pw><div class=sp></div><b>Connecting to Razorpay…</b><p class=mt>Complete ₹365 monthly renewal</p></div>', "440px");
+    var annualPrice = (S.planPrices && S.planPrices.buyerAnnual) ? Number(S.planPrices.buyerAnnual) : 365;
+    open_('<div class=pw><div class=sp></div><b>Connecting to Razorpay…</b><p class=mt>Complete ₹' + annualPrice + ' annual plan renewal</p></div>', "440px");
     var buyerUser = S.userProfile ? S.userProfile.user : null;
     B.renewMonthlyPlan({
       buyerUser: buyerUser,
@@ -147,11 +150,16 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   window.openSellerChat = function (id) {
-    if (S.isExpired) {
-      return window.openMonthlyRenewalModal();
-    }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
+    var hasExistingWithSeller = Boolean(
+      (S.enqIdByProduct && S.enqIdByProduct[id]) ||
+      sellersUsed().has(p[3]) ||
+      (S.pidBySeller && S.pidBySeller[p[3]])
+    );
+    if (S.isExpired && !hasExistingWithSeller) {
+      return window.openMonthlyRenewalModal();
+    }
     if (S.enqIdByProduct && S.enqIdByProduct[id]) {
       window.__ENQ_FILTER__ = "All";
       window.__ENQ_Q__ = "";
@@ -170,9 +178,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   window.openEnq = function (id) {
-    if (S.isExpired) {
-      return window.openMonthlyRenewalModal();
-    }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
     var started = S.ch[id] && S.enq.some(function (e) { return e[0] == id; });
@@ -185,6 +190,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
 
     var dup = sellersUsed().has(p[3]);
+    if (S.isExpired && !dup) {
+      return window.openMonthlyRenewalModal();
+    }
     var u = sellersUsed().size;
     var c = window.cap();
     if (!dup && u >= c) return window.pay1(id);

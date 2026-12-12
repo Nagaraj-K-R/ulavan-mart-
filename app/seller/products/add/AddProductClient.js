@@ -130,6 +130,7 @@ function AddProductFormContent() {
   const [productSubcategory, setProductSubcategory] = useState("");
   const [dbCategories, setDbCategories] = useState([]);
   const [unlockedCategoryIds, setUnlockedCategoryIds] = useState([]);
+  const [isPlanExpired, setIsPlanExpired] = useState(false);
   const [dynamicValues, setDynamicValues] = useState({});
   const [sellerCategories, setSellerCategories] = useState(getSellerCategories);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
@@ -249,6 +250,12 @@ function AddProductFormContent() {
           ? unlockedRes.data.map((c) => c.categoryId).filter(Boolean)
           : [];
         setUnlockedCategoryIds(ids);
+        const subs = Array.isArray(unlockedRes.raw?.subscriptions) ? unlockedRes.raw.subscriptions : [];
+        if (subs.length > 0 && subs.every((s) => s.isExpired || Number(s.daysRemaining ?? 0) <= 0)) {
+          setIsPlanExpired(true);
+        } else {
+          setIsPlanExpired(false);
+        }
       }
       const sellerObj =
         sellerRes?.success && sellerRes.data
@@ -653,6 +660,36 @@ function AddProductFormContent() {
   const filledCertifications = certifications.filter(
     (c) => c.name || c.number || c.authority || c.documentUploaded || c.documentName
   );
+
+  if (isPlanExpired && !isEditing) {
+    return (
+      <div className="max-w-xl mx-auto mt-10 bg-white rounded-3xl border border-amber-200 p-8 text-center shadow-sm space-y-4">
+        <div className="w-14 h-14 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center text-2xl font-bold">
+          !
+        </div>
+        <h2 className="text-xl font-extrabold text-[#0B3C26]">
+          Your 365-Day Seller Plan Has Expired
+        </h2>
+        <p className="text-sm text-[#4E6D45] leading-relaxed">
+          Your annual Seller subscription validity (365 days) has ended. Renew your plan in Billing &amp; Plans to add new products.
+        </p>
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <Link
+            href="/seller/products"
+            className="px-4 py-2.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50"
+          >
+            Back to My Products
+          </Link>
+          <Link
+            href="/seller/subscription"
+            className="px-5 py-2.5 rounded-xl bg-[#14532D] hover:bg-[#0B3C26] text-white text-xs font-extrabold"
+          >
+            Renew Plan →
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-3.5">
