@@ -62,17 +62,20 @@ export default function BuyerAuthGuard({ children }) {
     };
   }, [router]);
 
-  if (!authorized) {
-    return (
-      <div className="min-h-screen bg-[#F4FCEB] flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-sm border border-[#D5E8C8]">
-          <div className="w-10 h-10 border-4 border-[#174B35] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-sm font-bold text-[#0B3C26]">Checking login session...</p>
+  return (
+    <>
+      {!authorized && (
+        <div className="fixed inset-0 z-[9999] bg-[#F4FCEB] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-sm border border-[#D5E8C8]">
+            <div className="w-10 h-10 border-4 border-[#174B35] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+            <p className="text-sm font-bold text-[#0B3C26]">Checking login session...</p>
+          </div>
         </div>
+      )}
+      <div className={authorized ? undefined : "invisible pointer-events-none h-0 overflow-hidden"}>
+        {children}
       </div>
-    );
-  }
-
-  return <>{children}</>;
+    </>
+  );
 }
 

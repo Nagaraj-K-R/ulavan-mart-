@@ -69,7 +69,8 @@ const COMMON_CROPS = [
 ];
 
 const createInitialBuyerData = () => ({
-  // Common location
+  // Common location & identity
+  aadhaarNumber: "",
   district: "",
   city: "",
   pinCode: "",
@@ -146,7 +147,8 @@ const createInitialBuyerData = () => ({
 });
 
 const createInitialSellerData = () => ({
-  // Common location
+  // Common location & identity
+  aadhaarNumber: "",
   district: "",
   village: "",
   pinCode: "",
@@ -202,6 +204,7 @@ const createInitialSellerData = () => ({
  */
 export const getSanitizedSellerProfile = (sellerType, sellerData) => {
   const commonLocation = {
+    aadhaarNumber: String(sellerData?.aadhaarNumber || "").replace(/\D/g, "").slice(0, 12),
     district: sellerData?.district || "",
     village: sellerData?.village || "",
     pinCode: sellerData?.pinCode || "",
@@ -1298,6 +1301,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         setFormError("Please select your operating district.");
         return;
       }
+      if (!/^\d{12}$/.test(String(buyerData.aadhaarNumber || "").trim())) {
+        setFormError("Please enter a valid 12-digit Aadhaar Number.");
+        return;
+      }
       for (const field of dynamicBuyerOnboardingFields) {
         if (!field?.required) continue;
         const val = buyerData.onboardingDetails?.[field.key];
@@ -1320,6 +1327,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       }
       if (!resolvedSellerData.district) {
         setFormError("Please select your farm/operating district.");
+        return;
+      }
+      if (!/^\d{12}$/.test(String(resolvedSellerData.aadhaarNumber || "").trim())) {
+        setFormError("Please enter a valid 12-digit Aadhaar Number.");
         return;
       }
       if (hasSellerRole("Farmer") && !sellerData.farmerFarmName?.trim()) {
@@ -2768,7 +2779,21 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
                   {/* Common Location Details for Buyer */}
                   <div className="pt-4 border-t border-gray-200/80 space-y-4">
-                    <h3 className="text-sm font-bold text-[#174B35]">Location</h3>
+                    <h3 className="text-sm font-bold text-[#174B35]">Identity &amp; Location</h3>
+                    <FormInput
+                      label="Aadhaar Number (12 Digits)"
+                      required
+                      inputMode="numeric"
+                      maxLength={12}
+                      placeholder="Enter 12-digit Aadhaar number"
+                      value={buyerData.aadhaarNumber || ""}
+                      onChange={(e) =>
+                        setBuyerData((p) => ({
+                          ...p,
+                          aadhaarNumber: e.target.value.replace(/\D/g, "").slice(0, 12),
+                        }))
+                      }
+                    />
                     <FormInput
                       label="Street Address"
                       placeholder="e.g. Shop No. 12, Main Bazaar Road, Near Bus Stand"
@@ -3422,9 +3447,23 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     "Compliance & License Details"
                   )}
 
-                  {/* Common Location Details for Seller */}
+                  {/* Common Location & Identity Details for Seller */}
                   <div className="pt-4 border-t border-gray-200/80 space-y-4">
-                    <h3 className="text-sm font-bold text-[#174B35]">Location</h3>
+                    <h3 className="text-sm font-bold text-[#174B35]">Identity &amp; Location</h3>
+                    <FormInput
+                      label="Aadhaar Number (12 Digits)"
+                      required
+                      inputMode="numeric"
+                      maxLength={12}
+                      placeholder="Enter 12-digit Aadhaar number"
+                      value={resolvedSellerData.aadhaarNumber || ""}
+                      onChange={(e) =>
+                        handleSellerLocationChange(
+                          "aadhaarNumber",
+                          e.target.value.replace(/\D/g, "").slice(0, 12)
+                        )
+                      }
+                    />
                     <FormInput
                       label="Street Address"
                       placeholder="e.g. Survey No. 42/B, Thottam Road, Post Box 12"
