@@ -692,53 +692,104 @@ function AddProductFormContent() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-3.5">
-      {/* Compact Emerald Hero Header */}
-      <div className="bg-gradient-to-br from-[#0B3C26] via-[#135235] to-[#1D6B44] text-white rounded-2xl px-5 pt-4 pb-3 shadow-sm border border-[#1E5C3E] space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] text-[#C5F340]/90 font-medium mb-0.5">
-              <Link href="/seller/products" className="hover:underline">
-                My products
+    <div className="max-w-5xl mx-auto space-y-4">
+      {/* Clean White Stepper Header (compact height) */}
+      <div className="bg-white border border-[#D6E8CA] rounded-2xl px-4 sm:px-5 py-2.5 sm:py-3 shadow-[0_6px_20px_rgba(17,71,44,0.05)] space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#0B3C26]">
+              {isEditing ? "Edit Product" : "Add Product"}
+            </h1>
+            <span className="text-[#C8D8BE]">·</span>
+            <div className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider text-[#586B5E]">
+              <Link href="/seller/products" className="hover:text-[#11472C] transition-colors">
+                My Products
               </Link>
               <span>/</span>
-              <span className="text-white font-semibold">
-                {isEditing ? "Edit product" : "Add product"}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-extrabold tracking-tight text-white">
-                {isEditing ? "Edit product" : "Add product"}
-              </h1>
-              <span className="text-[10px] font-bold uppercase tracking-wider bg-[#C5F340] text-[#0B3C26] px-2.5 py-0.5 rounded-full">
-                Step {currentStep} of {WIZARD_STEPS.length} ·{" "}
-                {currentStep === 2 && effectiveProductCategory
-                  ? effectiveProductCategory
-                  : WIZARD_STEPS[currentStep - 1]?.title}
+              <span className="text-[#11472C]">
+                {isEditing ? "Edit" : "New"}
               </span>
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={isSubmitting || hasSubmitted}
-            onClick={() => handleSubmit("draft")}
-            className="self-start sm:self-auto px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/25 text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-          >
-            Save as draft
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="text-[11.5px] font-semibold text-[#586B5E]">
+              Step <strong className="text-[#0B3C26]">{currentStep}</strong> of {WIZARD_STEPS.length}
+            </span>
+            <button
+              type="button"
+              disabled={isSubmitting || hasSubmitted}
+              onClick={() => handleSubmit("draft")}
+              className="px-3 py-1 bg-[#F4FAF0] hover:bg-[#E6F4DE] text-[#11472C] border border-[#C8E3B8] text-[11.5px] font-bold rounded-full transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              Save as draft
+            </button>
+          </div>
         </div>
 
-        {/* Sleek 4-segment Progress Line */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {WIZARD_STEPS.map((s) => (
-            <div
-              key={s.id}
-              className={`h-1 rounded-full transition-colors ${
-                s.id <= currentStep ? "bg-[#C5F340]" : "bg-white/20"
-              }`}
-            />
-          ))}
+        {/* Compact Numbered Horizontal Stepper (4-col grid on mobile, flex on sm+) */}
+        <div className="grid grid-cols-4 gap-1 sm:flex sm:items-start sm:justify-between sm:gap-2">
+          {WIZARD_STEPS.map((s, idx) => {
+            const isActive = s.id === currentStep;
+            const isDone = s.id < currentStep;
+            const shortTitles = {
+              1: "Product Info",
+              2: effectiveProductCategory || "Listing Details",
+              3: "Certifications",
+              4: "Review & Submit",
+            };
+            const stepLabel = shortTitles[s.id] || s.title;
+
+            return (
+              <React.Fragment key={s.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (s.id < currentStep) goToStep(s.id);
+                  }}
+                  disabled={s.id > currentStep}
+                  className={`flex flex-col items-center text-center gap-1 w-full sm:w-auto sm:min-w-[105px] min-w-0 ${
+                    s.id < currentStep ? "cursor-pointer" : "cursor-default"
+                  }`}
+                >
+                  <span
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-extrabold transition-all shrink-0 ${
+                      isActive
+                        ? "bg-[#11472C] text-white shadow-[0_3px_10px_rgba(17,71,44,0.25)] ring-[3px] ring-[#D4F54A]/70"
+                        : isDone
+                        ? "bg-[#68B82B] text-white shadow-[0_2px_6px_rgba(104,184,43,0.28)]"
+                        : "bg-white border-2 border-[#C8D8BE] text-[#586B5E]"
+                    }`}
+                  >
+                    {isDone ? "✓" : s.id}
+                  </span>
+                  <span
+                    className={`text-[10px] sm:text-[11px] tracking-tight leading-tight px-0.5 break-words ${
+                      isActive
+                        ? "font-extrabold text-[#0B3C26]"
+                        : isDone
+                        ? "font-bold text-[#1B5E3A]"
+                        : "font-semibold text-[#6B7D71]"
+                    }`}
+                  >
+                    {stepLabel}
+                  </span>
+                </button>
+
+                {idx < WIZARD_STEPS.length - 1 && (
+                  <div className="hidden sm:block flex-1 pt-[13px] px-1">
+                    <div
+                      className={`h-[2.5px] w-full rounded-full transition-all duration-300 ${
+                        s.id < currentStep
+                          ? "bg-gradient-to-r from-[#11472C] to-[#68B82B]"
+                          : "bg-[#E2EBE0]"
+                      }`}
+                    />
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
       </div>
 
@@ -1224,31 +1275,42 @@ function AddProductFormContent() {
         )}
 
         {/* Onboarding-style Bottom Navigation Bar */}
-        <div className="bg-white border border-[#DDE7CE] rounded-2xl px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
-          {currentStep === 1 ? (
-            <Link
-              href="/seller/products"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors"
-            >
-              Cancel
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={handleBack}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back
-            </button>
-          )}
+        <div className="bg-white border border-[#DDE7CE] rounded-2xl p-3.5 sm:px-4 sm:py-3 shadow-2xs flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            {currentStep === 1 ? (
+              <Link
+                href="/seller/products"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors text-center"
+              >
+                Cancel
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={handleBack}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back
+              </button>
+            )}
 
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
             <button
               type="button"
               disabled={isSubmitting || hasSubmitted}
               onClick={() => handleSubmit("draft")}
-              className="px-4 py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+              className="px-4 py-2.5 sm:py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50 text-center sm:hidden"
+            >
+              Save as draft
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto">
+            <button
+              type="button"
+              disabled={isSubmitting || hasSubmitted}
+              onClick={() => handleSubmit("draft")}
+              className="hidden sm:inline-flex px-4 py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             >
               Save as draft
             </button>
@@ -1257,17 +1319,17 @@ function AddProductFormContent() {
               <button
                 type="button"
                 onClick={handleNext}
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#174B35] hover:bg-[#0B3C26] text-white text-xs font-extrabold rounded-xl transition-colors shadow-xs cursor-pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 sm:py-2 bg-[#174B35] hover:bg-[#0B3C26] text-white text-xs font-extrabold rounded-xl transition-colors shadow-xs cursor-pointer"
               >
-                <span>Next: {nextStepTitle}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <span className="truncate">Next: {nextStepTitle}</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             ) : (
               <button
                 type="button"
                 disabled={isSubmitting || hasSubmitted}
                 onClick={() => handleSubmit("review")}
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold rounded-xl transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 sm:py-2 bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold rounded-xl transition-colors shadow-xs cursor-pointer disabled:opacity-50"
               >
                 <span>
                   {isSubmitting

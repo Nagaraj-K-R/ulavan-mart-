@@ -3,7 +3,20 @@
 import React, { useState, useEffect, useMemo, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LockOpen, ArrowRight, CheckCircle2, Receipt, FileCheck2 } from "lucide-react";
+import {
+  LockOpen,
+  ArrowRight,
+  CheckCircle2,
+  Receipt,
+  FileCheck2,
+  Search,
+  LayoutGrid,
+  Sprout,
+  Calendar,
+  ChevronRight,
+  Tag,
+  Wallet,
+} from "lucide-react";
 import RenewPlanCard from "@/components/seller/subscription/RenewPlanCard";
 import UnlockCategoryFlow, {
   getUnlockDocRequirements,
@@ -22,6 +35,7 @@ import {
   reconcileRazorpayPayments,
   fetchCurrentUserProfile,
   fetchLiveMembershipPlans,
+  fetchPaymentHistory,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
 
@@ -44,14 +58,18 @@ function SellerSubscriptionContent() {
   }, []);
   const [unlockedCategoryIds, setUnlockedCategoryIds] = useState([]);
   const [categorySubscriptions, setCategorySubscriptions] = useState([]);
+  const [paymentCount, setPaymentCount] = useState(0);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
+  const [catSearch, setCatSearch] = useState("");
+  const [previewCategoryName, setPreviewCategoryName] = useState("");
 
   const loadSubscriptionData = useCallback(async () => {
-    const [catRes, unlockedRes, sellerRes, userRes] = await Promise.all([
+    const [catRes, unlockedRes, sellerRes, userRes, histRes] = await Promise.all([
       fetchActiveCategories().catch(() => null),
       fetchSellerUnlockedCategories().catch(() => null),
       getSellerProfile().catch(() => null),
       fetchCurrentUserProfile().catch(() => null),
+      fetchPaymentHistory().catch(() => null),
     ]);
 
     const cats = Array.isArray(catRes?.data)
@@ -72,6 +90,9 @@ function SellerSubscriptionContent() {
       ? unlockedRes.raw.subscriptions
       : [];
     setCategorySubscriptions(subs);
+
+    const histRows = Array.isArray(histRes?.data) ? histRes.data : [];
+    setPaymentCount(histRows.length);
 
     const sellerObj =
       sellerRes?.success && sellerRes.data
@@ -564,24 +585,88 @@ function SellerSubscriptionContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#0B3C26]">
-            Subscription · Unlock categories
+          <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#0B3C26]">
+            Subscription Dashboard
           </h1>
-          <p className="text-xs text-[#4E6D45] mt-0.5">
+          <p className="text-xs sm:text-[13px] font-medium text-[#4B5E52] mt-0.5">
             {activeUnlockCategory
               ? `Complete verification details and pay ${planPriceLabel} to unlock ${activeUnlockCategory}`
-              : "Choose a locked category to claim and unlock it for your Seller storefront"}
+              : "Manage your subscription, claim categories and track your access"}
           </p>
         </div>
 
         <Link
           href="/seller/billing"
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold shadow-2xs transition-colors shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-white hover:bg-[#F4FAF0] text-[#11472C] border border-[#D6E8CA] text-xs font-extrabold shadow-2xs transition-colors shrink-0"
         >
-          <Receipt className="w-3.5 h-3.5 text-[#2D8A3E]" />
+          <Receipt className="w-3.5 h-3.5 text-[#68B82B]" />
           <span>Billing &amp; Active Plans</span>
+          <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
+
+      {/* 3-Card Summary Strip */}
+      {(() => {
+        const activeSubs = categorySubscriptions.filter((s) => !s.isExpired);
+        const expiredSubs = categorySubscriptions.filter((s) => s.isExpired);
+        const nearestDays =
+          activeSubs.length > 0
+            ? [...activeSubs].sort((a, b) => (a.daysRemaining ?? 365) - (b.daysRemaining ?? 365))[0]
+                ?.daysRemaining ?? 365
+            : null;
+
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+            <div className="relative overflow-hidden bg-gradient-to-br from-white via-white to-[#ECF8DF] border border-[#D6E8CA] rounded-2xl p-3.5 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] flex items-center gap-3">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#DCF2C8] text-[#11472C] flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5 text-[#1B5E3A]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#1B5E3A]">
+                  Active Categories
+                </div>
+                <div className="text-xl sm:text-[22px] leading-tight font-extrabold tabular-nums text-[#0B3C26] mt-0.5">
+                  {isLoadingCategories ? "—" : activeSubs.length || unlockedCategories.length}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative overflow-hidden bg-gradient-to-br from-white via-white to-sky-50 border border-[#D6E8CA] rounded-2xl p-3.5 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] flex items-center gap-3">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#0369A1]">
+                  {expiredSubs.length > 0 ? "Needs Renewal" : "Next Plan Expiry"}
+                </div>
+                <div className="text-lg sm:text-xl leading-tight font-extrabold tabular-nums text-[#0B3C26] truncate mt-0.5">
+                  {isLoadingCategories
+                    ? "—"
+                    : expiredSubs.length > 0
+                    ? `${expiredSubs.length} Expired`
+                    : nearestDays !== null
+                    ? `${nearestDays} days left`
+                    : "No active plan"}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative overflow-hidden bg-gradient-to-br from-white via-white to-amber-50 border border-[#D6E8CA] rounded-2xl p-3.5 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] flex items-center gap-3">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#92400E]">
+                  Total Payments
+                </div>
+                <div className="text-xl sm:text-[22px] leading-tight font-extrabold tabular-nums text-[#0B3C26] mt-0.5">
+                  {isLoadingCategories ? "—" : paymentCount}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Loading Indicator when resolving URL ?unlock= param */}
       {isLoadingCategories && (
@@ -655,74 +740,92 @@ function SellerSubscriptionContent() {
         </div>
       )}
 
-      {/* Clean Browse Mode: Available New Categories to Claim */}
-      {!isLoadingCategories && !activeUnlockCategory && !requestedAlreadyUnlocked && (
-        <div className="space-y-5">
-          {/* Compact Already Claimed Strip */}
-          {unlockedCategories.length > 0 && (
-            <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1.5 min-w-0">
-                <div className="text-xs font-extrabold text-[#0B3C26] flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#2D8A3E]" />
-                  <span>Already Active on Your Account ({unlockedCategories.length})</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {unlockedCategories.map((catName) => (
-                    <span
-                      key={catName}
-                      className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECF9C4] border border-[#C5E37A] text-[11px] font-bold text-[#0B3C26]"
-                    >
-                      ✓ {catName}
+      {/* Clean Browse Mode: Active Categories on Top + 2-Col Available & Plan Details */}
+      {!isLoadingCategories && !activeUnlockCategory && !requestedAlreadyUnlocked && (() => {
+        const filteredLocked = lockedCategoryCards.filter((cat) => {
+          if (!catSearch.trim()) return true;
+          const q = catSearch.trim().toLowerCase();
+          return (
+            String(cat.name || "").toLowerCase().includes(q) ||
+            String(cat.description || "").toLowerCase().includes(q)
+          );
+        });
+        const selectedCat =
+          filteredLocked.find((c) => c.name === previewCategoryName) ||
+          filteredLocked[0] ||
+          lockedCategoryCards[0] ||
+          null;
+        const selectedPrice = selectedCat?.priceInPaise
+          ? Math.round(Number(selectedCat.priceInPaise) / 100)
+          : 365;
+        const selectedDocsCount = Array.isArray(selectedCat?.requiredDocuments)
+          ? selectedCat.requiredDocuments.length
+          : 0;
+        const selectedExpired = selectedCat ? expiredCategoryNameSet.has(selectedCat.name) : false;
+
+        return (
+          <div className="space-y-5">
+            {/* TOP: Your Active Categories */}
+            {unlockedCategories.length > 0 && (
+              <div className="bg-white border border-[#D6E8CA] rounded-2xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-full bg-[#11472C] text-white flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
                     </span>
+                    <span className="text-sm sm:text-[15px] font-extrabold text-[#0B3C26]">
+                      Your Active Categories ({unlockedCategories.length})
+                    </span>
+                  </div>
+                  <Link
+                    href="/seller/billing"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F4FAF0] hover:bg-[#E6F4DE] border border-[#D6E8CA] text-xs font-bold text-[#11472C] transition-colors shrink-0"
+                  >
+                    <span>View All Plans</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5">
+                  {unlockedCategories.map((catName) => (
+                    <Link
+                      key={catName}
+                      href={`/seller/products/add?unlocked=${encodeURIComponent(catName)}`}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#FAFDF8] hover:bg-[#EBF8E1] border border-[#D6E8CA] text-xs font-bold text-[#0B3C26] transition-colors"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-[#1B5E3A] shrink-0" />
+                      <span className="text-[12.5px] font-bold text-[#0B3C26]">{catName}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#DDF5C6] text-[#11472C] text-[10.5px] font-extrabold">
+                        Active
+                      </span>
+                    </Link>
                   ))}
                 </div>
               </div>
-              <Link
-                href="/seller/billing"
-                className="text-xs font-bold text-[#2D8A3E] hover:underline shrink-0"
-              >
-                Manage expiry &amp; billing &rarr;
-              </Link>
-            </div>
-          )}
+            )}
 
-          {/* Available Locked Categories Grid */}
-          <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-6 shadow-2xs space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E7EEDB]">
-              <div>
-                <h2 className="text-sm font-extrabold text-[#0B3C26]">
-                  Available Categories to Claim
-                </h2>
-                <p className="text-[11px] text-[#54754B] mt-0.5">
-                  Select a category to view its verification requirements and unlock access
-                </p>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#ECF9C4] border border-[#C5E37A] text-[10px] font-bold text-[#0B3C26]">
-                {lockedCategoryCards.length} available
-              </span>
-            </div>
-
+            {/* Main 2-Column Split: Available Categories (Left) + Plan Details (Right) */}
             {lockedCategoryCards.length === 0 ? (
-              <div className="p-6 rounded-2xl bg-[#F2FAE0] border border-[#C5E37A] text-center space-y-3">
-                <CheckCircle2 className="w-7 h-7 text-[#2D8A3E] mx-auto" />
+              <div className="bg-white border border-[#D6E8CA] rounded-2xl p-8 text-center space-y-3 shadow-[0_6px_20px_rgba(17,71,44,0.05)]">
+                <CheckCircle2 className="w-8 h-8 text-[#2D8A3E] mx-auto" />
                 <div className="space-y-1">
-                  <p className="text-xs font-extrabold text-[#0B3C26]">
+                  <p className="text-sm font-extrabold text-[#0B3C26]">
                     All active categories are unlocked!
                   </p>
-                  <p className="text-[11px] text-[#4E6D45]">
+                  <p className="text-xs text-[#586B5E]">
                     You can list products across every active category or review your plans in Billing.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                   <Link
                     href="/seller/products/add"
-                    className="px-4 py-2 rounded-xl bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold transition-colors"
+                    className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#11472C] to-[#2D7A3A] text-white text-xs font-extrabold transition-all"
                   >
                     Add Product &rarr;
                   </Link>
                   <Link
                     href="/seller/billing"
-                    className="px-4 py-2 rounded-xl bg-white hover:bg-[#F5F7EC] border border-[#DDE7CE] text-[#0B3C26] text-xs font-bold transition-colors"
+                    className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F4FAF0] border border-[#D6E8CA] text-[#11472C] text-xs font-bold transition-colors"
                   >
                     View Billing
                   </Link>
@@ -738,60 +841,188 @@ function SellerSubscriptionContent() {
                     ? cat.requiredDocuments.length
                     : 0;
                   const isExpired = expiredCategoryNameSet.has(cat.name);
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left: Available Categories List */}
+                <div className="lg:col-span-7 bg-white border border-[#D6E8CA] rounded-2xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] space-y-4 min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-9 h-9 rounded-xl bg-[#E6F4DE] text-[#1B5E3A] flex items-center justify-center shrink-0">
+                        <LayoutGrid className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <h2 className="text-[15px] sm:text-base font-extrabold text-[#0B3C26]">
+                          Available Categories
+                        </h2>
+                        <p className="text-xs font-medium text-[#586B5E]">
+                          Choose a category to unlock
+                        </p>
+                      </div>
+                    </div>
 
-                  return (
-                    <div
-                      key={cat.id}
-                      className="p-4 rounded-2xl bg-[#F5F7EC] border border-[#DDE7CE] hover:border-[#8DC63F] transition-colors flex flex-col justify-between gap-3"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-extrabold text-[#0B3C26] leading-snug">
-                            {cat.name}
-                          </h3>
-                          <span className="px-2 py-0.5 rounded-full bg-[#ECF9C4] border border-[#C5E37A] text-[11px] font-extrabold text-[#0B3C26] shrink-0">
-                            ₹{priceRupees}
+                    <div className="relative w-full sm:w-56">
+                      <Search className="w-3.5 h-3.5 text-[#586B5E] absolute left-3 top-2.5 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={catSearch}
+                        onChange={(e) => setCatSearch(e.target.value)}
+                        placeholder="Search categories..."
+                        className="w-full pl-8 pr-3 py-2 bg-[#F4FAF0] border border-[#D6E8CA] rounded-full text-xs text-[#0B3C26] placeholder:text-[#6B7D71] focus:outline-none focus:bg-white focus:border-[#68B82B]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {filteredLocked.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-[#586B5E] bg-[#F8FCF5] rounded-xl border border-[#E2EBE0]">
+                        No matching categories found.
+                      </div>
+                    ) : (
+                      filteredLocked.map((cat) => {
+                        const priceRupees = cat.priceInPaise
+                          ? Math.round(Number(cat.priceInPaise) / 100)
+                          : 365;
+                        const isSelected = selectedCat?.id === cat.id;
+                        const isExpired = expiredCategoryNameSet.has(cat.name);
+
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setPreviewCategoryName(cat.name)}
+                            className={`w-full text-left p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                              isSelected
+                                ? "bg-[#F4FCEB] border-[#68B82B] shadow-[0_4px_14px_rgba(104,184,43,0.12)]"
+                                : "bg-white border-[#E2EBE0] hover:border-[#B7DB9E] hover:bg-[#FAFDF8]"
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span
+                                className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                  isSelected
+                                    ? "border-[#11472C]"
+                                    : "border-[#C8D8BE]"
+                                }`}
+                              >
+                                {isSelected && (
+                                  <span className="w-2.5 h-2.5 rounded-full bg-[#11472C]" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`text-[13.5px] sm:text-sm truncate ${
+                                      isSelected ? "font-extrabold text-[#0B3C26]" : "font-bold text-[#152B1E]"
+                                    }`}
+                                  >
+                                    {cat.name}
+                                  </span>
+                                  {isExpired && (
+                                    <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">
+                                      Expired
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11.5px] font-normal text-[#586B5E] truncate mt-0.5">
+                                  {cat.description || "Unlock this category for 1 year to list products."}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="px-2.5 py-1 rounded-full bg-[#DDF5C6] border border-[#B7DB9E] text-[#11472C] text-[11.5px] font-extrabold tabular-nums">
+                                ₹{priceRupees} / year
+                              </span>
+                              <ChevronRight className="w-4 h-4 text-[#586B5E]" />
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Right: Plan Details Panel */}
+                {selectedCat && (
+                  <div className="lg:col-span-5 bg-white border border-[#D6E8CA] rounded-2xl p-5 shadow-[0_8px_24px_rgba(17,71,44,0.06)] space-y-5 min-w-0 lg:sticky lg:top-20">
+                    <div className="flex items-center gap-3 pb-4 border-b border-[#EEF5EA]">
+                      <span className="w-12 h-12 rounded-full bg-[#E6F4DE] border border-[#B7DB9E] text-[#11472C] flex items-center justify-center shrink-0">
+                        <Sprout className="w-6 h-6" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-base sm:text-lg font-extrabold text-[#0B3C26] truncate">
+                          {selectedCat.name}
+                        </h3>
+                        <p className="text-xs text-[#586B5E] line-clamp-2 mt-0.5">
+                          {selectedCat.description || "Verified agricultural category listing access"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#1B5E3A]">
+                        Plan Details
+                      </div>
+
+                      <div className="space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-[12.5px] text-[#586B5E] font-medium">
+                            <span className="w-6 h-6 rounded-lg bg-[#E6F4DE] text-[#1B5E3A] flex items-center justify-center">
+                              <Calendar className="w-3.5 h-3.5" />
+                            </span>
+                            Validity
+                          </span>
+                          <span className="text-[13px] font-extrabold tabular-nums text-[#0B3C26]">1 Year</span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-[12.5px] text-[#586B5E] font-medium">
+                            <span className="w-6 h-6 rounded-lg bg-[#E6F4DE] text-[#1B5E3A] flex items-center justify-center">
+                              <FileCheck2 className="w-3.5 h-3.5" />
+                            </span>
+                            Documents Required
+                          </span>
+                          <span className="text-[12.5px] font-bold text-[#0B3C26] text-right">
+                            {selectedDocsCount === 0
+                              ? "No extra documents required"
+                              : `${selectedDocsCount} doc${selectedDocsCount === 1 ? "" : "s"} required`}
                           </span>
                         </div>
 
-                        {isExpired && (
-                          <span className="inline-block px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">
-                            Expired · Renewal available
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-[12.5px] text-[#586B5E] font-medium">
+                            <span className="w-6 h-6 rounded-lg bg-[#E6F4DE] text-[#1B5E3A] flex items-center justify-center">
+                              <Tag className="w-3.5 h-3.5" />
+                            </span>
+                            Price
                           </span>
-                        )}
-
-                        <p className="text-[11px] text-[#4E6D45] line-clamp-2">
-                          {cat.description ||
-                            "Unlock this category for 1 year to publish listings under it."}
-                        </p>
-
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#54754B]">
-                          <FileCheck2 className="w-3.5 h-3.5 text-[#2D8A3E] shrink-0" />
-                          <span>
-                            {docsCount === 0
-                              ? "No extra documents required"
-                              : `${docsCount} verification doc${docsCount === 1 ? "" : "s"} required`}
+                          <span className="text-[13.5px] font-extrabold tabular-nums text-[#11472C]">
+                            ₹{selectedPrice} / year
                           </span>
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSelectUnlockCategory(cat.name)}
-                        className="w-full py-2 px-3 rounded-xl bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-                      >
-                        <LockOpen className="w-3.5 h-3.5" />
-                        <span>{isExpired ? "Renew Category" : "Claim & Unlock"}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
                     </div>
-                  );
-                })}
+
+                    <div className="bg-[#F4FAF0] border border-[#D6E8CA] rounded-xl p-3 flex items-center gap-2 text-xs text-[#1B5E3A] font-semibold">
+                      <CheckCircle2 className="w-4 h-4 text-[#68B82B] shrink-0" />
+                      <span>Get access to this category and start selling today!</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectUnlockCategory(selectedCat.name)}
+                      className="w-full py-3 px-5 rounded-xl bg-[#11472C] hover:bg-[#0B311E] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(17,71,44,0.22)] transition-all cursor-pointer"
+                    >
+                      <LockOpen className="w-4 h-4 text-[#D4F54A]" />
+                      <span>{selectedExpired ? "Continue to Renew" : "Continue to Unlock"}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

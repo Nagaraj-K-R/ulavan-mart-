@@ -206,6 +206,7 @@ export async function getSellerProducts(filters = {}) {
       return {
         id: p.id,
         name: p.name,
+        description: p.description || p.shortDescription || p.summary || "",
         type: p.productType || p.variety || "Agricultural Produce",
         category: p.category,
         origin: originStr,

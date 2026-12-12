@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Download, FileText, Calendar } from "lucide-react";
 import StatusBadge from "../ui/StatusBadge";
 
 export default function PaymentHistoryTable({
@@ -11,12 +12,23 @@ export default function PaymentHistoryTable({
   return (
     <div
       id="payment-history"
-      className="bg-white border border-[#DDE7CE] rounded-2xl shadow-2xs overflow-hidden min-w-0"
+      className="bg-white border border-[#D6E8CA] rounded-2xl shadow-[0_8px_24px_rgba(17,71,44,0.06)] overflow-hidden min-w-0"
     >
-      <div className="p-4 sm:p-5 pb-3 border-b border-[#E7EEDB] flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-extrabold text-[#0B3C26]">Payment history</h2>
-        <span className="text-xs text-[#4E6D45] font-medium">
-          Invoices & Records
+      <div className="p-4 sm:p-5 pb-3.5 border-b border-[#EEF5EA] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <span className="w-1 h-5 rounded-full bg-[#68B82B] mt-0.5 shrink-0" />
+          <div>
+            <h2 className="text-sm sm:text-base font-extrabold text-[#0B3C26]">
+              Payment History
+            </h2>
+            <p className="text-[11px] text-[#586B5E] mt-0.5">
+              Your recent payments and transactions.
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4FAF0] border border-[#D6E8CA] text-xs text-[#11472C] font-bold">
+          <FileText className="w-3.5 h-3.5 text-[#586B5E]" />
+          Invoices &amp; Receipts
         </span>
       </div>
 
@@ -90,11 +102,14 @@ export default function PaymentHistoryTable({
               </thead>
               <tbody className="divide-y divide-[#EDF3DF]">
                 {history.map((item) => (
-                  <tr key={item.id} className="hover:bg-[#F5F7EC] transition-colors">
-                    <td className="px-4 py-3.5 whitespace-nowrap text-[#0B3C26]">
-                      {item.date}
+                  <tr key={item.id} className="hover:bg-[#F4FAF0]/60 transition-colors">
+                    <td className="px-4 py-3.5 whitespace-nowrap text-[#0B3C26] font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-[#586B5E]" />
+                        {item.date}
+                      </span>
                     </td>
-                    <td className="px-4 py-3.5 font-bold text-[#0B3C26]">
+                    <td className="px-4 py-3.5 font-extrabold text-[#0B3C26]">
                       {item.amount}
                     </td>
                     <td className="px-4 py-3.5 text-[#3C5840]">
@@ -122,9 +137,10 @@ export default function PaymentHistoryTable({
                         <button
                           type="button"
                           onClick={() => onDownloadReceipt && onDownloadReceipt(item)}
-                          className="text-xs font-bold text-[#2D8A3E] hover:underline cursor-pointer"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#1B5E3A] hover:text-[#11472C] hover:underline cursor-pointer"
                         >
-                          Download receipt
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download</span>
                         </button>
                       )}
                     </td>

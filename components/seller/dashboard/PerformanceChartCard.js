@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import { BarChart2, Mail, Package, CheckCircle2, Clock } from "lucide-react";
 
 function parseItemDate(item) {
   const rawDate =
@@ -149,13 +150,47 @@ export default function PerformanceChartCard({
   const areaPath = `${linePath} L ${points[points.length - 1].x} ${height - padY} L ${points[0].x} ${height - padY} Z`;
   const hoveredPoint = hoveredIdx !== null ? points[hoveredIdx] : null;
 
+  const awaitingCount = enquiries.filter(
+    (e) => !e.responseMessage && String(e.status || "").toLowerCase() !== "replied"
+  ).length;
+
+  const miniStats = [
+    {
+      label: "Total Enquiries",
+      value: totalEnquiries,
+      icon: Mail,
+      bg: "bg-[#E6F4DE] text-[#146B34]",
+    },
+    {
+      label: "Total Products",
+      value: totalListings,
+      icon: Package,
+      bg: "bg-[#E0F2FE] text-[#0369A1]",
+    },
+    {
+      label: "Published Live",
+      value: publishedCount,
+      icon: CheckCircle2,
+      bg: "bg-[#ECF9C4] text-[#1B5E3A]",
+    },
+    {
+      label: "Awaiting Reply",
+      value: awaitingCount,
+      icon: Clock,
+      bg: "bg-[#FEF3C7] text-[#B45309]",
+    },
+  ];
+
   return (
-    <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#DDE7CE] shadow-xs space-y-5 min-w-0">
+    <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-[#DDE7CE] shadow-[0_4px_18px_rgba(17,71,44,0.04)] space-y-4 min-w-0">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base sm:text-lg font-extrabold text-[#0B3C26]">
-          Storefront Activity
-        </h2>
+        <div className="flex items-center gap-2">
+          <BarChart2 className="w-5 h-5 text-[#1B5E3A] shrink-0" />
+          <h2 className="text-base sm:text-lg font-bold text-[#0B3C26]">
+            Sales &amp; Activity Overview
+          </h2>
+        </div>
 
         {/* Range Switcher */}
         <div className="inline-flex items-center p-1 rounded-xl bg-[#F2F7E6] border border-[#DCE8C6]">
@@ -179,32 +214,27 @@ export default function PerformanceChartCard({
         </div>
       </div>
 
-      {/* Real Seller Totals Matching the Seller Page */}
-      <div className="flex flex-wrap items-center gap-6 pb-1">
-        <div>
-          <div className="text-[11px] font-semibold text-[#54754B]">Total Listings</div>
-          <div className="font-space text-xl font-bold text-[#0B3C26] leading-tight mt-0.5">
-            {totalListings}
-          </div>
-        </div>
-
-        <div className="h-8 w-px bg-[#E3EAD6]" />
-
-        <div>
-          <div className="text-[11px] font-semibold text-[#54754B]">Published Live</div>
-          <div className="font-space text-xl font-bold text-[#0B3C26] leading-tight mt-0.5">
-            {publishedCount}
-          </div>
-        </div>
-
-        <div className="h-8 w-px bg-[#E3EAD6]" />
-
-        <div>
-          <div className="text-[11px] font-semibold text-[#54754B]">Buyer Enquiries</div>
-          <div className="font-space text-xl font-bold text-[#0B3C26] leading-tight mt-0.5">
-            {totalEnquiries}
-          </div>
-        </div>
+      {/* 4 Compact Activity Mini-Stats */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        {miniStats.map((st) => {
+          const StIcon = st.icon;
+          return (
+            <div
+              key={st.label}
+              className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#F8FCF5] border border-[#E6F0DE] min-w-0"
+            >
+              <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${st.bg}`}>
+                <StIcon className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-[#54754B] truncate">{st.label}</div>
+                <div className="font-space text-base sm:text-lg font-bold text-[#0B3C26] leading-tight">
+                  {st.value}
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Light-Green Theme SVG Chart Canvas */}

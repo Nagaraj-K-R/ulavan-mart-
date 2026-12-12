@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import { CheckCheck } from "lucide-react";
 import NotificationList from "@/components/seller/notifications/NotificationList";
 import EventsCoveredCard from "@/components/seller/notifications/EventsCoveredCard";
 
@@ -88,57 +89,61 @@ export default function NotificationsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B3C26]">
-            Notifications
-          </h1>
-          <p className="text-xs sm:text-sm text-[#4E6D45] mt-1 font-medium">
-            In-app notifications about your account, listings, enquiries and payments
-          </p>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Unified Header & Filter Toolbar */}
+      <div className="bg-white/95 border border-[#D6E8CA] rounded-2xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0B3C26]">
+              Notifications
+            </h1>
+            <p className="text-xs sm:text-sm text-[#586B5E] mt-0.5 font-medium">
+              Stay updated on buyer enquiries, listing approvals, account status, and payments
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleMarkAllRead}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#E6F4DE] hover:bg-[#D8EECC] text-[#11472C] border border-[#B7DB9E] text-xs font-extrabold rounded-full transition-colors shadow-2xs w-full sm:w-auto cursor-pointer shrink-0"
+          >
+            <CheckCheck className="w-3.5 h-3.5" />
+            <span>Mark all as read</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleMarkAllRead}
-          className="inline-flex items-center justify-center px-3.5 py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-semibold rounded-xl transition-colors shadow-2xs w-full sm:w-auto text-center cursor-pointer"
-        >
-          Mark all as read
-        </button>
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-        {[
-          { label: "All", key: "All" },
-          { label: `Unread (${unreadCount})`, key: "Unread" },
-          { label: "Subscription and payments", key: "Subscription and payments" },
-          { label: "Buyer enquiries", key: "Buyer enquiries" },
-          { label: "Listings", key: "Listings" },
-          { label: "Account", key: "Account" },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setActiveTab(tab.key)}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${activeTab === tab.key
-              ? "bg-[#C5F340] text-[#0B3C26] shadow-2xs"
-              : "bg-[#EDF3DF] text-[#4E6D45] hover:text-[#0B3C26] hover:bg-[#E2ECCB]"
+        {/* Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#EEF5EA]">
+          {[
+            { label: "All", key: "All" },
+            { label: `Unread (${unreadCount})`, key: "Unread" },
+            { label: "Subscription & Payments", key: "Subscription and payments" },
+            { label: "Buyer Enquiries", key: "Buyer enquiries" },
+            { label: "Listings", key: "Listings" },
+            { label: "Account", key: "Account" },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer ${
+                activeTab === tab.key
+                  ? "bg-[#11472C] text-white shadow-xs"
+                  : "bg-[#F4FAF0] text-[#3C5840] hover:text-[#11472C] hover:bg-[#E6F4DE]"
               }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Split Layout: List & Guide */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
         <div className="lg:col-span-8 min-w-0">
           {loading ? (
-            <div className="bg-white border border-[#DDE7CE] rounded-2xl p-8 text-center text-xs text-[#4E6D45] shadow-xs">
-              Loading notifications from database...
+            <div className="bg-white border border-[#D6E8CA] rounded-2xl p-10 text-center text-xs font-semibold text-[#4E6D45] shadow-xs">
+              Loading notifications...
             </div>
           ) : (
             <NotificationList
