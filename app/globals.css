@@ -42,6 +42,30 @@ h1, h2, h3, h4, h5, h6, .font-display, .font-heading {
   font-family: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+/* Modern SaaS / B2B Typography across Seller Portal (Inter / Plus Jakarta Sans) */
+.seller-portal-root {
+  font-family: var(--font-inter), var(--font-plus-jakarta), Roboto, "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.seller-portal-root h1,
+.seller-portal-root h2,
+.seller-portal-root h3,
+.seller-portal-root h4,
+.seller-portal-root .font-space {
+  font-family: var(--font-inter), var(--font-plus-jakarta), Roboto, "Segoe UI", sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.seller-portal-root input,
+.seller-portal-root select,
+.seller-portal-root textarea,
+.seller-portal-root button {
+  font-family: inherit;
+}
+
 /* Stylized metrics, step numbers, badges, and code elements: Space Grotesk */
 .font-space, .font-mono, code, kbd, samp, pre {
   font-family: var(--font-space-grotesk), monospace;

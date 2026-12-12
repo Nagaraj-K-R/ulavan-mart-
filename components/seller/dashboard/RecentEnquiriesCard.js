@@ -4,13 +4,14 @@ import React from "react";
 import Link from "next/link";
 import { Mail, ChevronRight } from "lucide-react";
 import StatusBadge from "../ui/StatusBadge";
+import { formatTitleCase, formatSentenceCase } from "@/utils/textFormat";
 
 export default function RecentEnquiriesCard({ enquiries = [] }) {
   return (
     <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 shadow-2xs space-y-3 min-w-0">
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E7EEDB]">
-        <h2 className="text-xs sm:text-sm font-extrabold text-[#0B3C26] truncate">
-          Recent Buyer enquiries
+        <h2 className="text-xs sm:text-sm font-bold text-[#0B3C26] truncate">
+          Recent Buyer Enquiries
         </h2>
         <Link
           href="/seller/enquiries"
@@ -45,9 +46,9 @@ export default function RecentEnquiriesCard({ enquiries = [] }) {
             >
               <div className="flex flex-col xs:flex-row xs:items-center justify-between gap-1 xs:gap-2">
                 <div className="text-xs font-bold text-[#0B3C26] truncate">
-                  {enq.buyerName}{" "}
+                  {formatTitleCase(enq.buyerName)}{" "}
                   <span className="text-[#4E6D45] font-normal">
-                    · {enq.productName}
+                    · {formatTitleCase(enq.productName)}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 self-start xs:self-auto">
@@ -58,7 +59,7 @@ export default function RecentEnquiriesCard({ enquiries = [] }) {
                 </div>
               </div>
               <p className="text-[11px] text-[#3C5840] leading-snug line-clamp-2">
-                {enq.message}
+                {formatSentenceCase(enq.message)}
               </p>
             </Link>
           ))}

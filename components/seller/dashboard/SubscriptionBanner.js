@@ -15,7 +15,9 @@ export default function SubscriptionBanner({
   const strokeDashoffset = circumference - (pct / 100) * circumference;
 
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3C26] via-[#135235] to-[#1D6B44] text-white p-6 sm:p-7 shadow-sm border border-[#1E5C3E]">
+    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3C26] via-[#135235] to-[#1D6B44] text-white p-6 sm:p-7 shadow-[0_14px_34px_rgba(17,71,44,0.18)] border border-[#246A47]">
+      <div className="pointer-events-none absolute -right-14 -top-16 w-56 h-56 rounded-full bg-[#D4F54A]/15 blur-2xl" />
+      <div className="pointer-events-none absolute -left-10 -bottom-16 w-48 h-48 rounded-full bg-[#68B82B]/20 blur-2xl" />
       <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-1.5 min-w-0 max-w-2xl">
           <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-snug">
@@ -68,9 +70,9 @@ export default function SubscriptionBanner({
 
           <Link
             href="/seller/products/add"
-            className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs sm:text-sm font-extrabold shadow-sm transition-colors"
+            className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#D4F54A] to-[#9FE034] hover:brightness-105 text-[#0B3C26] text-xs sm:text-sm font-extrabold shadow-[0_8px_22px_rgba(212,245,74,0.32)] transition-all hover:-translate-y-0.5"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+            <Plus className="w-4 h-4 stroke-[2.6]" aria-hidden="true" />
             <span>Add Product</span>
           </Link>
         </div>

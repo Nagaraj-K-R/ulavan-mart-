@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback } from "react";
-import { Search } from "lucide-react";
 import EnquiryList from "@/components/seller/enquiries/EnquiryList";
 import EnquiryDetail from "@/components/seller/enquiries/EnquiryDetail";
 import {
@@ -10,8 +9,9 @@ import {
   grantBuyerReviewAccess,
   hasReviewAccessFromEnquiry,
 } from "@/services/enquiryApi";
+import { getSellerProducts } from "@/services/productApi";
 
-function mapDbEnquiryToSellerUi(row) {
+function mapDbEnquiryToSellerUi(row, productImageMap) {
   const rawStatus = String(row.status || "SENT").toUpperCase();
   const status = rawStatus === "RESPONDED" ? "Replied" : "New";
   const created = row.updatedAt || row.createdAt;
@@ -22,6 +22,13 @@ function mapDbEnquiryToSellerUi(row) {
     ? new Date(created).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })
     : "Recent";
 
+  const productTitle = row.productTitle || "Product Enquiry";
+  const matchedImg =
+    (row.productId && productImageMap.byId.get(String(row.productId))) ||
+    productImageMap.byName.get(String(productTitle).trim().toLowerCase()) ||
+    row.productImage ||
+    "";
+
   return {
     id: row.id,
     buyerName: row.buyerName || "Buyer",
@@ -30,7 +37,8 @@ function mapDbEnquiryToSellerUi(row) {
     buyerEmail: row.buyerEmail || "",
     buyerMobile: row.buyerMobile || "",
     productId: row.productId || "",
-    productName: row.productTitle || "Product Enquiry",
+    productName: productTitle,
+    productImage: matchedImg,
     enquiryType: row.productCategory || "Sourcing",
     message: row.message || "",
     quantityRequired: row.requestedQuantity || "—",
@@ -47,6 +55,7 @@ export default function BuyerEnquiriesPage() {
   const [enquiries, setEnquiries] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState("");
+  const [mobileShowChat, setMobileShowChat] = useState(false);
   const [filterTab, setFilterTab] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [replyText, setReplyText] = useState("");
@@ -55,9 +64,33 @@ export default function BuyerEnquiriesPage() {
   const [feedbackNotice, setFeedbackNotice] = useState("");
 
   const loadEnquiries = useCallback(async () => {
-    const res = await getSellerEnquiries().catch(() => null);
-    if (res?.success && Array.isArray(res.data)) {
-      const mapped = res.data.map(mapDbEnquiryToSellerUi);
+    const [enqRes, prodRes] = await Promise.allSettled([
+      getSellerEnquiries(),
+      getSellerProducts(),
+    ]);
+
+    const productImageMap = { byId: new Map(), byName: new Map() };
+    if (
+      prodRes.status === "fulfilled" &&
+      prodRes.value?.success &&
+      Array.isArray(prodRes.value.data)
+    ) {
+      for (const p of prodRes.value.data) {
+        if (p.id && p.image) productImageMap.byId.set(String(p.id), p.image);
+        if (p.name && p.image) {
+          productImageMap.byName.set(String(p.name).trim().toLowerCase(), p.image);
+        }
+      }
+    }
+
+    if (
+      enqRes.status === "fulfilled" &&
+      enqRes.value?.success &&
+      Array.isArray(enqRes.value.data)
+    ) {
+      const mapped = enqRes.value.data.map((row) =>
+        mapDbEnquiryToSellerUi(row, productImageMap)
+      );
       setEnquiries(mapped);
       setSelectedId((prev) =>
         prev && mapped.some((m) => m.id === prev) ? prev : mapped[0]?.id || ""
@@ -86,6 +119,22 @@ export default function BuyerEnquiriesPage() {
     return enquiries.find((e) => e.id === selectedId) || enquiries[0] || null;
   }, [enquiries, selectedId]);
 
+  const buyerSiblingEnquiries = useMemo(() => {
+    if (!selectedEnquiry) return [];
+    const targetEmail = String(selectedEnquiry.buyerEmail || "").trim().toLowerCase();
+    const targetMobile = String(selectedEnquiry.buyerMobile || "").trim();
+    const targetName = String(selectedEnquiry.buyerName || "").trim().toLowerCase();
+    return enquiries.filter((e) => {
+      if (targetEmail && String(e.buyerEmail || "").trim().toLowerCase() === targetEmail) {
+        return true;
+      }
+      if (targetMobile && String(e.buyerMobile || "").trim() === targetMobile) {
+        return true;
+      }
+      return String(e.buyerName || "").trim().toLowerCase() === targetName;
+    });
+  }, [enquiries, selectedEnquiry]);
+
   const filteredList = useMemo(() => {
     return enquiries.filter((e) => {
       if (filterTab === "NEW" && e.status !== "New") return false;
@@ -109,19 +158,13 @@ export default function BuyerEnquiriesPage() {
     setIsSending(false);
     if (res?.success) {
       setReplyText("");
-      setFeedbackNotice("Response sent and saved to database.");
+      setFeedbackNotice("Reply sent.");
       await loadEnquiries();
-      setTimeout(() => setFeedbackNotice(""), 3500);
+      setTimeout(() => setFeedbackNotice(""), 3000);
     } else {
       setFeedbackNotice(res?.error || "Failed to send response.");
       setTimeout(() => setFeedbackNotice(""), 4000);
     }
-  };
-
-  const handleSaveDraft = () => {
-    if (!replyText.trim()) return;
-    setFeedbackNotice("Draft ready. Click Send response when ready to deliver.");
-    setTimeout(() => setFeedbackNotice(""), 3000);
   };
 
   const handleToggleReviewAccess = async (grant) => {
@@ -132,7 +175,7 @@ export default function BuyerEnquiriesPage() {
     if (res?.success) {
       setFeedbackNotice(
         grant
-          ? "Product marked as delivered. Buyer can now write a review and upload photos!"
+          ? "Marked as delivered. Buyer can now write a review and upload photos!"
           : "Buyer review access paused."
       );
       await loadEnquiries();
@@ -143,105 +186,67 @@ export default function BuyerEnquiriesPage() {
     }
   };
 
-  const newCount = enquiries.filter((e) => e.status === "New").length;
-  const repliedCount = enquiries.filter((e) => e.status === "Replied").length;
+  const counts = useMemo(
+    () => ({
+      all: enquiries.length,
+      unread: enquiries.filter((e) => e.status === "New").length,
+      replied: enquiries.filter((e) => e.status === "Replied").length,
+    }),
+    [enquiries]
+  );
+
+  const handleSelectEnquiry = (id) => {
+    setSelectedId(id);
+    setMobileShowChat(true);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="bg-white border border-[#D6E8CA] rounded-2xl p-12 text-center text-xs font-semibold text-[#54754B] shadow-xs">
+        Loading chats...
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B3C26]">
-          Buyer enquiries
-        </h1>
-        <p className="text-xs sm:text-sm text-[#4E6D45] mt-1 font-medium">
-          Enquiries and interest from buyers on your products
-        </p>
+    <div className="bg-white border border-[#D6E8CA] rounded-2xl overflow-hidden shadow-[0_8px_28px_rgba(17,71,44,0.07)] grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#E2EBE0] min-h-[72vh] lg:h-[calc(100vh-130px)] lg:min-h-[520px] lg:max-h-[700px]">
+      {/* Column 1: Compact WhatsApp Chats Sidebar (hidden on mobile when a chat is open) */}
+      <div
+        className={`lg:col-span-3 min-w-0 flex-col lg:h-full overflow-hidden ${
+          mobileShowChat ? "hidden lg:flex" : "flex"
+        }`}
+      >
+        <EnquiryList
+          enquiries={filteredList}
+          selectedId={selectedEnquiry?.id || ""}
+          onSelectEnquiry={handleSelectEnquiry}
+          filterTab={filterTab}
+          onFilterTabChange={setFilterTab}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          counts={counts}
+        />
       </div>
 
-      {/* Tabs & Search Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Filter Pills */}
-        <div className="flex flex-wrap p-1 bg-[#EDF3DF] border border-[#DDE7CE] rounded-xl gap-1 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setFilterTab("ALL")}
-            className={`flex-1 sm:flex-initial text-center px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${filterTab === "ALL"
-              ? "bg-[#C5F340] text-[#0B3C26] shadow-2xs"
-              : "text-[#4E6D45] hover:text-[#0B3C26]"
-              }`}
-          >
-            All ({enquiries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterTab("NEW")}
-            className={`flex-1 sm:flex-initial text-center px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${filterTab === "NEW"
-              ? "bg-[#C5F340] text-[#0B3C26] shadow-2xs"
-              : "text-[#4E6D45] hover:text-[#0B3C26]"
-              }`}
-          >
-            New ({newCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterTab("REPLIED")}
-            className={`flex-1 sm:flex-initial text-center px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${filterTab === "REPLIED"
-              ? "bg-[#C5F340] text-[#0B3C26] shadow-2xs"
-              : "text-[#4E6D45] hover:text-[#0B3C26]"
-              }`}
-          >
-            Replied ({repliedCount})
-          </button>
-        </div>
-
-        {/* Search Input */}
-        <div className="relative w-full sm:w-72">
-          <input
-            type="text"
-            placeholder="Search by Buyer or product"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-3 pr-8 py-2 bg-white border border-[#DDE7CE] rounded-xl text-xs text-[#0B3C26] placeholder:text-[#7A877E] focus:outline-none focus:border-[#2D8A3E] shadow-2xs"
-          />
-          <Search className="w-4 h-4 text-[#54754B] absolute right-2.5 top-2.5 pointer-events-none" />
-        </div>
+      {/* Columns 2 & 3: WhatsApp Chat (Center) + Product Image & Details (Right) */}
+      <div
+        className={`lg:col-span-9 min-w-0 flex-col lg:h-full overflow-hidden ${
+          mobileShowChat ? "flex" : "hidden lg:flex"
+        }`}
+      >
+        <EnquiryDetail
+          enquiry={selectedEnquiry}
+          buyerEnquiries={buyerSiblingEnquiries}
+          onSelectEnquiry={handleSelectEnquiry}
+          onMobileBack={() => setMobileShowChat(false)}
+          replyText={replyText}
+          onReplyChange={setReplyText}
+          feedbackNotice={feedbackNotice}
+          onSendResponse={handleSendResponse}
+          onToggleReviewAccess={handleToggleReviewAccess}
+          isUpdatingReviewAccess={isUpdatingReviewAccess}
+        />
       </div>
-
-      {/* Split Master-Detail Layout */}
-      {isLoading ? (
-        <div className="bg-white border border-[#DDE7CE] rounded-2xl p-8 text-center text-xs text-[#54754B]">
-          Loading buyer enquiries from database...
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-          <div className="lg:col-span-5 min-w-0">
-            <EnquiryList
-              enquiries={filteredList}
-              selectedId={selectedEnquiry?.id || ""}
-              onSelectEnquiry={setSelectedId}
-            />
-          </div>
-
-          <div className="lg:col-span-7 min-w-0">
-            <EnquiryDetail
-              enquiry={selectedEnquiry}
-              replyText={replyText}
-              onReplyChange={setReplyText}
-              feedbackNotice={feedbackNotice}
-              onSaveDraft={handleSaveDraft}
-              onSendResponse={handleSendResponse}
-              onToggleReviewAccess={handleToggleReviewAccess}
-              isUpdatingReviewAccess={isUpdatingReviewAccess}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Explanatory Footnote */}
-      <p className="text-xs text-[#6B7280] leading-relaxed">
-        Communicate directly with interested buyers, answer enquiries, and share
-        custom bulk pricing quotes.
-      </p>
     </div>
   );
 }

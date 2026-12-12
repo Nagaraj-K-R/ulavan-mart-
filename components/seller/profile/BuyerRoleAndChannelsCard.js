@@ -9,7 +9,6 @@ import {
   Bell,
   Mail,
   MessageSquare,
-  Smartphone,
   LogOut,
   HelpCircle,
   FileText,
@@ -61,7 +60,6 @@ const CHANNEL_ITEMS = [
   { key: "inApp", label: "In-app", icon: Bell },
   { key: "email", label: "Email", icon: Mail },
   { key: "sms", label: "SMS", icon: MessageSquare },
-  { key: "push", label: "Push", icon: Smartphone },
 ];
 
 export function SettingsFooterBar({ onLogout }) {
@@ -152,7 +150,7 @@ export default function BuyerRoleAndChannelsCard({
           <div className="text-[11px] font-bold text-[#3C5840]">
             Notification channels
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {CHANNEL_ITEMS.map(({ key, label, icon: Icon }) => {
               const active = Boolean(notificationChannels?.[key]);
               return (
