@@ -1,5 +1,7 @@
 import SellerHomeClient from "./SellerHomeClient";
 
+export const instant = false;
+
 export const metadata = {
   title: "Seller Home | Ulavan Santhai",
 };

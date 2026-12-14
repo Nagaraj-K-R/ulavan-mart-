@@ -417,25 +417,15 @@ export default function PaymentView({
             <div className="space-y-6 animate-in fade-in">
               <div
                 className={`p-6 rounded-3xl border text-center space-y-3 ${
-                  !isBuyer && !isUnlockMode
-                    ? "bg-amber-50 border-amber-200"
-                    : "bg-emerald-50 border-emerald-200"
+                  "bg-emerald-50 border-emerald-200"
                 }`}
               >
                 <div
-                  className={`w-14 h-14 rounded-full text-white flex items-center justify-center mx-auto shadow-md ${
-                    !isBuyer && !isUnlockMode ? "bg-amber-500" : "bg-emerald-600"
-                  }`}
+                  className="w-14 h-14 rounded-full text-white flex items-center justify-center mx-auto shadow-md bg-emerald-600"
                 >
-                  {!isBuyer && !isUnlockMode ? (
-                    <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  ) : (
-                    <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
+                  <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                  </svg>
                 </div>
                 <h2 className="text-2xl font-black text-gray-900">
                   {isUnlockMode
@@ -521,10 +511,10 @@ export default function PaymentView({
                   {isUnlockMode ? (
                     <>
                       <Link
-                        href="/seller/dashboard"
+                        href="/seller/home"
                         className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[#204732]/30 text-[#204732] hover:bg-[#E8F0E3] text-xs font-bold transition-colors text-center"
                       >
-                        Seller Dashboard
+                        Seller Home
                       </Link>
                       <Link
                         href={`/seller/products/add?unlocked=${encodeURIComponent(
@@ -544,10 +534,10 @@ export default function PaymentView({
                         Role Switcher (Buyer / Seller)
                       </Link>
                       <Link
-                        href={isBuyer ? "/buyer" : "/seller/dashboard"}
+                        href={isBuyer ? "/buyer" : "/seller/home"}
                         className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] text-white text-xs font-bold shadow-md transition-colors text-center"
                       >
-                        {isBuyer ? "Go to Buyer Dashboard" : "Go to Seller Dashboard"} &rarr;
+                        {isBuyer ? "Go to Buyer Dashboard" : "Go to Seller Home"} &rarr;
                       </Link>
                     </>
                   )}
@@ -614,10 +604,10 @@ export default function PaymentView({
                   </div>
                   {!isUnlockMode && isAlreadyActive && (
                     <Link
-                      href={isBuyer ? "/buyer" : "/seller/dashboard"}
+                      href={isBuyer ? "/buyer" : "/seller/home"}
                       className="shrink-0 px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-[11px] transition"
                     >
-                      Go to Dashboard &rarr;
+                      {isBuyer ? "Go to Dashboard" : "Go to Seller Home"} &rarr;
                     </Link>
                   )}
                 </div>

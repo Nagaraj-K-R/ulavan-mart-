@@ -5766,11 +5766,12 @@ body:has(.cw.solo) #v>.pbk {
 
   .fp {
     flex: 1 1 auto !important;
-    min-height: 240px !important;
-    height: auto !important;
+    min-height: 0 !important;
+    height: 52dvh !important;
     max-height: 55dvh !important;
     display: grid !important;
     grid-template-columns: 122px minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) !important;
     margin: 12px -16px 0 !important;
     border-top: 1px solid var(--bd) !important;
     overflow: hidden !important;
@@ -5779,8 +5780,12 @@ body:has(.cw.solo) #v>.pbk {
   .rail {
     background: #F7F8F3 !important;
     border-right: 1px solid var(--bd) !important;
+    height: 100% !important;
+    min-height: 0 !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;
+    overscroll-behavior: contain !important;
+    touch-action: pan-y !important;
     -webkit-overflow-scrolling: touch !important;
   }
 
@@ -5823,7 +5828,12 @@ body:has(.cw.solo) #v>.pbk {
   .po {
     padding: 12px 14px !important;
     background: #fff !important;
+    height: 100% !important;
+    min-height: 0 !important;
     overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain !important;
+    touch-action: pan-y !important;
     -webkit-overflow-scrolling: touch !important;
     min-width: 0 !important;
   }

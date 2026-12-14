@@ -135,7 +135,7 @@ export default function GetStartedPage() {
       if (role === "seller") {
         if (isSellerOnboarded && !forceEdit) {
           if (isSellerActive) {
-            router.push("/seller/dashboard");
+            router.push("/seller/home");
           } else if (isSellerPaymentRequested) {
             router.push("/onboarding?role=seller&step=5");
           } else {

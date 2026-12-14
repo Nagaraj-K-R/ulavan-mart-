@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useState, useEffect, Suspense } from "react";
 import AuthLayout from "@/components/auth/AuthLayout";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -19,6 +19,12 @@ function LoginContent() {
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [registeredSuccess] = useState(registeredParam === "true");
+
+  useEffect(() => {
+    const onPageShow = () => setIsLoading(false);
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   // Popup feedback modal
   const [popup, setPopup] = useState({
@@ -118,10 +124,11 @@ function LoginContent() {
         // ignore
       }
 
-      // Keep handshake animation visible until page loads
+      // Keep handshake animation visible briefly while navigating, then reset
       setTimeout(() => {
         router.push(targetRoute);
-      }, 750);
+        setTimeout(() => setIsLoading(false), 1200);
+      }, 450);
     } catch {
       setIsLoading(false);
       setPopup({

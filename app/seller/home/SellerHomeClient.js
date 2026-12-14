@@ -1,128 +1,333 @@
 "use client";
 
-import React from "react";
-import Link from "next/link";
-import { LayoutDashboard, Package, Plus, Mail, Sparkles, ArrowRight } from "lucide-react";
-import { useSessionUser } from "@/services/sessionAuth";
-import { getDynamicSellerProfile } from "@/services/sellerApi";
+import React, { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import "./seller-home.css";
+import { SELLER_HOME_HTML } from "./sellerHomeHtml";
 
 export default function SellerHomeClient() {
-  const sessionUser = useSessionUser();
-  const profile = getDynamicSellerProfile(sessionUser);
-  const sellerName = profile.businessName || "Seller";
+  const containerRef = useRef(null);
+  const router = useRouter();
 
-  const quickCards = [
-    {
-      title: "Seller Dashboard",
-      desc: "Track enquiries, category unlock status, and listing performance.",
-      href: "/seller/dashboard",
-      icon: LayoutDashboard,
-      cardBg: "bg-gradient-to-br from-emerald-50/90 via-white to-white border-emerald-200/80 hover:border-emerald-400",
-      accent: "bg-emerald-100 text-emerald-800",
-      ctaColor: "text-emerald-700",
-    },
-    {
-      title: "My Products",
-      desc: "Manage your active farm listings, MOQ, pricing, and availability.",
-      href: "/seller/products",
-      icon: Package,
-      cardBg: "bg-gradient-to-br from-lime-50/90 via-white to-white border-[#CBE6A8] hover:border-[#68B82B]",
-      accent: "bg-[#E6F4DE] text-[#11472C]",
-      ctaColor: "text-[#1B5E3A]",
-    },
-    {
-      title: "Add New Product",
-      desc: "Publish fresh produce or value-added agricultural goods to buyers.",
-      href: "/seller/products/add",
-      icon: Plus,
-      cardBg: "bg-gradient-to-br from-[#F4FCEB] via-white to-white border-[#B7DB9E] hover:border-[#55A62B]",
-      accent: "bg-[#D4F54A] text-[#0B311E]",
-      ctaColor: "text-[#11472C]",
-    },
-    {
-      title: "Buyer Enquiries",
-      desc: "Respond directly to verified bulk buyers and grow your orders.",
-      href: "/seller/enquiries",
-      icon: Mail,
-      cardBg: "bg-gradient-to-br from-teal-50/90 via-white to-white border-teal-200/80 hover:border-teal-400",
-      accent: "bg-teal-100 text-teal-800",
-      ctaColor: "text-teal-700",
-    },
-  ];
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+
+    const cleanups = [];
+
+    // 1. Page 3 counters
+    const counters = root.querySelectorAll(".count-up[data-target]");
+    if (counters.length) {
+      const formatNumber = (value) => Math.round(value).toLocaleString("en-IN");
+      const finishCounter = (el) => {
+        const target = Number(el.dataset.target);
+        el.textContent = `${el.dataset.prefix || ""}${formatNumber(target)}${el.dataset.suffix || ""}`;
+        el.dataset.counted = "true";
+      };
+      const animateCounter = (el) => {
+        if (el.dataset.counted === "true") return;
+        const target = Number(el.dataset.target);
+        const prefix = el.dataset.prefix || "";
+        const suffix = el.dataset.suffix || "";
+        const duration = 1500;
+        const startTime = performance.now();
+        el.dataset.counted = "true";
+        const frame = (now) => {
+          const progress = Math.min((now - startTime) / duration, 1);
+          const eased = 1 - Math.pow(1 - progress, 4);
+          el.textContent = `${prefix}${formatNumber(target * eased)}${suffix}`;
+          if (progress < 1) requestAnimationFrame(frame);
+          else finishCounter(el);
+        };
+        el.textContent = `${prefix}0${suffix}`;
+        requestAnimationFrame(frame);
+      };
+
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        counters.forEach(finishCounter);
+      } else if ("IntersectionObserver" in window) {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                animateCounter(entry.target);
+                observer.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.35 }
+        );
+        counters.forEach((c) => observer.observe(c));
+        cleanups.push(() => observer.disconnect());
+      } else {
+        counters.forEach(animateCounter);
+      }
+    }
+
+    // 2. Interactive Seller Tools laptop showcase
+    const tabs = Array.from(root.querySelectorAll(".tools-tab"));
+    const panel = root.querySelector("#tools-panel");
+    const content = root.querySelector("#tools-preview-content");
+    if (tabs.length && panel && content) {
+      const views = {
+        catalog: {
+          title: "Product catalogue",
+          subtitle: "Manage your products and listings",
+          button: "+ Add product",
+          href: "/seller/products/add",
+          stats: [
+            ["Product types", "5 groups", "Flexible categories"],
+            ["Listing details", "Images", "Specs and availability"],
+            ["Seller actions", "Manage", "Add · edit · update"],
+          ],
+          heading: "Recently updated products",
+          pill: "Product listings",
+          rows: [
+            ["✦", "Organic Turmeric", "Organic", "Available"],
+            ["◈", "Raw Cashew Nuts", "Raw material", "Available"],
+            ["❋", "Coconut Oil", "Value-added", "Available"],
+          ],
+        },
+        enquiries: {
+          title: "Product discovery",
+          subtitle: "How buyers explore your products",
+          button: "Explore listings",
+          href: "/seller/products",
+          stats: [
+            ["Search by", "Product", "Name or category"],
+            ["Filter by", "Details", "Origin · grade · MOQ"],
+            ["Discover", "Sellers", "Relevant products"],
+          ],
+          heading: "Product information buyers can review",
+          pill: "Discovery details",
+          rows: [
+            ["01", "Product category", "Agricultural", "Browse"],
+            ["02", "Specifications", "Grade · Origin", "Compare"],
+            ["03", "Availability", "MOQ · Quantity", "Review"],
+          ],
+        },
+        plan: {
+          title: "Seller subscription",
+          subtitle: "Your seller access at a glance",
+          button: "View payment records",
+          href: "/seller/subscription",
+          stats: [
+            ["Seller plan", "₹365", "Per month"],
+            ["Access", "Seller", "Product showcase"],
+            ["Payments", "Track", "Payment records"],
+          ],
+          heading: "Subscription information",
+          pill: "Seller access",
+          rows: [
+            ["✓", "Seller subscription", "₹365 / month", "Initial plan"],
+            ["✓", "Product showcase", "Eligible products", "Platform access"],
+            ["✓", "Payment record", "Transaction details", "Maintained"],
+          ],
+        },
+      };
+
+      let displayedKey = null;
+      let transitionTimer = null;
+      let playTimer = null;
+      const laptop = panel.closest(".laptop-stage") || panel.closest(".laptop-screen") || panel;
+
+      const updateView = (key) => {
+        displayedKey = key;
+        const activeIndex = Math.max(0, tabs.findIndex((t) => t.dataset.tool === key));
+        const rail = root.querySelector(".tools-tabs");
+        if (rail) rail.style.setProperty("--rail-progress", `${((activeIndex + 1) / tabs.length) * 100}%`);
+        const view = views[key] || views.catalog;
+        panel.setAttribute("aria-labelledby", `tools-tab-${key}`);
+        content.innerHTML = `
+          <div class="preview-title-row"><div><h3>${view.title}</h3><span class="preview-small">${view.subtitle}</span></div><button class="preview-primary" data-route="${view.href}" type="button">${view.button}</button></div>
+          <div class="preview-grid">${view.stats.map((s) => `<div class="preview-stat"><small>${s[0]}</small><strong>${s[1]}</strong><em>${s[2]}</em></div>`).join("")}</div>
+          <div class="preview-content-card"><div class="preview-content-head"><span>${view.heading}</span><span class="preview-pill">${view.pill}</span></div>
+          ${view.rows.map((r) => `<div class="product-row"><span class="product-thumb">${r[0]}</span><strong>${r[1]}</strong><span>${r[2]}</span><span><i class="status-dot"></i>${r[3]}</span></div>`).join("")}
+          </div>`;
+        const actionBtn = content.querySelector(".preview-primary");
+        if (actionBtn) {
+          actionBtn.addEventListener("click", () => router.push(view.href));
+        }
+        tabs.forEach((tab) => {
+          const active = tab.dataset.tool === key;
+          tab.setAttribute("aria-selected", active ? "true" : "false");
+          tab.classList.toggle("is-active", active);
+          tab.tabIndex = active ? 0 : -1;
+        });
+      };
+
+      const render = (key) => {
+        clearTimeout(transitionTimer);
+        tabs.forEach((tab) => {
+          const active = tab.dataset.tool === key;
+          tab.setAttribute("aria-selected", String(active));
+          tab.classList.toggle("is-active", active);
+          tab.tabIndex = active ? 0 : -1;
+        });
+        if (key === displayedKey) {
+          laptop.classList.remove("tools-fading");
+          return;
+        }
+        if (displayedKey === null || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          updateView(key);
+          return;
+        }
+        laptop.classList.add("tools-fading");
+        transitionTimer = setTimeout(() => {
+          updateView(key);
+          laptop.classList.remove("tools-fading");
+        }, 380);
+      };
+
+      const play = (manual = false) => {
+        clearTimeout(playTimer);
+        playTimer = setTimeout(() => {
+          const current = tabs.findIndex((tab) => tab.classList.contains("is-active"));
+          render(tabs[(current + 1) % tabs.length].dataset.tool);
+          play();
+        }, manual ? 6000 : 2500);
+      };
+
+      tabs.forEach((tab, index) => {
+        const onClick = () => {
+          render(tab.dataset.tool);
+          play(true);
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          const next = (index + (event.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
+          tabs[next].focus();
+          render(tabs[next].dataset.tool);
+          play(true);
+        };
+        tab.addEventListener("click", onClick);
+        tab.addEventListener("keydown", onKeyDown);
+        cleanups.push(() => {
+          tab.removeEventListener("click", onClick);
+          tab.removeEventListener("keydown", onKeyDown);
+        });
+      });
+
+      render("catalog");
+      play();
+      cleanups.push(() => {
+        clearTimeout(transitionTimer);
+        clearTimeout(playTimer);
+      });
+    }
+
+    // 3. FAQ accordion + View all
+    const faqList = root.querySelector("#faq-list");
+    const faqToggle = root.querySelector("#faq-view-all");
+    if (faqList && faqToggle) {
+      const extras = Array.from(faqList.querySelectorAll(".faq-extra"));
+      let expanded = false;
+      const updateFaq = () => {
+        extras.forEach((item) => {
+          item.hidden = !expanded;
+        });
+        faqToggle.setAttribute("aria-expanded", String(expanded));
+        faqToggle.innerHTML = expanded
+          ? 'Show less <span aria-hidden="true">↑</span>'
+          : 'View all <span aria-hidden="true">→</span>';
+        faqToggle.hidden = extras.length === 0;
+      };
+      const onFaqToggleClick = () => {
+        expanded = !expanded;
+        updateFaq();
+      };
+      const onDetailsToggle = (event) => {
+        if (event.target.tagName === "DETAILS" && event.target.open) {
+          faqList.querySelectorAll("details[open]").forEach((other) => {
+            if (other !== event.target) other.open = false;
+          });
+        }
+      };
+      faqToggle.addEventListener("click", onFaqToggleClick);
+      faqList.addEventListener("toggle", onDetailsToggle, true);
+      updateFaq();
+      cleanups.push(() => {
+        faqToggle.removeEventListener("click", onFaqToggleClick);
+        faqList.removeEventListener("toggle", onDetailsToggle, true);
+      });
+    }
+
+    // 4. Phone tile grid rotation
+    const phoneGrid = root.querySelector(".phone-tile-grid");
+    if (phoneGrid && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      let visible = false;
+      const io = new IntersectionObserver((e) => {
+        visible = e[0].isIntersecting;
+      });
+      io.observe(phoneGrid);
+      const tileTimer = setInterval(() => {
+        if (visible && phoneGrid.firstElementChild) {
+          phoneGrid.append(phoneGrid.firstElementChild);
+        }
+      }, 2400);
+      cleanups.push(() => {
+        io.disconnect();
+        clearInterval(tileTimer);
+      });
+    }
+
+    // 5. Interactive phone bottom tabs
+    root.querySelectorAll(".new-phone .mock-bottom").forEach((nav) => {
+      const onNavClick = (e) => {
+        const selected = e.target.closest(".mock-tab");
+        if (!selected || !nav.contains(selected)) return;
+        nav.querySelectorAll(".mock-tab").forEach((tab) => {
+          const active = tab === selected;
+          tab.classList.toggle("active", active);
+          tab.setAttribute("aria-pressed", String(active));
+        });
+      };
+      nav.addEventListener("click", onNavClick);
+      cleanups.push(() => nav.removeEventListener("click", onNavClick));
+    });
+
+    // 6. Wire Seller CTAs to live Next.js routes
+    const routeBindings = [
+      ['a[aria-label*="List Your Products"]', "/seller/products/add"],
+      ['a[aria-label*="Add Product Details"]', "/seller/products/add"],
+      ['a[aria-label*="Get Buyer Inquiries"]', "/seller/enquiries"],
+      ['a[aria-label*="Start Selling Today"]', "/seller/products/add"],
+      [".closing-button", "/seller/products/add"],
+      [".footer-start-button", "/seller/products/add"],
+    ];
+    routeBindings.forEach(([sel, route]) => {
+      root.querySelectorAll(sel).forEach((el) => {
+        const onClick = (e) => {
+          e.preventDefault();
+          router.push(route);
+        };
+        el.addEventListener("click", onClick);
+        cleanups.push(() => el.removeEventListener("click", onClick));
+      });
+    });
+
+    const helpLinks = root.querySelectorAll(".help-wave-card a");
+    if (helpLinks[2]) {
+      const onPlanLink = () => {
+        root.querySelector('[data-tool="plan"]')?.click();
+      };
+      helpLinks[2].addEventListener("click", onPlanLink);
+      cleanups.push(() => helpLinks[2].removeEventListener("click", onPlanLink));
+    }
+
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
+  }, [router]);
 
   return (
-    <div className="space-y-6">
-      {/* Seller Landing Hero Section */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0E3B24] via-[#14452F] to-[#1B5E3A] text-white p-6 sm:p-10 shadow-[0_14px_34px_rgba(17,71,44,0.16)] border border-[#2A6D47]">
-        <div className="max-w-2xl space-y-4 relative z-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4F54A]/20 border border-[#D4F54A]/40 text-[#D4F54A] text-xs font-extrabold tracking-wide uppercase">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Ulavan Santhai Seller Hub</span>
-          </div>
-
-          <h1 className="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight">
-            Welcome back, {sellerName}
-          </h1>
-
-          <p className="text-sm sm:text-base text-white/85 leading-relaxed">
-            Your dedicated seller home. Showcase farm-fresh produce, connect directly with verified bulk buyers, and manage your catalogue from one place.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Link
-              href="/seller/dashboard"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#D4F54A] hover:bg-[#c5ea32] text-[#0B311E] text-sm font-extrabold transition-colors shadow-sm"
-            >
-              <span>Go to Dashboard</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/seller/products/add"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/25 text-sm font-bold transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Product</span>
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Quick Workspace Cards */}
-      <section>
-        <h2 className="text-lg font-extrabold text-[#0B311E] mb-3">
-          Quick Workspace Access
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {quickCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <Link
-                key={card.href}
-                href={card.href}
-                className={`group rounded-2xl border p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] hover:shadow-[0_12px_28px_rgba(17,71,44,0.1)] hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4 ${card.cardBg}`}
-              >
-                <div className="space-y-3">
-                  <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-2xs ${card.accent}`}>
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-[#0B311E] group-hover:text-[#1B5E3A] transition-colors">
-                      {card.title}
-                    </h3>
-                    <p className="text-xs text-[#586B5E] mt-1 leading-relaxed">
-                      {card.desc}
-                    </p>
-                  </div>
-                </div>
-                <div className={`inline-flex items-center gap-1 text-xs font-extrabold ${card.ctaColor}`}>
-                  <span>Open</span>
-                  <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+    <div className="w-full overflow-x-hidden bg-[#fbfaef]">
+      <div
+        ref={containerRef}
+        className="seller-home-page"
+        dangerouslySetInnerHTML={{ __html: SELLER_HOME_HTML }}
+      />
     </div>
   );
 }

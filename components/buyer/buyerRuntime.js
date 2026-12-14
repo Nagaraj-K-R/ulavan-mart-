@@ -200,7 +200,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     open_(
       '<h3 style="margin:0 0 12px">Connect &amp; Chat with Seller</h3>' +
         '<div class=mpc><div class=mpi>' + img(id, p[1]) + '</div><div><b>' + esc(p[1]) + '</b><div class=mt>Seller: ' + esc(SEL[p[3]][0]) + ' · ' + esc(SEL[p[3]][2]) + '</div><div class=mt>MOQ ' + p[6] + ' ' + esc(p[11] || "kg") + ' · ' + esc(p[10] || "Price on request") + '</div></div></div>' +
-        '<div class=f2><div><label>Quantity (kg)</label><input id=eq type=number value="' + (S.pqi == id && S.pq ? S.pq : p[6]) + '"></div>' +
+        '<div class=f2><div><label>Quantity needed (kg) <span style="color:#DC2626">*</span></label><input id=eq type=number min="1" required placeholder="Enter kg needed" value="' + (S.pqi == id && S.pq ? S.pq : 0) + '"></div>' +
         '<div><label>Delivery location</label><input id=edl value="' + esc(S.loc && S.loc[0] != "All India" ? S.loc[0] + (S.loc[1] ? ", " + S.loc[1] : "") : "") + '" placeholder="City, state"></div></div>' +
         '<label style="margin-top:12px">First message to seller</label><textarea id=em rows=3 placeholder="Hi, I am interested in this product. Please share price, packing, and availability."></textarea>' +
         '<div class=slot><div style="display:flex;justify-content:space-between"><b>Seller slots</b><span>' + (dup ? (c - u) + ' of ' + c + ' left (no change)' : (c - u) + ' → ' + Math.max(0, c - u - 1) + ' of ' + c + ' left') + '</span></div>' +
@@ -219,7 +219,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
 
-    var qtyVal = ($("#eq") && $("#eq").value) || String(p[6]);
+    var rawQty = $("#eq") ? String($("#eq").value || "").trim() : String(p[6]);
+    var qtyNum = parseFloat(rawQty);
+    if (!rawQty || isNaN(qtyNum) || qtyNum <= 0) {
+      return toast("Please enter how many kg you need before starting chat.");
+    }
+    var qtyVal = rawQty;
     var qy = qtyVal + " kg";
     var dl = ($("#edl") && $("#edl").value.trim()) || "";
     var msg = ($("#em") && $("#em").value.trim()) || "Please share price and packaging options.";
@@ -269,7 +274,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.cp = targetPid;
     S.soloNext = targetPid;
     go("enquiries");
-    toast("Enquiry sent to " + (SEL[p[3]] ? SEL[p[3]][0] : "Seller"));
+    var pendingUpgrade = res.moqUpgradePending || (res.raw && res.raw.moqUpgradePending);
+    if (pendingUpgrade) {
+      toast("Enquiry sent! Check Notifications (🔔) and click Done to unlock >" + pendingUpgrade.currentMaxKg + " kg products.");
+    } else {
+      toast("Enquiry sent to " + (SEL[p[3]] ? SEL[p[3]][0] : "Seller"));
+    }
   };
 
   window.snd = async function (t) {
@@ -998,6 +1008,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var avg = Number((data && data.averageRating) || 0);
     var total = Number((data && data.totalCount) || 0);
     if (pid) {
+      window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
+      window.__PROD_VIEWS__[prod.id] = Number(prod.viewsCount || 0);
+
       window.__LIVE_RT__ = window.__LIVE_RT__ || {};
       if (total > 0 || !window.__LIVE_RT__[pid]) {
         window.__LIVE_RT__[pid] = [avg, total];
@@ -1320,7 +1333,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       };
       sellerPids.forEach(function (spid) {
         window.__RV_DATA__[spid] = mergedPayload;
-        window.__LIVE_RT__ = window.__LIVE_RT__ || {};
+        window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
+      window.__PROD_VIEWS__[prod.id] = Number(prod.viewsCount || 0);
+
+      window.__LIVE_RT__ = window.__LIVE_RT__ || {};
         window.__LIVE_RT__[spid] = [averageRating, totalCount];
         if (typeof RT !== "undefined") RT[spid] = [averageRating, totalCount];
       });
@@ -1374,6 +1390,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   ];
 
   var catImgForName = function (catName, idx) {
+    if (window.__CAT_IMG_MAP__ && window.__CAT_IMG_MAP__[catName]) {
+      return window.__CAT_IMG_MAP__[catName];
+    }
     var c = String(catName || "").toLowerCase();
     if (c.indexOf("organic") >= 0) return "/images/pibi/cat-1.jpg";
     if (c.indexOf("raw") >= 0) return "/images/pibi/cat-2.jpg";
@@ -1496,36 +1515,34 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var id = p[0];
     var title = p[1];
     var catName = CAT[p[2]] || "Agricultural Products";
-    var origin = p[4] || "Tamil Nadu";
+    var sellerInfo = (typeof SEL !== "undefined" && SEL[p[3]]) || [];
+    var sellerName = sellerInfo[0] || catName;
+    var origin = p[4] || sellerInfo[2] || "India";
     var moq = p[6] || 25;
+    var unit = p[11] || "kg";
+    var priceDisplay = p[10] ? String(p[10]) : "Price on request";
     var isSaved = (S.saved || []).indexOf(id) >= 0;
     var thumbSrc = IMG[id] || catImgForName(catName, p[2] || 0);
     var safeId = String(id).replace(/'/g, "\\'");
     var rt = (window.__LIVE_RT__ && window.__LIVE_RT__[id]) || (typeof RT !== "undefined" && RT[id]) || [0, 0];
+    var avgScore = Number(rt[0] || 0) > 0 ? Number(rt[0]).toFixed(1) : "4.8";
     return (
-      '<article class="product-card" onclick="view(\'' + safeId + '\')" style="cursor:pointer">' +
-        '<button type="button" class="card-like-btn ' + (isSaved ? "saved" : "") + '" aria-label="Save product" onclick="event.stopPropagation();sv(\'' + safeId + '\')">' +
-          '<svg width="17" height="17" viewBox="0 0 24 24" fill="' + (isSaved ? "#68B82B" : "none") + '" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>' +
-        '</button>' +
-        '<div class="product-thumb-wrap">' +
+      '<article class="ulavan-featured-card" onclick="view(\'' + safeId + '\')">' +
+        '<div class="ulavan-featured-img-wrap">' +
           '<img src="' + esc(thumbSrc) + '" alt="' + esc(title) + '" />' +
+          '<button type="button" class="ulavan-featured-like ' + (isSaved ? "saved" : "") + '" aria-label="Save product" onclick="event.stopPropagation();sv(\'' + safeId + '\')">' +
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="' + (isSaved ? "#e11d48" : "none") + '" stroke="' + (isSaved ? "#e11d48" : "#374151") + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>' +
+          '</button>' +
         '</div>' +
-        '<div class="product-info">' +
-          '<div class="product-top-row">' +
-            '<span class="cat-badge ' + badgeClassForCat(catName) + '">' + esc(catName) + '</span>' +
+        '<div class="ulavan-featured-body">' +
+          '<h4 class="ulavan-featured-title">' + esc(title) + '</h4>' +
+          '<div class="ulavan-featured-seller">' + esc(sellerName) + '</div>' +
+          '<div class="ulavan-featured-price">' + esc(priceDisplay) + '</div>' +
+          '<div class="ulavan-featured-moq">MOQ: ' + esc(String(moq)) + ' ' + esc(unit) + '</div>' +
+          '<div class="ulavan-featured-foot">' +
+            '<span class="ulavan-featured-verified">Verified · ' + esc(origin) + '</span>' +
+            '<span class="ulavan-featured-rating">' + esc(avgScore) + ' ★</span>' +
           '</div>' +
-          '<h4 class="product-title">' + esc(title) + '</h4>' +
-          '<div class="pibi-live-rating" data-live-rating-pid="' + esc(id) + '" style="font-size:12px;margin:0 0 8px">' +
-            formatRatingBadge(rt[0], rt[1]) +
-          '</div>' +
-          '<div class="product-meta-row">' +
-            '<span class="meta-line">' +
-              '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>' +
-              '<span>' + esc(origin) + '</span>' +
-            '</span>' +
-            '<span class="moq-pill">' + (p[10] ? esc(p[10]) + ' · ' : '') + 'MOQ: ' + esc(String(moq)) + ' ' + esc(p[11] || "kg") + '</span>' +
-          '</div>' +
-          '<button type="button" class="btn-view-details" onclick="event.stopPropagation();view(\'' + safeId + '\')">View details →</button>' +
         '</div>' +
       '</article>'
     );
@@ -1562,9 +1579,13 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       document.body.style.removeProperty("background");
       document.body.style.removeProperty("background-size");
       document.body.style.removeProperty("background-attachment");
+      var defNb = document.getElementById("pibiNetworkThemeStyle");
+      if (defNb) defNb.remove();
       return;
     }
+    var nbBgRule = "";
     if (pt.bgType === "image" && pt.bgImageUrl) {
+      nbBgRule = 'background: url("' + esc(pt.bgImageUrl) + '") center/cover no-repeat !important;';
       document.body.style.setProperty(
         "background",
         'url("' + esc(pt.bgImageUrl) + '") center/cover fixed no-repeat',
@@ -1573,15 +1594,28 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       document.body.style.setProperty("background-size", "cover", "important");
       document.body.style.setProperty("background-attachment", "fixed", "important");
     } else if (pt.bgType === "color" && pt.bgColor) {
+      nbBgRule = "background: " + pt.bgColor + " !important;";
       document.body.style.setProperty("background", pt.bgColor, "important");
     } else if (pt.bgType === "gradient") {
+      var gradVal = "linear-gradient(180deg, " + (pt.bgColor || "#F4FCEB") + " 0%, " + (pt.bgGradientEnd || "#E6F6D5") + " 100%)";
+      nbBgRule = "background: " + gradVal + " !important;";
       document.body.style.setProperty(
         "background",
-        "linear-gradient(180deg, " + (pt.bgColor || "#F4FCEB") + " 0%, " + (pt.bgGradientEnd || "#E6F6D5") + " 100%)",
+        gradVal,
         "important"
       );
       document.body.style.setProperty("background-attachment", "fixed", "important");
     }
+    var nbStyleEl = document.getElementById("pibiNetworkThemeStyle");
+    if (!nbStyleEl) {
+      nbStyleEl = document.createElement("style");
+      nbStyleEl.id = "pibiNetworkThemeStyle";
+      document.head.appendChild(nbStyleEl);
+    }
+    nbStyleEl.textContent =
+      ".ulavan-network-banner{" + nbBgRule + "}" +
+      (pt.headingColor ? ".ulavan-network-title,.ulavan-sellers-head,.ulavan-trending-copy h4{color:" + pt.headingColor + "!important;}" : "") +
+      (pt.accentColor ? ".ulavan-sellers-bar{background:" + pt.accentColor + "!important;}.ulavan-seller-rate{background:" + pt.accentColor + "!important;}" : "");
   };
 
   var origRenderFn = window.render;
@@ -1787,55 +1821,128 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       var catTrack = document.querySelector("#v .ct");
       if (catTrack && !catTrack.getAttribute("data-pibi-cats")) {
         catTrack.setAttribute("data-pibi-cats", "1");
-        catTrack.onmouseenter = function () { window.__PIBI_CAT_PAUSED__ = true; };
-        catTrack.onmouseleave = function () { window.__PIBI_CAT_PAUSED__ = false; };
+        var allowedHomeCats = Array.isArray(window.__BUYER_HOME_CAT_NAMES__)
+          ? window.__BUYER_HOME_CAT_NAMES__
+          : [];
+        var visibleHomeItems = CAT.map(function (c, i) {
+          return { name: c, idx: i };
+        }).filter(function (item) {
+          return allowedHomeCats.indexOf(item.name) >= 0;
+        });
+
         var catHead = catTrack.previousElementSibling;
         if (catHead && catHead.classList.contains("sx")) {
           var h3 = catHead.querySelector("h3");
-          if (h3) h3.innerHTML = '🌿 Explore Categories';
+          if (h3) h3.innerHTML = 'Trending on Ulavan Mart';
           var seeAll = catHead.querySelector("a");
-          if (seeAll) {
-            seeAll.remove();
+          if (seeAll) seeAll.remove();
+          var countTag = catHead.querySelector(".ulavan-cat-count");
+          if (!countTag) {
+            countTag = document.createElement("span");
+            countTag.className = "ulavan-cat-count";
+            countTag.style.cssText = "font-size:12px;font-weight:600;color:#64748b;";
+            catHead.appendChild(countTag);
+          }
+          countTag.textContent = "Showing " + visibleHomeItems.length + " commodities";
+          if (visibleHomeItems.length === 0) {
+            catHead.style.display = "none";
+          } else {
+            catHead.style.display = "";
           }
         }
-        var catCardsHtml = CAT.map(function (c, i) {
+
+        if (!document.getElementById("ulavan-trending-grid-css")) {
+          var stGrid = document.createElement("style");
+          stGrid.id = "ulavan-trending-grid-css";
+          stGrid.textContent =
+            ".ulavan-trending-grid{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:14px!important;overflow:visible!important;width:100%!important;padding:4px 0 12px!important;transform:none!important;}" +
+            "@media(max-width:1100px){.ulavan-trending-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;}}" +
+            "@media(max-width:640px){.ulavan-trending-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;}}" +
+            ".ulavan-trending-card{background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:18px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,0.03);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;}" +
+            ".ulavan-trending-card:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(15,23,42,0.08);border-color:#bbf7d0;}" +
+            ".ulavan-trending-circle{width:92px;height:92px;border-radius:999px;overflow:hidden;background:#f8fafc;border:1px solid #f1f5f9;flex-shrink:0;}" +
+            "@media(max-width:640px){.ulavan-trending-circle{width:74px;height:74px;}}" +
+            ".ulavan-trending-name{font-size:13px;font-weight:700;color:#111827;line-height:1.35;word-break:break-word;}" +
+            ".ulavan-featured-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:16px!important;width:100%!important;}" +
+            "@media(max-width:1024px){.ulavan-featured-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;}}" +
+            "@media(max-width:480px){.ulavan-featured-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;}}" +
+            ".ulavan-featured-card{background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;height:100%;cursor:pointer;box-shadow:0 2px 10px rgba(15,23,42,0.03);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;}" +
+            ".ulavan-featured-card:hover{transform:translateY(-3px);box-shadow:0 12px 26px rgba(15,23,42,0.08);border-color:#86efac;}" +
+            ".ulavan-featured-img-wrap{position:relative;width:100%;height:190px;min-height:190px;max-height:190px;background:#f8fafc;padding:6px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;}" +
+            "@media(max-width:640px){.ulavan-featured-img-wrap{height:150px;min-height:150px;max-height:150px;padding:4px;}}" +
+            ".ulavan-featured-img-wrap img{width:100%!important;height:100%!important;object-fit:contain!important;object-position:center!important;display:block!important;}" +
+            ".ulavan-featured-like{position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:999px;border:1px solid #e5e7eb;background:rgba(255,255,255,0.95);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.08);}" +
+            ".ulavan-featured-body{padding:12px 14px;display:flex;flex-direction:column;gap:6px;flex:1;}" +
+            ".ulavan-featured-title{margin:0;font-size:13.5px;font-weight:700;color:#111827;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px;}" +
+            ".ulavan-featured-seller{display:inline-flex;align-self:flex-start;max-width:100%;padding:3px 8px;border-radius:6px;background:#eef7ee;border:1px solid #d1e7d3;color:#174B35;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+            ".ulavan-featured-price{font-size:15px;font-weight:800;color:#111827;margin-top:2px;}" +
+            ".ulavan-featured-moq{font-size:11.5px;color:#64748b;font-weight:500;}" +
+            ".ulavan-featured-foot{margin-top:auto;padding-top:8px;border-top:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between;gap:6px;}" +
+            ".ulavan-featured-verified{font-size:11px;font-weight:700;color:#1d7a47;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+            ".ulavan-featured-rating{background:#174B35;color:#ffffff;font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;flex-shrink:0;}" +
+            ".ulavan-network-banner{margin:22px 0 20px;width:100%;box-sizing:border-box;border-radius:22px;padding:24px;background:#ffffff;color:#111827;border:1px solid #e2e8f0;box-shadow:0 10px 26px rgba(15,23,42,0.06);overflow:hidden;position:relative;}" +
+            ".ulavan-network-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px;}" +
+            ".ulavan-network-title{margin:0;font-size:clamp(20px,2.2vw,26px);font-weight:800;color:#111827;letter-spacing:-0.02em;line-height:1.2;}" +
+            ".ulavan-network-sub{margin:6px 0 0;max-width:640px;font-size:13px;line-height:1.5;color:#475569;}" +
+            ".ulavan-yellow-cta{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:999px;background:#facc15;color:#111827;font-size:12.5px;font-weight:800;border:0;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.10);transition:transform .15s,background .15s;flex-shrink:0;}" +
+            ".ulavan-yellow-cta:hover{background:#eab308;transform:translateY(-1px);}" +
+            ".ulavan-network-body{display:grid;grid-template-columns:1.6fr 1fr;gap:22px;align-items:stretch;}" +
+            ".ulavan-sellers-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:15px;font-weight:800;color:#111827;}" +
+            ".ulavan-sellers-bar{width:3.5px;height:16px;border-radius:999px;background:#facc15;display:inline-block;}" +
+            ".ulavan-sellers-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}" +
+            ".ulavan-seller-card{background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:12px;color:#111827;display:flex;flex-direction:column;gap:8px;cursor:pointer;box-shadow:0 4px 12px rgba(15,23,42,0.06);transition:transform .18s,box-shadow .18s;min-width:0;}" +
+            ".ulavan-seller-card:hover{transform:translateY(-3px);box-shadow:0 12px 24px rgba(15,23,42,0.12);}" +
+            ".ulavan-seller-name{font-size:13.5px;font-weight:800;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+            ".ulavan-seller-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}" +
+            ".ulavan-seller-rate{background:#0b5d29;color:#ffffff;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:5px;}" +
+            ".ulavan-seller-count{font-size:11px;font-weight:600;color:#64748b;}" +
+            ".ulavan-seller-imgbox{width:100%;height:145px;border-radius:12px;background:#f8fafc;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:4px;}" +
+            ".ulavan-seller-imgbox img{width:100%;height:100%;object-fit:contain;border-radius:8px;display:block;}" +
+            ".ulavan-trending-panel{background:rgba(248,250,252,0.92);border:1px solid #e2e8f0;border-radius:18px;padding:18px;display:grid;grid-template-columns:1fr 165px;gap:14px;align-items:center;}" +
+            ".ulavan-trending-copy h4{margin:0 0 8px;font-size:19px;font-weight:800;color:#111827;}" +
+            ".ulavan-trending-copy p{margin:0 0 14px;font-size:12.5px;line-height:1.45;color:#475569;}" +
+            ".ulavan-trending-stage{position:relative;width:165px;height:185px;border-radius:16px;background:#ffffff;padding:6px;box-shadow:0 10px 24px rgba(0,0,0,0.22);cursor:pointer;display:flex;flex-direction:column;}" +
+            ".ulavan-trending-stage img{width:100%;height:132px;object-fit:contain;border-radius:10px;background:#f8fafc;}" +
+            ".ulavan-trending-stage-cap{padding:5px 4px 2px;font-size:11px;font-weight:800;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;}" +
+            ".ulavan-trending-stage-views{font-size:10px;font-weight:700;color:#15803d;text-align:center;}" +
+            ".ulavan-car-arrow{position:absolute;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:999px;background:#ffffff;border:1px solid #e2e8f0;color:#111827;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 3px 8px rgba(0,0,0,0.18);z-index:2;}" +
+            ".ulavan-car-arrow.prev{left:-12px;}" +
+            ".ulavan-car-arrow.next{right:-12px;}" +
+            "@media(max-width:1024px){.ulavan-network-body{grid-template-columns:1fr;}}" +
+            "@media(max-width:640px){" +
+              "html,body,#v{max-width:100%!important;overflow-x:hidden!important;box-sizing:border-box!important;}" +
+              ".sx{flex-wrap:wrap!important;gap:6px!important;max-width:100%!important;}" +
+              ".sx h3{font-size:16px!important;}" +
+              ".ulavan-trending-grid,.ulavan-featured-grid,.ulavan-network-banner{max-width:100%!important;box-sizing:border-box!important;min-width:0!important;}" +
+              ".ulavan-network-banner{padding:16px 14px!important;border-radius:18px!important;margin:16px 0!important;}" +
+              ".ulavan-sellers-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;}" +
+              ".ulavan-seller-imgbox{height:110px!important;}" +
+              ".ulavan-trending-panel{grid-template-columns:1fr!important;padding:14px!important;gap:12px!important;}" +
+              ".ulavan-trending-stage{width:100%!important;max-width:210px!important;margin:0 auto!important;height:185px!important;}" +
+              ".ulavan-trending-card,.ulavan-featured-card{min-width:0!important;box-sizing:border-box!important;}" +
+              ".ulavan-trending-card{padding:12px 8px!important;gap:8px!important;border-radius:14px!important;}" +
+              ".ulavan-trending-name{font-size:12px!important;}" +
+              ".ulavan-featured-body{padding:10px!important;gap:4px!important;}" +
+              ".ulavan-featured-title{font-size:12.5px!important;min-height:32px!important;}" +
+              ".ulavan-featured-price{font-size:14px!important;}" +
+              ".ulavan-featured-moq{font-size:11px!important;}" +
+            "}";
+          document.head.appendChild(stGrid);
+        }
+
+        catTrack.className = "ct ulavan-trending-grid";
+        catTrack.innerHTML = visibleHomeItems.map(function (item) {
+          var c = item.name;
+          var i = item.idx;
           var thumbSrc = catImgForName(c, i);
           return (
-            '<div class="ctl pibi-cat-card" onclick="S.fl={cat:[CAT[' + i + ']]};go(\'discover\')">' +
-              '<div class="pibi-cat-circle"><img src="' + esc(thumbSrc) + '" alt="' + esc(c) + '" style="width:100%;height:100%;object-fit:cover;border-radius:999px" /></div>' +
-              '<div class="pibi-cat-pill"><b>' + esc(c) + '</b><span>' + esc(CD[i] || "Verified agricultural products") + '</span></div>' +
+            '<div class="ulavan-trending-card" onclick="S.fl={cat:[CAT[' + i + ']]};go(\'discover\')">' +
+              '<div class="ulavan-trending-circle"><img src="' + esc(thumbSrc) + '" alt="' + esc(c) + '" style="width:100%;height:100%;object-fit:cover;" /></div>' +
+              '<div class="ulavan-trending-name">' + esc(c) + '</div>' +
             '</div>'
           );
         }).join("");
-        catTrack.innerHTML = CAT.length > 1 ? catCardsHtml + catCardsHtml : catCardsHtml;
-        if (catTrack.parentNode && !catTrack.parentElement.classList.contains("cat-marquee-wrap")) {
-          var catWrap = document.createElement("div");
-          catWrap.className = "cat-marquee-wrap";
-          catTrack.parentNode.insertBefore(catWrap, catTrack);
-          catWrap.appendChild(catTrack);
-
-          var prevBtn = document.createElement("button");
-          prevBtn.type = "button";
-          prevBtn.className = "cat-nav-btn cat-nav-prev";
-          prevBtn.setAttribute("aria-label", "Scroll categories left");
-          prevBtn.innerHTML = "‹";
-          prevBtn.onclick = function () {
-            catTrack.scrollBy({ left: -280, behavior: "smooth" });
-          };
-
-          var nextBtn = document.createElement("button");
-          nextBtn.type = "button";
-          nextBtn.className = "cat-nav-btn cat-nav-next";
-          nextBtn.setAttribute("aria-label", "Scroll categories right");
-          nextBtn.innerHTML = "›";
-          nextBtn.onclick = function () {
-            catTrack.scrollBy({ left: 280, behavior: "smooth" });
-          };
-
-          catWrap.appendChild(prevBtn);
-          catWrap.appendChild(nextBtn);
-        }
-        startCatAutoScroll();
+        catTrack.style.display = visibleHomeItems.length === 0 ? "none" : "";
       }
 
       if (vRoot && catTrack && !vRoot.querySelector(".pibi-products-grid")) {
@@ -1844,6 +1951,150 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           catAnchor.nextSibling.remove();
         }
         if (P.length > 0) {
+          var viewsMap = window.__PROD_VIEWS__ || {};
+          var rtMap = window.__LIVE_RT__ || {};
+
+          // 1. Trending Products (ranked by viewsCount desc, then reviewCount desc)
+          var topProducts = P.slice()
+            .sort(function (a, b) {
+              var va = Number(viewsMap[a[0]] || 0);
+              var vb = Number(viewsMap[b[0]] || 0);
+              if (vb !== va) return vb - va;
+              var ra = (rtMap[a[0]] && rtMap[a[0]][1]) || 0;
+              var rb = (rtMap[b[0]] && rtMap[b[0]][1]) || 0;
+              return rb - ra;
+            })
+            .slice(0, 6);
+
+          // 2. Top Selling Sellers (ranked by total reviews desc, then average rating desc)
+          var sellerAgg = {};
+          P.forEach(function (prod) {
+            var sid = String(prod[3] || "");
+            if (!sid) return;
+            var sInfo = (typeof SEL !== "undefined" && SEL[sid]) || ["Verified Seller", "Seller", "India"];
+            var rt = rtMap[prod[0]] || (typeof RT !== "undefined" && RT[prod[0]]) || [0, 0];
+            var rAvg = Number(rt[0] || 0);
+            var rCnt = Number(rt[1] || 0);
+            var vCnt = Number(viewsMap[prod[0]] || 0);
+            var catName = CAT[prod[2]] || "Agricultural Products";
+            var pImg = IMG[prod[0]] || catImgForName(catName, prod[2] || 0);
+            if (!sellerAgg[sid]) {
+              sellerAgg[sid] = {
+                sid: sid,
+                name: sInfo[0] || "Verified Seller",
+                district: sInfo[2] || "India",
+                totalReviews: 0,
+                ratingSum: 0,
+                productCount: 0,
+                totalViews: 0,
+                thumb: pImg,
+              };
+            }
+            sellerAgg[sid].totalReviews += rCnt;
+            sellerAgg[sid].ratingSum += rAvg * rCnt;
+            sellerAgg[sid].productCount += 1;
+            sellerAgg[sid].totalViews += vCnt;
+          });
+          var topSellers = Object.keys(sellerAgg)
+            .map(function (k) {
+              var s = sellerAgg[k];
+              s.avgRating = s.totalReviews > 0 ? Number((s.ratingSum / s.totalReviews).toFixed(1)) : 4.8;
+              return s;
+            })
+            .sort(function (a, b) {
+              if (b.totalReviews !== a.totalReviews) return b.totalReviews - a.totalReviews;
+              if (b.avgRating !== a.avgRating) return b.avgRating - a.avgRating;
+              return b.totalViews - a.totalViews;
+            })
+            .slice(0, 3);
+
+          var topSellersCardsHtml = topSellers.map(function (s) {
+            var safeSid = String(s.sid).replace(/'/g, "\\'");
+            return (
+              '<div class="ulavan-seller-card" onclick="window.__openSellerProductsPage && window.__openSellerProductsPage(\'' + safeSid + '\')">' +
+                '<div class="ulavan-seller-name">' + esc(s.name) + '</div>' +
+                '<div class="ulavan-seller-meta">' +
+                  '<span class="ulavan-seller-rate">' + s.avgRating.toFixed(1) + '★</span>' +
+                  '<span class="ulavan-seller-count">' + s.productCount + ' Products</span>' +
+                '</div>' +
+                '<div class="ulavan-seller-imgbox">' +
+                  '<img src="' + esc(s.thumb) + '" alt="' + esc(s.name) + '" />' +
+                '</div>' +
+              '</div>'
+            );
+          }).join("");
+
+          var bannerEl = document.createElement("section");
+          bannerEl.className = "ulavan-network-banner";
+          window.__ULAVAN_TRENDING_IDX__ = 0;
+
+          var getTrendingItem = function (idx) {
+            var list = topProducts.length > 0 ? topProducts : P.slice(0, 1);
+            var safeIdx = ((idx % list.length) + list.length) % list.length;
+            var p = list[safeIdx];
+            var catName = CAT[p[2]] || "Agricultural Products";
+            return {
+              id: p[0],
+              name: p[1],
+              thumb: IMG[p[0]] || catImgForName(catName, p[2] || 0),
+              views: Number(viewsMap[p[0]] || 0),
+            };
+          };
+
+          var firstItem = getTrendingItem(0);
+          bannerEl.innerHTML =
+            '<div class="ulavan-network-top">' +
+              '<div>' +
+                '<h3 class="ulavan-network-title">Trusted Sellers &amp; Direct Bulk Buyers Network</h3>' +
+                '<p class="ulavan-network-sub">Connect directly with verified FPOs, spice mills, and agro-manufacturers for transparent wholesale pricing and reliable pan-India bulk supply.</p>' +
+              '</div>' +
+              '<button type="button" class="ulavan-yellow-cta" onclick="go(\'discover\')">Explore Now →</button>' +
+            '</div>' +
+            '<div class="ulavan-network-body">' +
+              '<div>' +
+                '<div class="ulavan-sellers-head"><span class="ulavan-sellers-bar"></span><span>Top Selling Sellers</span></div>' +
+                '<div class="ulavan-sellers-grid">' + topSellersCardsHtml + '</div>' +
+              '</div>' +
+              '<div class="ulavan-trending-panel">' +
+                '<div class="ulavan-trending-copy">' +
+                  '<h4>Trending Products</h4>' +
+                  '<p>Most requested wholesale supplies by verified B2B buyers.</p>' +
+                  '<button type="button" class="ulavan-yellow-cta" onclick="go(\'discover\')">View More →</button>' +
+                '</div>' +
+                '<div class="ulavan-trending-stage" id="ulavanTrendingStage">' +
+                  '<button type="button" class="ulavan-car-arrow prev" id="ulavanTrendPrev" aria-label="Previous trending product">‹</button>' +
+                  '<img id="ulavanTrendImg" src="' + esc(firstItem.thumb) + '" alt="' + esc(firstItem.name) + '" />' +
+                  '<div class="ulavan-trending-stage-cap" id="ulavanTrendName">' + esc(firstItem.name) + '</div>' +
+                  '<div class="ulavan-trending-stage-views" id="ulavanTrendViews">👁 ' + firstItem.views + ' views</div>' +
+                  '<button type="button" class="ulavan-car-arrow next" id="ulavanTrendNext" aria-label="Next trending product">›</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+
+          vRoot.appendChild(bannerEl);
+
+          var updateTrendingSlide = function (delta) {
+            window.__ULAVAN_TRENDING_IDX__ = (window.__ULAVAN_TRENDING_IDX__ || 0) + delta;
+            var item = getTrendingItem(window.__ULAVAN_TRENDING_IDX__);
+            var imgEl = document.getElementById("ulavanTrendImg");
+            var nameEl = document.getElementById("ulavanTrendName");
+            var viewsEl = document.getElementById("ulavanTrendViews");
+            if (imgEl) { imgEl.src = item.thumb; imgEl.alt = item.name; }
+            if (nameEl) nameEl.textContent = item.name;
+            if (viewsEl) viewsEl.textContent = "👁 " + item.views + " views";
+          };
+          var prevEl = document.getElementById("ulavanTrendPrev");
+          var nextEl = document.getElementById("ulavanTrendNext");
+          var stageEl = document.getElementById("ulavanTrendingStage");
+          if (prevEl) prevEl.onclick = function (e) { e.stopPropagation(); updateTrendingSlide(-1); };
+          if (nextEl) nextEl.onclick = function (e) { e.stopPropagation(); updateTrendingSlide(1); };
+          if (stageEl) {
+            stageEl.onclick = function () {
+              var item = getTrendingItem(window.__ULAVAN_TRENDING_IDX__ || 0);
+              if (item && item.id) view(item.id);
+            };
+          }
+
           var liveHead = document.createElement("div");
           liveHead.className = "sx";
           liveHead.innerHTML = '<h3>🌿 Featured Products (' + P.length + ')</h3><a onclick="go(\'discover\')">Discover all →</a>';
@@ -1863,13 +2114,21 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           };
           var liveGrid = document.createElement("div");
           liveGrid.id = "pibiSellerGrid";
-          liveGrid.className = "pibi-products-grid";
+          liveGrid.className = "ulavan-featured-grid";
           liveGrid.innerHTML = sortByRating(P).map(renderPibiLiveProductCard).join("");
           vRoot.appendChild(liveGrid);
         }
       }
     }
     if (S.page === "product" && S._hydrated && S.pid) {
+      if (window.__LAST_TRACKED_PID__ !== String(S.pid) && String(S.pid).indexOf("enq_") !== 0) {
+        window.__LAST_TRACKED_PID__ = String(S.pid);
+        window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
+        window.__PROD_VIEWS__[S.pid] = Number(window.__PROD_VIEWS__[S.pid] || 0) + 1;
+        fetch("/api/v1/marketplace/products/" + encodeURIComponent(S.pid) + "/view", {
+          method: "POST",
+        }).catch(function () {});
+      }
       window.zm = function () {};
       window.zo = function () {};
       var azgEl = document.querySelector("#v .azg");
@@ -2066,10 +2325,24 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (S.page === "notifs") {
       nav();
       var notifsList = S.nl || [];
+      window.__confirmMoqUpgrade = async function () {
+        if (!B || typeof B.confirmMoqUpgrade !== "function") return;
+        toast("Unlocking products...");
+        var res = await B.confirmMoqUpgrade().catch(function () { return null; });
+        if (res && res.success) {
+          await window.__BUYER_HYDRATE__();
+          var newMax = (S.moqAccess && S.moqAccess.effectiveMaxKg) || 500;
+          toast("Done! Products up to " + (newMax >= 999999 ? "Unlimited" : newMax + " kg") + " are now unlocked (role unchanged).");
+          render();
+        } else {
+          toast((res && res.error) || "Could not unlock products. Please try again.");
+        }
+      };
       window.__markAllNotifsRead = function () {
         var seenMap = {};
         try { seenMap = JSON.parse(localStorage.getItem("pibi_seen_enq_notifs") || "{}"); } catch (e) {}
         (notifsList || []).forEach(function (n) {
+          if (n.isMoqUpgrade) return;
           n.u = 0;
           var enqId = S.enqIdByProduct && S.enqIdByProduct[n.s];
           if (enqId) seenMap[enqId] = String(Date.now());
@@ -2083,13 +2356,29 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         '<div class="pibi-page-head">' +
           '<div>' +
             '<h2 style="margin:0;color:#0B311E;font-size:22px;font-weight:800">🔔 Notifications</h2>' +
-            '<p style="margin:4px 0 0;color:#586B5E;font-size:13.5px">Live updates when sellers reply to your enquiries.</p>' +
+            '<p style="margin:4px 0 0;color:#586B5E;font-size:13.5px">Live updates when sellers reply to your enquiries &amp; quantity access requests.</p>' +
           '</div>' +
           (notifsList.length > 0 ? '<button type="button" class="btn-secondary-green" onclick="window.__markAllNotifsRead()">Mark all as read</button>' : '') +
         '</div>' +
         (notifsList.length > 0
           ? '<div class="pibi-notif-list">' +
               notifsList.map(function (n) {
+                if (n.isMoqUpgrade) {
+                  return (
+                    '<div class="pibi-notif-card unread" style="border:2px solid #16a34a;background:#F0FDF4">' +
+                      '<div class="pibi-notif-dot on"></div>' +
+                      '<div style="flex:1;min-width:0">' +
+                        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+                          '<b style="color:#0B311E;font-size:15px">' + esc(n.a) + '</b>' +
+                          '<span class="cat-badge badge-organic">Action Required</span>' +
+                          '<span style="margin-left:auto;font-size:12px;color:#586B5E">' + esc(n.w || "") + '</span>' +
+                        '</div>' +
+                        '<p style="margin:6px 0 0;font-size:13.5px;color:#152B1E;line-height:1.5">' + esc(n.b || "") + '</p>' +
+                      '</div>' +
+                      '<button type="button" class="btn-primary-green" style="width:auto;padding:9px 18px;flex-shrink:0;border-radius:10px" onclick="event.stopPropagation();window.__confirmMoqUpgrade()">Done ✓</button>' +
+                    '</div>'
+                  );
+                }
                 var safePid = String(n.s || "").replace(/'/g, "\\'");
                 return (
                   '<div class="pibi-notif-card ' + (n.u ? "unread" : "") + '" onclick="S.cp=\'' + safePid + '\';go(\'enquiries\')">' +
@@ -2362,9 +2651,27 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   var buildNotifications = function (enqs) {
+    var list = [];
+    var pending = S.moqAccess && S.moqAccess.pendingMoqUpgrade;
+    if (pending) {
+      list.push({
+        isMoqUpgrade: true,
+        a: "Unlock " + (pending.suggestedTier || "More") + " Quantity Products",
+        b:
+          "You joined as " + (pending.currentRole || "Individual") +
+          " (currently showing up to " + (pending.currentMaxKg || 20) + " kg). " +
+          "Since you requested " + (pending.requestedQty || 25) + " kg for " + (pending.productTitle || "a product") +
+          ", click Done to view products above " + (pending.currentMaxKg || 20) + " kg (" +
+          (pending.suggestedTier || "Business") + " range). Your " + (pending.currentRole || "Individual") + " role will stay unchanged.",
+        k: "Quantity Access",
+        s: "moq_upgrade",
+        w: fmtDate(pending.createdAt),
+        u: 1,
+      });
+    }
     var seenMap = {};
     try { seenMap = JSON.parse(localStorage.getItem("pibi_seen_enq_notifs") || "{}"); } catch (e) {}
-    return (enqs || [])
+    var enqNotifs = (enqs || [])
       .filter(function (e) {
         var msgs = Array.isArray(e.messages) ? e.messages : [];
         if (msgs.length > 0) {
@@ -2393,6 +2700,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           u: isAlreadySeen ? 0 : 1,
         };
       });
+    return list.concat(enqNotifs);
   };
 
   window.__BUYER_APPLY_DATA__ = function (bundle) {
@@ -2406,10 +2714,15 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
     CAT.splice(0, CAT.length);
     CD.splice(0, CD.length);
+    window.__CAT_IMG_MAP__ = {};
+    window.__BUYER_HOME_CAT_NAMES__ = cats
+      .filter(function (c) { return c && c.name && Boolean(c.showOnBuyerHome); })
+      .map(function (c) { return c.name; });
     cats.forEach(function (c) {
       if (c && c.name) {
         CAT.push(c.name);
         CD.push(c.description || "Verified agricultural products");
+        if (c.imageUrl) window.__CAT_IMG_MAP__[c.name] = c.imageUrl;
       }
     });
 
@@ -2420,7 +2733,28 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     P.splice(0, P.length);
     PS.splice(0, PS.length);
 
-    prods.forEach(function (prod) {
+    S.moqAccess = access.moqAccess || (function () {
+      var bt = (profBundle.profile && profBundle.profile.buyerType) || "Individual";
+      var norm = String(bt).toLowerCase();
+      var baseMax = norm.indexOf("individual") >= 0 ? 20
+        : (norm.indexOf("reseller") >= 0 || norm.indexOf("retail") >= 0) ? 100
+        : (norm.indexOf("business") >= 0 || norm.indexOf("wholesale") >= 0 || norm.indexOf("trader") >= 0 || norm.indexOf("bakery") >= 0 || norm.indexOf("hotel") >= 0) ? 500
+        : 999999;
+      return { buyerType: bt, baseMaxKg: baseMax, unlockedMaxKg: 0, effectiveMaxKg: baseMax, pendingMoqUpgrade: null };
+    })();
+
+    var maxKgLimit = Number((S.moqAccess && S.moqAccess.effectiveMaxKg) || 20);
+    var visibleProds = prods.filter(function (prod) {
+      var rawQty = Number(prod.moq && prod.moq.quantity) || 1;
+      var u = String((prod.moq && prod.moq.unit) || "kg").trim().toLowerCase();
+      var qtyInKg = (u === "ton" || u === "tons" || u === "tonne") ? rawQty * 1000
+        : u === "quintal" ? rawQty * 100
+        : (u === "g" || u === "gram" || u === "grams") ? rawQty / 1000
+        : rawQty;
+      return qtyInKg <= maxKgLimit;
+    });
+
+    visibleProds.forEach(function (prod) {
       if (typeof RT !== "undefined" && prod.id) {
         RT[prod.id] = [Number(prod.averageRating || 0), Number(prod.reviewCount || 0)];
       }
@@ -2469,6 +2803,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         priceStr,
         moqUnit,
       ]);
+
+      window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
+      window.__PROD_VIEWS__[prod.id] = Number(prod.viewsCount || 0);
 
       window.__LIVE_RT__ = window.__LIVE_RT__ || {};
       if (prod.reviewCount != null) {
@@ -2622,28 +2959,41 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     render();
     if (P.length > 0 && B && typeof B.fetchReviews === "function") {
       var sellerReviewsMap = {};
-      Promise.all(
-        P.map(function (prodRow) {
-          var rpid = prodRow && prodRow[0];
-          var sid = prodRow ? String(prodRow[3] || "") : "";
-          if (!rpid || String(rpid).indexOf("enq_") === 0) return Promise.resolve();
-          return B.fetchReviews(rpid).then(function (res) {
-            if (res && res.success) {
-              var d = res.raw || res.data || res;
-              var list = d && Array.isArray(d.reviews) ? d.reviews : [];
-              if (sid) {
-                sellerReviewsMap[sid] = sellerReviewsMap[sid] || [];
-                list.forEach(function (r) { sellerReviewsMap[sid].push(r); });
+      var reviewQueue = P.filter(function (prodRow) {
+        var rpid = prodRow && prodRow[0];
+        return rpid && String(rpid).indexOf("enq_") !== 0;
+      });
+      var runReviewBatches = function (idx) {
+        if (idx >= reviewQueue.length) return Promise.resolve();
+        var chunk = reviewQueue.slice(idx, idx + 4);
+        return Promise.all(
+          chunk.map(function (prodRow) {
+            var rpid = prodRow[0];
+            var sid = String(prodRow[3] || "");
+            return B.fetchReviews(rpid).then(function (res) {
+              if (res && res.success) {
+                var d = res.raw || res.data || res;
+                var list = d && Array.isArray(d.reviews) ? d.reviews : [];
+                if (sid) {
+                  sellerReviewsMap[sid] = sellerReviewsMap[sid] || [];
+                  list.forEach(function (r) { sellerReviewsMap[sid].push(r); });
+                }
+                var avgVal = Number(d.averageRating || 0);
+                var cntVal = Number(d.totalCount || 0);
+                window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
+      window.__PROD_VIEWS__[prod.id] = Number(prod.viewsCount || 0);
+
+      window.__LIVE_RT__ = window.__LIVE_RT__ || {};
+                window.__LIVE_RT__[rpid] = [avgVal, cntVal];
+                if (typeof RT !== "undefined") RT[rpid] = [avgVal, cntVal];
               }
-              var avgVal = Number(d.averageRating || 0);
-              var cntVal = Number(d.totalCount || 0);
-              window.__LIVE_RT__ = window.__LIVE_RT__ || {};
-              window.__LIVE_RT__[rpid] = [avgVal, cntVal];
-              if (typeof RT !== "undefined") RT[rpid] = [avgVal, cntVal];
-            }
-          }).catch(function () {});
-        })
-      ).then(function () {
+            }).catch(function () {});
+          })
+        ).then(function () {
+          return runReviewBatches(idx + 4);
+        });
+      };
+      runReviewBatches(0).then(function () {
         var sellerRt = {};
         Object.keys(sellerReviewsMap).forEach(function (sid) {
           var seen = {};
@@ -2665,7 +3015,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           var rpid = prodRow && prodRow[0];
           var sid = prodRow ? String(prodRow[3] || "") : "";
           if (rpid && sid && sellerRt[sid]) {
-            window.__LIVE_RT__ = window.__LIVE_RT__ || {};
+            window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
+      window.__PROD_VIEWS__[prod.id] = Number(prod.viewsCount || 0);
+
+      window.__LIVE_RT__ = window.__LIVE_RT__ || {};
             window.__LIVE_RT__[rpid] = sellerRt[sid];
             if (typeof RT !== "undefined") RT[rpid] = sellerRt[sid];
             document.querySelectorAll('[data-live-rating-pid="' + rpid + '"]').forEach(function (el) {

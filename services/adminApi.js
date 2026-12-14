@@ -128,6 +128,20 @@ export async function toggleAdminCategoryStatus(categoryId, isActive, role = "se
 }
 
 /**
+ * Permanently delete a category from PostgreSQL database
+ * @param {string} categoryId
+ * @param {"seller"|"buyer"} [role="seller"]
+ */
+export async function deleteAdminCategory(categoryId, role = "seller") {
+  const cleanId = encodeURIComponent(String(categoryId || "").trim());
+  const query = role === "buyer" ? "?role=buyer" : "";
+  return apiFetch(`/api/v1/admin/categories/${cleanId}${query}`, {
+    method: "DELETE",
+    body: JSON.stringify({ role }),
+  });
+}
+
+/**
  * Resolve a Seller's custom "Other" classification request (MAP_EXISTING | CREATE_NEW | REJECT)
  * @param {string} sellerId
  * @param {object} payload

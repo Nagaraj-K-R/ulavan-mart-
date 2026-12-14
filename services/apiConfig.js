@@ -92,7 +92,7 @@ export async function apiFetch(endpoint, options = {}) {
       raw: errData,
     };
   } catch (networkError) {
-    console.error(`[UlavanSanthai API] Network error calling ${endpoint}:`, networkError.message);
+    console.warn(`[UlavanSanthai API] Network error calling ${endpoint}:`, networkError.message);
     return {
       success: false,
       status: 0,

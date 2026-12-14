@@ -11,6 +11,7 @@ import {
   fetchProductReviews,
   submitProductReview,
   uploadReviewImage,
+  confirmBuyerMoqUpgrade,
 } from "@/services/buyerApi";
 import {
   createEnquiry,
@@ -260,14 +261,14 @@ export function createBuyerBackendBridge(navigate) {
       try {
         const res = await fetchCurrentUserProfile().catch(() => null);
         if (res?.success && res.user && res.user.sellerPaid && res.user.sellerApproved) {
-          target = "/seller/dashboard";
+          target = "/seller/home";
         } else {
           const raw =
             sessionStorage.getItem("ulavan_user") ||
             sessionStorage.getItem("ulavan_registered_user") ||
             localStorage.getItem("ulavan_registered_user");
           const u = raw ? JSON.parse(raw) : null;
-          if (u?.sellerPaid && u?.sellerApproved) target = "/seller/dashboard";
+          if (u?.sellerPaid && u?.sellerApproved) target = "/seller/home";
         }
       } catch {
         // default onboarding
@@ -293,5 +294,6 @@ export function createBuyerBackendBridge(navigate) {
     submitReview: submitProductReview,
     uploadReviewImage,
     hasReviewAccessFromEnquiry,
+    confirmMoqUpgrade: confirmBuyerMoqUpgrade,
   };
 }

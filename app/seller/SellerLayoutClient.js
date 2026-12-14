@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import SellerTopNav from "@/components/seller/layout/SellerTopNav";
 import { SellerProvider } from "@/components/seller/layout/SellerContext";
 import { useSessionUser, getSellerVerificationState } from "@/services/sessionAuth";
@@ -9,6 +9,8 @@ import { getDynamicSellerProfile } from "@/services/sellerApi";
 
 function SellerLayoutShell({ children }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const isSellerHome = pathname === "/seller/home" || pathname === "/seller";
   const sessionUser = useSessionUser();
   const profile = getDynamicSellerProfile(sessionUser);
 
@@ -257,7 +259,13 @@ function SellerLayoutShell({ children }) {
         notificationCount={notificationCount}
       />
 
-      <main className="flex-1 px-3 xs:px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-20 md:pb-10 max-w-[1600px] w-full mx-auto min-w-0">
+      <main
+        className={
+          isSellerHome
+            ? "flex-1 w-full min-w-0 p-0"
+            : "flex-1 px-3 xs:px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-20 md:pb-10 max-w-[1600px] w-full mx-auto min-w-0"
+        }
+      >
         {children}
       </main>
     </div>

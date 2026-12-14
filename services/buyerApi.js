@@ -114,3 +114,8 @@ export async function uploadReviewImage(file) {
     return { success: false, error: err?.message || "Failed to upload review image." };
   }
 }
+
+// [MOQ_ROLE_TIER_FEATURE] Confirm MOQ tier upgrade from notification without changing role
+export async function confirmBuyerMoqUpgrade() {
+  return apiFetch("/api/v1/buyer/moq-tier/confirm", { method: "POST" });
+}

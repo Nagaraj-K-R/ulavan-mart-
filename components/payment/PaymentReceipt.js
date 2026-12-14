@@ -20,10 +20,10 @@ export default function PaymentReceipt({
     paymentResult.role?.toLowerCase().includes("buyer") ||
     paymentResult.planName?.toLowerCase().includes("buyer");
 
-  const targetUrl = isBuyer ? "/onboarding/status" : "/seller/dashboard";
+  const targetUrl = isBuyer ? "/onboarding/status" : "/seller/home";
   const targetLabel = isBuyer
     ? "View Buyer Status & Marketplace"
-    : "Go to Seller Dashboard";
+    : "Go to Seller Home";
 
   return (
     <div className={`space-y-6 animate-in fade-in ${className}`}>

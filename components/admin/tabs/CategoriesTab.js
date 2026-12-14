@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   AlertCircle,
   HelpCircle,
+  Upload,
+  Image as ImageIcon,
 } from "lucide-react";
 import {
   getSellerCategories,
@@ -28,6 +30,7 @@ import {
   createAdminCategory,
   updateAdminCategory,
   toggleAdminCategoryStatus,
+  deleteAdminCategory,
 } from "@/services/adminApi";
 
 const mapCategoryRow = (cat) => ({
@@ -397,6 +400,8 @@ export default function CategoriesTab({ onNotify }) {
   // Form State for Create Category
   const [newCatRole, setNewCatRole] = useState("seller");
   const [newCatName, setNewCatName] = useState("");
+  const [newCatImageUrl, setNewCatImageUrl] = useState("");
+  const [uploadingCatImg, setUploadingCatImg] = useState(false);
   const [newCatSubcategories, setNewCatSubcategories] = useState("");
   const [newCatRequiresBusinessName, setNewCatRequiresBusinessName] = useState(true);
 
@@ -490,26 +495,41 @@ export default function CategoriesTab({ onNotify }) {
     }
   };
 
-  // Handle Soft Deactivate (preserves existing profiles/listings safely)
-  const handleDelete = async (cat) => {
-    if (cat.isActive === false) {
-      if (onNotify) onNotify(`"${cat.name}" is already Inactive in PostgreSQL.`);
-      return;
+  // Handle Toggle "Show on Buyer Home" checkbox in PostgreSQL
+  const handleToggleBuyerHome = async (cat) => {
+    const nextVal = !Boolean(cat.showOnBuyerHome);
+    const res = await updateAdminCategory(cat.id, { showOnBuyerHome: nextVal }, "seller");
+    if (res?.success) {
+      await loadCategories();
+      emitCategorySyncEvent();
+      if (onNotify) {
+        onNotify(
+          nextVal
+            ? `"${cat.name}" will now show on Buyer Home (Website & Mobile App).`
+            : `"${cat.name}" hidden from Buyer Home.`
+        );
+      }
+    } else if (onNotify) {
+      onNotify(res?.message || "Failed to update Buyer Home visibility.");
     }
+  };
+
+  // Handle Permanent Delete from PostgreSQL database
+  const handleDelete = async (cat) => {
     if (
       confirm(
-        `Deactivate category "${cat.name}"? It will be hidden from new onboarding while preserving existing profiles.`
+        `Permanently delete category "${cat.name}" from database? This cannot be undone.`
       )
     ) {
-      const res = await toggleAdminCategoryStatus(cat.id, false, activeRole);
+      const res = await deleteAdminCategory(cat.id, activeRole);
       if (res?.success) {
         await loadCategories();
         emitCategorySyncEvent();
         if (onNotify) {
-          onNotify(`Category "${cat.name}" deactivated in database.`);
+          onNotify(`Category "${cat.name}" permanently deleted from database.`);
         }
       } else if (onNotify) {
-        onNotify(res?.message || "Failed to deactivate category.");
+        onNotify(res?.message || "Failed to delete category.");
       }
     }
   };
@@ -541,6 +561,31 @@ export default function CategoriesTab({ onNotify }) {
       }
     } else if (onNotify) {
       onNotify("Failed to update category order.");
+    }
+  };
+
+  // Upload Category Image to Backend Storage
+  const handleUploadCategoryImage = async (file, onUrl) => {
+    if (!file) return;
+    setUploadingCatImg(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/v1/admin/hero-banners/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json().catch(() => null);
+      const url = data?.data?.url || data?.url;
+      if (!res.ok || !data?.success || !url) {
+        throw new Error(data?.message || "Failed to upload category image.");
+      }
+      onUrl(url);
+      if (onNotify) onNotify("Category image uploaded.");
+    } catch (err) {
+      if (onNotify) onNotify(err?.message || "Image upload failed.");
+    } finally {
+      setUploadingCatImg(false);
     }
   };
 
@@ -584,7 +629,7 @@ export default function CategoriesTab({ onNotify }) {
         requiredDocuments: newCatDocs,
         onboardingSchema,
         ...(newCatRole === "seller"
-          ? { formSchema }
+          ? { formSchema, imageUrl: newCatImageUrl.trim(), showOnBuyerHome: true }
           : { requiresBusinessName: Boolean(newCatRequiresBusinessName) }),
         planId: newCatRole === "buyer" ? "BUYER_ANNUAL" : "SELLER_ANNUAL",
         sortOrder: roleCategories.length + 1,
@@ -597,6 +642,7 @@ export default function CategoriesTab({ onNotify }) {
       emitCategorySyncEvent();
       setShowAddCatModal(false);
       setNewCatName("");
+      setNewCatImageUrl("");
       setNewCatSubcategories("");
       setNewCatRequiresBusinessName(true);
       setNewCatDocs([]);
@@ -687,7 +733,7 @@ export default function CategoriesTab({ onNotify }) {
         onboardingSchema,
         ...(activeRole === "buyer"
           ? { requiresBusinessName: Boolean(editingCategory.requiresBusinessName) }
-          : {}),
+          : { imageUrl: String(editingCategory.imageUrl || "").trim() }),
       },
       activeRole
     );
@@ -849,9 +895,12 @@ export default function CategoriesTab({ onNotify }) {
                   )}
                   <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[34%]" : "w-[25%]"}`}>Subcategories</th>
                   {activeRole === "seller" && (
-                    <th className="py-3.5 px-2 w-[21%]">Onboarding Document</th>
+                    <th className="py-3.5 px-2 w-[18%]">Onboarding Document</th>
                   )}
-                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[9%]" : "w-[10%]"}`}>Status</th>
+                  {activeRole === "seller" && (
+                    <th className="py-3.5 px-2 w-[11%] text-center">Buyer Home</th>
+                  )}
+                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[9%]" : "w-[9%]"}`}>Status</th>
                   <th className={`py-3.5 pl-2 pr-4 text-left ${activeRole === "buyer" ? "w-[22%]" : "w-[24%]"}`}>Actions</th>
                 </tr>
               </thead>
@@ -877,8 +926,16 @@ export default function CategoriesTab({ onNotify }) {
                         {/* Category Name Column */}
                         <td className="py-4 pl-4 pr-2 align-middle">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
-                              <Layers className="w-3.5 h-3.5" />
+                            <div className="w-8 h-8 rounded-lg bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0 overflow-hidden">
+                              {cat.imageUrl ? (
+                                <img
+                                  src={cat.imageUrl}
+                                  alt={cat.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Layers className="w-3.5 h-3.5" />
+                              )}
                             </div>
                             <span className="text-xs sm:text-[13px] font-bold text-gray-900 truncate" title={cat.name}>
                               {cat.name}
@@ -947,6 +1004,23 @@ export default function CategoriesTab({ onNotify }) {
                                 </span>
                               )}
                             </div>
+                          </td>
+                        )}
+
+                        {/* Buyer Home Visibility Checkbox (Seller only) */}
+                        {activeRole === "seller" && (
+                          <td className="py-4 px-2 align-middle text-center">
+                            <label className="inline-flex items-center justify-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-lg hover:bg-emerald-50/70 transition-colors">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(cat.showOnBuyerHome)}
+                                onChange={() => handleToggleBuyerHome(cat)}
+                                className="w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                              />
+                              <span className={`text-[11px] font-bold ${cat.showOnBuyerHome ? "text-[#174B35]" : "text-gray-400"}`}>
+                                {cat.showOnBuyerHome ? "Show" : "Hide"}
+                              </span>
+                            </label>
                           </td>
                         )}
 
@@ -1154,7 +1228,119 @@ export default function CategoriesTab({ onNotify }) {
                 </label>
               )}
 
+              {/* Category Image (Seller only - shown on Buyer Home Categories) */}
+              {newCatRole === "seller" && (
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
+                    Category Image (Buyer Side Display)
+                  </label>
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200">
+                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
+                      {newCatImageUrl ? (
+                        <img src={newCatImageUrl} alt="Preview" className="w-full h-full object-cover" />
+                      ) : (
+                        <ImageIcon className="w-6 h-6 text-gray-300" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-[11px] font-bold cursor-pointer hover:bg-[#103A29]">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{uploadingCatImg ? "Uploading..." : "Upload Image"}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={uploadingCatImg}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleUploadCategoryImage(file, setNewCatImageUrl);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                        {newCatImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setNewCatImageUrl("")}
+                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Or paste image URL..."
+                        value={newCatImageUrl}
+                        onChange={(e) => setNewCatImageUrl(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-[11px] bg-white border border-gray-200 rounded-lg text-gray-800"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Subcategories */}
+              {/* Category Image (Seller only - shown on Buyer Side Display) */}
+              {activeRole === "seller" && (
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
+                    Category Image (Buyer Side Display)
+                  </label>
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200">
+                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
+                      {editingCategory.imageUrl ? (
+                        <img src={editingCategory.imageUrl} alt={editingCategory.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <ImageIcon className="w-6 h-6 text-gray-300" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-[11px] font-bold cursor-pointer hover:bg-[#103A29]">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{uploadingCatImg ? "Uploading..." : "Upload Image"}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={uploadingCatImg}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                handleUploadCategoryImage(file, (url) =>
+                                  setEditingCategory((prev) => ({ ...prev, imageUrl: url }))
+                                );
+                              }
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                        {editingCategory.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingCategory((prev) => ({ ...prev, imageUrl: "" }))}
+                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Or paste image URL..."
+                        value={editingCategory.imageUrl || ""}
+                        onChange={(e) =>
+                          setEditingCategory((prev) => ({ ...prev, imageUrl: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-[11px] bg-white border border-gray-200 rounded-lg text-gray-800"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
                   Subcategories (comma separated)
@@ -1478,6 +1664,65 @@ export default function CategoriesTab({ onNotify }) {
                   className="w-full px-3.5 py-2.5 text-xs bg-white border border-gray-300 hover:border-gray-400 rounded-xl text-gray-900 font-semibold focus:bg-white focus:outline-none focus:border-[#174B35] focus:ring-4 focus:ring-emerald-600/10 transition-all shadow-2xs"
                 />
               </div>
+
+              {/* Category Image (Seller only - shown on Buyer Side Display) */}
+              {activeRole === "seller" && (
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
+                    Category Image (Buyer Side Display)
+                  </label>
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200">
+                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
+                      {editingCategory.imageUrl ? (
+                        <img src={editingCategory.imageUrl} alt={editingCategory.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <ImageIcon className="w-6 h-6 text-gray-300" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-[11px] font-bold cursor-pointer hover:bg-[#103A29]">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{uploadingCatImg ? "Uploading..." : "Upload Image"}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={uploadingCatImg}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                handleUploadCategoryImage(file, (url) =>
+                                  setEditingCategory((prev) => ({ ...prev, imageUrl: url }))
+                                );
+                              }
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                        {editingCategory.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingCategory((prev) => ({ ...prev, imageUrl: "" }))}
+                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Or paste image URL..."
+                        value={editingCategory.imageUrl || ""}
+                        onChange={(e) =>
+                          setEditingCategory((prev) => ({ ...prev, imageUrl: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-[11px] bg-white border border-gray-200 rounded-lg text-gray-800"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">

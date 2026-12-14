@@ -435,7 +435,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     const codeMatch = BUYER_TYPES.find(
       (t) => t.toLowerCase() === String(c.code || "").trim().toLowerCase()
     );
-    const val = codeMatch || c.name || c.code;
+    const val = c.name || c.code || codeMatch;
     const normVal = String(val || "").trim().toLowerCase();
     if (!normVal || seenBuyerValues.has(normVal)) continue;
     seenBuyerValues.add(normVal);
@@ -459,7 +459,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         description: "Request a custom buyer classification (Reviewed by Admin)",
       },
     ];
-  const activeBuyerOption = finalBuyerOptions.find((o) => o.value === buyerType) || null;
+  const activeBuyerOption =
+    finalBuyerOptions.find(
+      (o) => String(o.value || "").trim().toLowerCase() === String(buyerType || "").trim().toLowerCase()
+    ) || null;
   const activeBuyerCategoryLabel = activeBuyerOption?.label || "";
 
   // Seller onboarding uses unified PostgreSQL category names + explicit "Other" option for custom requests
@@ -1306,15 +1309,22 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         return;
       }
       for (const field of dynamicBuyerOnboardingFields) {
-        if (!field?.required) continue;
         const val = buyerData.onboardingDetails?.[field.key];
-        if (!val || (typeof val === "string" && !val.trim())) {
+        const isGstinFollowUp =
+          String(field.followUpKey || "").toLowerCase().includes("gst") ||
+          String(field.followUpLabel || "").toLowerCase().includes("gst");
+        if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
           setFormError(`Please fill in required field: ${field.label}.`);
           return;
         }
         if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
-          const fVal = buyerData.onboardingDetails?.[field.followUpKey];
-          if (!fVal || !String(fVal).trim()) {
+          const fVal = String(buyerData.onboardingDetails?.[field.followUpKey] || "").trim();
+          if (isGstinFollowUp) {
+            if (!/^[A-Z0-9]{15}$/i.test(fVal)) {
+              setFormError("Please enter a valid 15-character GSTIN.");
+              return;
+            }
+          } else if (field?.required && !fVal) {
             setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
             return;
           }
@@ -1396,6 +1406,27 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       if (selectedCustomSellerTypes.length > 0 && !sellerData.otherSellerName?.trim() && !sellerData.farmerFarmName?.trim()) {
         setFormError(`Please enter your Enterprise or Farm Name for ${selectedCustomSellerTypes[0]}.`);
         return;
+      }
+      for (const field of dynamicSellerOnboardingFields) {
+        const val = sellerData.onboardingDetails?.[field.key];
+        const isGstinFollowUp =
+          String(field.followUpKey || "").toLowerCase().includes("gst") ||
+          String(field.followUpLabel || "").toLowerCase().includes("gst");
+        if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
+          setFormError(`Please fill in required field: ${field.label}.`);
+          return;
+        }
+        if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
+          const fVal = String(sellerData.onboardingDetails?.[field.followUpKey] || "").trim();
+          if (isGstinFollowUp && !/^[A-Z0-9]{15}$/i.test(fVal)) {
+            setFormError("Please enter a valid 15-character GSTIN.");
+            return;
+          }
+          if (field?.required && !fVal) {
+            setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
+            return;
+          }
+        }
       }
     }
 
@@ -2017,23 +2048,33 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     </div>
                   </div>
 
-                  {val === "Yes" && field.followUpKey && (
-                    <FormInput
-                      label={field.followUpLabel || "License / Registration Number"}
-                      required={field.required}
-                      placeholder={`Enter ${field.followUpLabel || "number"}`}
-                      value={followUpVal}
-                      onChange={(e) =>
-                        setDataFn((p) => ({
-                          ...p,
-                          onboardingDetails: {
-                            ...(p.onboardingDetails || {}),
-                            [field.followUpKey]: e.target.value,
-                          },
-                        }))
-                      }
-                    />
-                  )}
+                  {val === "Yes" && field.followUpKey && (() => {
+                    const isGstinField =
+                      String(field.followUpKey || "").toLowerCase().includes("gst") ||
+                      String(field.followUpLabel || "").toLowerCase().includes("gst");
+                    return (
+                      <FormInput
+                        label={field.followUpLabel || "License / Registration Number"}
+                        required={isGstinField ? true : field.required}
+                        maxLength={isGstinField ? 15 : undefined}
+                        placeholder={`Enter ${field.followUpLabel || "number"}`}
+                        value={followUpVal}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const nextVal = isGstinField
+                            ? raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15)
+                            : raw;
+                          setDataFn((p) => ({
+                            ...p,
+                            onboardingDetails: {
+                              ...(p.onboardingDetails || {}),
+                              [field.followUpKey]: nextVal,
+                            },
+                          }));
+                        }}
+                      />
+                    );
+                  })()}
                 </div>
               );
             }
@@ -2323,6 +2364,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       sessionStorage.clear();
       localStorage.removeItem("ulavan_auth_token");
       localStorage.removeItem("ulavan_registered_user");
+      window.location.replace("/login");
+      return;
     }
     router.push("/login");
   };
