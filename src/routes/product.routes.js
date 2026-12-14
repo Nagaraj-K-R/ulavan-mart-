@@ -13,6 +13,7 @@ import {
   updateProductStatus,
   getPublicMarketplaceProducts,
   getPublicMarketplaceProductById,
+  trackProductView,
   getAdminAllProducts,
   getProductReviews,
   submitProductReview,
@@ -27,6 +28,7 @@ router.get('/categories', getCategories);
 
 // 2. Fetch Public Approved Products & Reviews
 router.post('/reviews/upload-image', optionalVerifyToken, upload.single('file'), uploadReviewImage);
+router.post('/:id/view', optionalVerifyToken, trackProductView);
 router.get('/public/:id/reviews', optionalVerifyToken, getProductReviews);
 router.post('/public/:id/reviews', optionalVerifyToken, submitProductReview);
 router.get('/:id/reviews', optionalVerifyToken, getProductReviews);

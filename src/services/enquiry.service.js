@@ -60,6 +60,16 @@ export const createEnquiryService = async ({
     sellerId: resolvedSellerId,
   });
 
+  // [MOQ_ROLE_TIER_FEATURE] Record pending MOQ tier notification if buyer asks for > their current kg limit
+  const moqUpgradePending = await buyerRepository
+    .recordPendingMoqUpgradeIfNeeded({
+      buyerId,
+      requestedQty: requestedQuantity,
+      unit: unit || 'kg',
+      productTitle: resolvedTitle || 'Product',
+    })
+    .catch(() => null);
+
   const existing = await enquiryRepository.findExistingThread({
     buyerId,
     sellerId: resolvedSellerId,
@@ -83,6 +93,7 @@ export const createEnquiryService = async ({
       alreadyUnlocked,
       reusedThread: true,
       access: accessState,
+      moqUpgradePending,
       data: {
         ...(appended?.enquiry || existing),
         messages: allMessages,
@@ -107,6 +118,7 @@ export const createEnquiryService = async ({
     success: true,
     alreadyUnlocked,
     access: accessState,
+    moqUpgradePending,
     data: {
       ...enquiry,
       messages,

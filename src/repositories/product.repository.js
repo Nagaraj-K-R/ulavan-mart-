@@ -159,6 +159,37 @@ export const updateStatus = async (id, statusData = {}, sellerId = null) => {
 
 const PUBLIC_VISIBLE_STATUSES = ['APPROVED', 'PUBLISHED'];
 
+let viewsColEnsured = false;
+const ensureProductViewsColumn = async () => {
+  if (viewsColEnsured) return;
+  try {
+    await db.execute(sql`
+      ALTER TABLE public.products
+      ADD COLUMN IF NOT EXISTS views_count INTEGER DEFAULT 0 NOT NULL;
+    `);
+    viewsColEnsured = true;
+  } catch {
+    // ignore if already exists
+  }
+};
+
+export const incrementProductViews = async (productId) => {
+  if (!productId) return 0;
+  await ensureProductViewsColumn();
+  try {
+    const [updated] = await db
+      .update(products)
+      .set({
+        viewsCount: sql`COALESCE(${products.viewsCount}, 0) + 1`,
+      })
+      .where(eq(products.id, String(productId)))
+      .returning({ viewsCount: products.viewsCount });
+    return Number(updated?.viewsCount || 0);
+  } catch {
+    return 0;
+  }
+};
+
 const mapPublicProductRow = (row) => {
   const p = row.product || row;
   const sellerDisplayName =
@@ -180,6 +211,7 @@ const mapPublicProductRow = (row) => {
  * @returns {Promise<Array<object>>}
  */
 export const findPublicApproved = async (filters = {}) => {
+  await ensureProductViewsColumn();
   const conditions = [
     inArray(products.status, PUBLIC_VISIBLE_STATUSES)
   ];
@@ -287,6 +319,7 @@ export const findPublicApproved = async (filters = {}) => {
  */
 export const findPublicById = async (productId) => {
   if (!productId) return null;
+  await ensureProductViewsColumn();
   const rows = await db
     .select({
       product: products,

@@ -131,6 +131,15 @@ export const createCategoryService = async (payload = {}, roleInput) => {
   const id = `${prefix}${slug}_${crypto.randomInt(100, 999)}`;
   const code = String(payload.code || slug.toUpperCase()).trim().toUpperCase();
 
+  const dup = await categoryRepository.findDuplicateCategory({ name, code, role });
+  if (dup) {
+    const error = new Error(
+      `Category "${dup.name}" already exists (case-insensitive). Please edit the existing category instead of creating a duplicate.`
+    );
+    error.statusCode = 409;
+    throw error;
+  }
+
   const subcategories = Array.isArray(payload.subcategories)
     ? payload.subcategories.map((s) => String(s).trim()).filter(Boolean)
     : [];
@@ -150,6 +159,7 @@ export const createCategoryService = async (payload = {}, roleInput) => {
       ? {
           formSchema: normalizeFormSchema(payload.formSchema),
           imageUrl: payload.imageUrl ? String(payload.imageUrl).trim() : '',
+          showOnBuyerHome: Boolean(payload.showOnBuyerHome),
         }
       : {
           requiresBusinessName:
@@ -176,6 +186,22 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
 
   const updates = {};
   if (payload.name !== undefined) updates.name = String(payload.name).trim();
+  if (payload.code !== undefined) updates.code = String(payload.code).trim().toUpperCase();
+  if (updates.name || updates.code) {
+    const dup = await categoryRepository.findDuplicateCategory({
+      name: updates.name,
+      code: updates.code,
+      excludeId: id,
+      role,
+    });
+    if (dup) {
+      const error = new Error(
+        `Category "${dup.name}" already exists (case-insensitive). Duplicate names or codes are not allowed.`
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+  }
   if (payload.description !== undefined) updates.description = String(payload.description || '').trim();
   if (payload.planId !== undefined) updates.planId = payload.planId;
   if (payload.sortOrder !== undefined) updates.sortOrder = Number(payload.sortOrder) || 0;
@@ -192,6 +218,9 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
   }
   if (role === 'seller' && payload.imageUrl !== undefined) {
     updates.imageUrl = String(payload.imageUrl || '').trim();
+  }
+  if (role === 'seller' && payload.showOnBuyerHome !== undefined) {
+    updates.showOnBuyerHome = Boolean(payload.showOnBuyerHome);
   }
   if (role === 'buyer' && payload.requiresBusinessName !== undefined) {
     updates.requiresBusinessName = Boolean(payload.requiresBusinessName);
@@ -216,4 +245,17 @@ export const toggleCategoryStatusService = async (id, isActive, roleInput) => {
 
   const nextState = typeof isActive === 'boolean' ? isActive : !existing.isActive;
   return await categoryRepository.updateCategory(id, { isActive: nextState }, role);
+};
+
+/**
+ * Admin: Permanently delete a category from PostgreSQL
+ */
+export const deleteCategoryService = async (id, roleInput) => {
+  const { existing, role } = await resolveCategoryTarget(id, roleInput);
+  if (!existing) {
+    const error = new Error('Category not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  return await categoryRepository.deleteCategory(id, role);
 };

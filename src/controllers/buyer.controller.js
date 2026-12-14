@@ -169,3 +169,20 @@ export const updateBuyerProfile = async (req, res) => {
     });
   }
 };
+
+// [MOQ_ROLE_TIER_FEATURE] Confirm MOQ tier unlock without changing buyer role
+export const confirmMoqUpgrade = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const moqAccess = await buyerRepository.confirmPendingMoqUpgrade(authUser.id);
+    return res.status(200).json({
+      success: true,
+      data: { moqAccess },
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to confirm product quantity access.',
+    });
+  }
+};

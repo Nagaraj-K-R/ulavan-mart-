@@ -41,7 +41,7 @@ Your `.env` file contains your server, Supabase, and Drizzle database connection
 ```env
 PORT=5000
 NODE_ENV=development
-CLIENT_URL=http://localhost:3000,http://192.168.1.44:3000
+CLIENT_URL=http://localhost:3000,http://192.168.1.39:3000
 
 # Supabase SDK Credentials
 SUPABASE_URL=https://xxxxxxxx.supabase.co

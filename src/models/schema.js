@@ -243,6 +243,7 @@ export const productCategories = pgTable('product_categories', {
   // Controls display order in Onboarding, Add Product, and Buyer filters
   sortOrder: integer('sort_order').default(0).notNull(),
   imageUrl: text('image_url').default('').notNull(),
+  showOnBuyerHome: boolean('show_on_buyer_home').default(false).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -335,6 +336,7 @@ export const products = pgTable('products', {
   // Admin Review & Approval
   adminComments: text('admin_comments'),
   reviewedAt: timestamp('reviewed_at'),
+  viewsCount: integer('views_count').default(0).notNull(),
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -113,6 +113,8 @@ export const getBuyerAccessState = async (buyerId) => {
     expMs !== null ? Math.max(0, Math.round((toUtcDayStart(expMs) - todayUtc) / 86400000)) : 365;
   const isExpired = expMs !== null ? (daysRemaining <= 0 || expMs <= nowMs) : false;
 
+  const moqAccess = buildMoqAccessState(profile);
+
   return {
     user: userRow || null,
     profile: profile || null,
@@ -126,6 +128,7 @@ export const getBuyerAccessState = async (buyerId) => {
     planExpiresAt: profile?.planExpiresAt || null,
     daysRemaining,
     isExpired,
+    moqAccess,
   };
 };
 
@@ -350,4 +353,169 @@ export const addExtraBuyerSellerSlots = async ({
     .returning();
 
   return created;
+};
+
+// [MOQ_ROLE_TIER_FEATURE] Buyer Role -> Max MOQ (kg) & Notification Upgrade Helpers
+export const getBaseMaxKgForBuyerType = (buyerType = 'Individual') => {
+  const norm = String(buyerType || 'Individual').trim().toLowerCase();
+  if (norm.includes('individual')) return 20;
+  if (norm.includes('reseller') || norm.includes('retail')) return 100;
+  if (
+    norm.includes('business') ||
+    norm.includes('wholesale') ||
+    norm.includes('trader') ||
+    norm.includes('bakery') ||
+    norm.includes('hotel')
+  ) {
+    return 500;
+  }
+  if (
+    norm.includes('manufacturer') ||
+    norm.includes('factory') ||
+    norm.includes('process') ||
+    norm.includes('export') ||
+    norm.includes('other')
+  ) {
+    return 999999;
+  }
+  return 20;
+};
+
+export const buildMoqAccessState = (profile) => {
+  const buyerType = profile?.buyerType || 'Individual';
+  const baseMaxKg = getBaseMaxKgForBuyerType(buyerType);
+  const details =
+    profile?.categoryDetails && typeof profile.categoryDetails === 'object'
+      ? profile.categoryDetails
+      : {};
+  const unlockedMaxKg = Number(details.moqUnlockedMaxKg || 0);
+  const effectiveMaxKg = Math.max(baseMaxKg, unlockedMaxKg);
+  const pendingMoqUpgrade = details.pendingMoqUpgrade || null;
+  return {
+    buyerType,
+    baseMaxKg,
+    unlockedMaxKg,
+    effectiveMaxKg,
+    pendingMoqUpgrade,
+  };
+};
+
+export const recordPendingMoqUpgradeIfNeeded = async ({
+  buyerId,
+  requestedQty,
+  unit = 'kg',
+  productTitle = 'Product',
+}) => {
+  const rawNum = parseFloat(String(requestedQty || '').replace(/[^0-9.]/g, '')) || 0;
+  const u = String(unit || 'kg').trim().toLowerCase();
+  const qtyInKg =
+    u === 'ton' || u === 'tons' || u === 'tonne'
+      ? rawNum * 1000
+      : u === 'quintal'
+      ? rawNum * 100
+      : u === 'g' || u === 'gram' || u === 'grams'
+      ? rawNum / 1000
+      : rawNum;
+
+  if (qtyInKg <= 0) return null;
+
+  const [profile] = await db
+    .select()
+    .from(buyerProfiles)
+    .where(eq(buyerProfiles.userId, buyerId))
+    .limit(1);
+
+  if (!profile) return null;
+  const currentState = buildMoqAccessState(profile);
+  if (qtyInKg <= currentState.effectiveMaxKg) return null;
+
+  let suggestedTier = 'Business';
+  let targetMaxKg = 500;
+  if (qtyInKg > 500) {
+    suggestedTier = 'Manufacturer / Factory (Unlimited)';
+    targetMaxKg = 999999;
+  } else if (currentState.effectiveMaxKg < 500) {
+    suggestedTier = 'Business';
+    targetMaxKg = 500;
+  }
+
+  const existingDetails =
+    profile.categoryDetails && typeof profile.categoryDetails === 'object'
+      ? profile.categoryDetails
+      : {};
+
+  const existingPending = existingDetails.pendingMoqUpgrade;
+  if (
+    existingPending &&
+    Number(existingPending.targetMaxKg || 0) >= targetMaxKg
+  ) {
+    return existingPending;
+  }
+
+  const pendingMoqUpgrade = {
+    id: `moq_${Date.now()}`,
+    currentRole: currentState.buyerType,
+    currentMaxKg: currentState.effectiveMaxKg,
+    requestedQty: Math.round(qtyInKg * 100) / 100,
+    suggestedTier,
+    targetMaxKg,
+    productTitle,
+    createdAt: new Date().toISOString(),
+  };
+
+  await db
+    .update(buyerProfiles)
+    .set({
+      categoryDetails: {
+        ...existingDetails,
+        pendingMoqUpgrade,
+      },
+      updatedAt: new Date(),
+    })
+    .where(eq(buyerProfiles.userId, buyerId));
+
+  return pendingMoqUpgrade;
+};
+
+export const confirmPendingMoqUpgrade = async (buyerId) => {
+  const [profile] = await db
+    .select()
+    .from(buyerProfiles)
+    .where(eq(buyerProfiles.userId, buyerId))
+    .limit(1);
+
+  if (!profile) {
+    return {
+      buyerType: 'Individual',
+      baseMaxKg: 20,
+      unlockedMaxKg: 500,
+      effectiveMaxKg: 500,
+      pendingMoqUpgrade: null,
+    };
+  }
+
+  const existingDetails =
+    profile.categoryDetails && typeof profile.categoryDetails === 'object'
+      ? profile.categoryDetails
+      : {};
+  const pending = existingDetails.pendingMoqUpgrade;
+  const targetMaxKg = Number(pending?.targetMaxKg || existingDetails.moqUnlockedMaxKg || 500);
+  const nextUnlocked = Math.max(Number(existingDetails.moqUnlockedMaxKg || 0), targetMaxKg);
+
+  const nextDetails = {
+    ...existingDetails,
+    moqUnlockedMaxKg: nextUnlocked,
+    pendingMoqUpgrade: null,
+  };
+
+  const [updated] = await db
+    .update(buyerProfiles)
+    .set({
+      categoryDetails: nextDetails,
+      updatedAt: new Date(),
+    })
+    .where(eq(buyerProfiles.userId, buyerId))
+    .returning();
+
+  return buildMoqAccessState(updated || { ...profile, categoryDetails: nextDetails });
 };

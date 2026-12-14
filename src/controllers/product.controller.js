@@ -234,6 +234,21 @@ export const getPublicMarketplaceProductById = async (req, res) => {
   }
 };
 
+export const trackProductView = async (req, res) => {
+  try {
+    const viewsCount = await productRepository.incrementProductViews(req.params.id);
+    return res.status(200).json({
+      success: true,
+      viewsCount,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to track product view.',
+    });
+  }
+};
+
 /**
  * Controller: Upload product image to Supabase Storage 'product_images'
  * @route POST /api/v1/seller/products/upload-image

@@ -24,6 +24,7 @@ import {
   updateCategory,
   toggleCategoryStatus,
   uploadCategoryImage,
+  deleteCategory,
 } from '../controllers/category.controller.js';
 
 
@@ -85,5 +86,6 @@ router.post('/categories/upload-image', upload.single('file'), uploadCategoryIma
 router.post('/categories', createCategory);
 router.put('/categories/:id', updateCategory);
 router.patch('/categories/:id/status', toggleCategoryStatus);
+router.delete('/categories/:id', deleteCategory);
 
 export default router;
