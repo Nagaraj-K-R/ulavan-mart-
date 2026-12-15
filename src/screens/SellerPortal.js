@@ -6,16 +6,22 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   SELLER_CREAM,
+  SELLER_DARK_GREEN,
+  SELLER_GREEN,
   SellerDrawerModal,
+  SellerIcon,
   SellerTopHeader,
 } from '../components/seller/SellerUiKit';
 import ApprovalGateView from '../components/ApprovalGateView';
 import SellerDashboardView from '../components/seller/SellerDashboardView';
+import SellerHomeView from '../components/seller/SellerHomeView';
 import SellerProductsView from '../components/seller/SellerProductsView';
 import SellerAddProductView from '../components/seller/SellerAddProductView';
 import SellerEnquiriesView from '../components/seller/SellerEnquiriesView';
@@ -25,6 +31,7 @@ import SellerProfileView from '../components/seller/SellerProfileView';
 import {
   buildSellerProfileSummary,
   deleteSellerProduct,
+  fetchMarketplaceProducts,
   fetchSellerDashboard,
   fetchSellerEnquiries,
   fetchSellerNotifications,
@@ -54,7 +61,7 @@ export default function SellerPortal({
   onOpenSellerOnboarding,
   onUserUpdated,
 }) {
-  const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | products | addProduct | enquiries | subscription | notifications | profile
+  const [activeTab, setActiveTab] = useState('home'); // home | dashboard | products | addProduct | enquiries | subscription | notifications | profile
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [productsLoading, setProductsLoading] = useState(false);
@@ -63,6 +70,7 @@ export default function SellerPortal({
   const [dashboardData, setDashboardData] = useState(null);
   const [planInfo, setPlanInfo] = useState(null);
   const [products, setProducts] = useState([]);
+  const [marketplaceProducts, setMarketplaceProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState('');
@@ -156,6 +164,7 @@ export default function SellerPortal({
         notifRes,
         historyRes,
         unlockedRes,
+        mktProdRes,
       ] = await Promise.all([
         fetchLiveUser(activeToken),
         fetchSellerDashboard(activeToken, mergedUser),
@@ -166,6 +175,7 @@ export default function SellerPortal({
         fetchSellerNotifications(sellerId, activeToken),
         fetchSellerPaymentHistory(activeToken, mergedUser),
         fetchSellerUnlockedCategories(activeToken, sellerId).catch(() => ({ categories: [] })),
+        fetchMarketplaceProducts({}, activeToken).catch(() => []),
       ]);
 
       const unlockedNames = Array.isArray(unlockedRes?.categories)
@@ -245,6 +255,13 @@ export default function SellerPortal({
 
       if (Array.isArray(historyRes)) {
         setPaymentHistory(historyRes);
+      }
+      if (Array.isArray(mktProdRes)) {
+        setMarketplaceProducts(mktProdRes);
+      } else if (Array.isArray(mktProdRes?.products)) {
+        setMarketplaceProducts(mktProdRes.products);
+      } else if (Array.isArray(mktProdRes?.data)) {
+        setMarketplaceProducts(mktProdRes.data);
       }
     } finally {
       setProductsLoading(false);
@@ -350,12 +367,24 @@ export default function SellerPortal({
       <ScrollView
         ref={scrollRef}
         style={s.scroll}
-        contentContainerStyle={s.scrollContent}
+        contentContainerStyle={[
+          s.scrollContent,
+          activeTab === 'home' && s.scrollContentFullBleed,
+        ]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
       >
+        {activeTab === 'home' && (
+          <SellerHomeView
+            profile={profile}
+            categories={categories}
+            products={marketplaceProducts.length > 0 ? marketplaceProducts : products}
+            onNavigate={navigate}
+          />
+        )}
+
         {activeTab === 'dashboard' && (
           <SellerDashboardView
             profile={profile}
@@ -563,6 +592,63 @@ export default function SellerPortal({
         )}
       </ScrollView>
 
+      {/* Bottom Sticky Seller Bar — matches Website Mobile View */}
+      <View style={s.bottomBar}>
+        {[
+          { key: 'home', label: 'Home', icon: 'home' },
+          { key: 'dashboard', label: 'Dashboard', icon: 'store' },
+          { key: 'addProduct', label: 'Add', isAdd: true },
+          { key: 'products', label: 'Products', icon: 'box' },
+          { key: 'enquiries', label: 'Enquiries', icon: 'mail', badge: newEnqCount },
+        ].map((item) => {
+          const isActive = activeTab === item.key;
+          if (item.isAdd) {
+            return (
+              <TouchableOpacity
+                key={item.key}
+                style={s.bottomAddWrap}
+                onPress={() => {
+                  setEditingProduct(null);
+                  navigate('addProduct');
+                }}
+                activeOpacity={0.85}
+              >
+                <View style={s.bottomAddCircle}>
+                  <Text style={s.bottomAddPlus}>+</Text>
+                </View>
+                <Text style={[s.bottomLabel, isActive && s.bottomLabelActive]}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          }
+          return (
+            <TouchableOpacity
+              key={item.key}
+              style={s.bottomItem}
+              onPress={() => navigate(item.key)}
+              activeOpacity={0.8}
+            >
+              <View style={{ position: 'relative' }}>
+                <SellerIcon
+                  name={item.icon}
+                  color={isActive ? SELLER_GREEN : '#64748B'}
+                  size={18}
+                />
+                {item.badge > 0 && (
+                  <View style={s.bottomBadge}>
+                    <Text style={s.bottomBadgeText}>{item.badge}</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[s.bottomLabel, isActive && s.bottomLabelActive]}>
+                {item.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
       <SellerDrawerModal
         visible={drawerOpen}
         activeScreen={activeTab}
@@ -591,6 +677,79 @@ const s = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 14,
     paddingTop: 18,
-    paddingBottom: Platform.OS === 'android' ? 54 : 34,
+    paddingBottom: Platform.OS === 'android' ? 84 : 74,
+  },
+  scrollContentFullBleed: {
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: Platform.OS === 'android' ? 80 : 70,
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-around',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2ECE0',
+    paddingTop: 6,
+    paddingBottom: Platform.OS === 'ios' ? 18 : 8,
+    paddingHorizontal: 6,
+  },
+  bottomItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingVertical: 2,
+  },
+  bottomAddWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -18,
+    gap: 2,
+  },
+  bottomAddCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: SELLER_GREEN,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    elevation: 4,
+  },
+  bottomAddPlus: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '700',
+    lineHeight: 24,
+  },
+  bottomLabel: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  bottomLabelActive: {
+    color: SELLER_DARK_GREEN,
+    fontWeight: '800',
+  },
+  bottomBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -8,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 8,
+    backgroundColor: '#279D35',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  bottomBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
   },
 });

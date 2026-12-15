@@ -513,7 +513,8 @@ export function SellerDrawerModal({
     {
       label: 'WORKSPACE',
       items: [
-        { key: 'dashboard', name: 'Dashboard', icon: 'home' },
+        { key: 'home', name: 'Home', icon: 'home' },
+        { key: 'dashboard', name: 'Dashboard', icon: 'store' },
         { key: 'products', name: 'My products', icon: 'box' },
         { key: 'enquiries', name: 'Buyer enquiries', icon: 'mail', badge: enquiryCount },
       ],

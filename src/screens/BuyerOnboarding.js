@@ -962,60 +962,6 @@ export default function BuyerOnboarding({
   function pay() {
     run(async () => {
       try {
-        const uploadedDocsList = Object.values(files).map((file) => file.documentId).filter(Boolean);
-        if (isSeller) {
-          if (Object.keys(files).length > 0) {
-            saveSellerUploadedDocsCache(files, user).catch(() => {});
-          }
-          const sellerPayload = {
-            ...buildSellerDataPayload(),
-            subType: sellerTypes.join(', '),
-            documents: uploadedDocsList,
-          };
-          if (isUnlockMode && activeToken) {
-            await fetch(`${getBaseUrl()}/api/v1/seller/profile`, {
-              method: 'PUT',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${activeToken}`,
-              },
-              body: JSON.stringify(sellerPayload),
-            }).catch(() => null);
-          }
-          await post('onboarding/seller-profile', sellerPayload).catch(() =>
-            post('onboarding/seller', sellerPayload)
-          );
-          await post('applications/submit', {
-            role: 'SELLER',
-            subType: sellerTypes[0] || profile.sellerType || 'Farmer',
-            profile: {
-              ...sellerPayload,
-              complianceAnswers: answers,
-            },
-            documents: files,
-            account: { activeRole: 'seller' },
-          });
-        } else {
-          const { sellerType, ...buyerProfile } = profile;
-          const buyerPayload = {
-            ...buyerProfile,
-            ...fieldValues,
-            buyerTypes: [profile.buyerType || 'Individual'],
-            complianceAnswers: answers,
-            userName: user?.name || profile.name,
-            documents: uploadedDocsList,
-          };
-          await post('onboarding/buyer-profile', buyerPayload).catch(() =>
-            post('onboarding/buyer', buyerPayload)
-          );
-          await post('applications/submit', {
-            role: 'BUYER',
-            subType: profile.buyerType || 'Individual',
-            profile: buyerPayload,
-            documents: files,
-            account: { activeRole: 'buyer' },
-          });
-        }
         const expectedPaise = totalAmount * 100;
         const created = await post('payments/create-order', {
           categories: isSeller ? effectivePayableSellerCategories : [profile.buyerType || 'Individual'],

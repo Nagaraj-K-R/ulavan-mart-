@@ -382,7 +382,7 @@ export default function SellerProductsView({
                       <Image
                         source={{ uri: p.image }}
                         style={s.thumbImg}
-                        resizeMode="cover"
+                        resizeMode="contain"
                       />
                     ) : (
                       <SellerIcon name="box" color="#1B4D36" size={18} />
@@ -418,6 +418,15 @@ export default function SellerProductsView({
                     <Text style={s.metaLabel}>MOQ</Text>
                     <Text style={s.metaVal} numberOfLines={1}>
                       {p.moq}
+                    </Text>
+                  </View>
+                  <View style={s.metaCell}>
+                    <Text style={s.metaLabel}>Price</Text>
+                    <Text style={[s.metaVal, { color: '#174B35', fontWeight: '800' }]} numberOfLines={1}>
+                      {p.moqData?.price ||
+                        (p.moqData?.priceAmount
+                          ? `₹${Number(p.moqData.priceAmount).toLocaleString('en-IN')}`
+                          : '—')}
                     </Text>
                   </View>
                   <View style={s.metaCell}>

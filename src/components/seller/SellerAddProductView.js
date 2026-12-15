@@ -30,7 +30,7 @@ import {
   getCachedAttributes,
 } from '../../services/categorySyncService';
 
-const MOQ_UNITS = ['kg', 'quintal', 'tonne', 'bag (25kg)', 'bag (50kg)'];
+const MOQ_UNITS = ['kg', 'quintal', 'tonne', 'bag (25kg)', 'bag (50kg)', 'litre', 'piece'];
 const MOQ_VARIES = [
   'Not specified',
   'Packaging size',
@@ -110,6 +110,13 @@ export default function SellerAddProductView({
     editingProduct?.moqData?.quantity ? String(editingProduct.moqData.quantity) : ''
   );
   const [moqUnit, setMoqUnit] = useState(editingProduct?.moqData?.unit || 'kg');
+  const [priceAmount, setPriceAmount] = useState(
+    editingProduct?.moqData?.priceAmount
+      ? String(editingProduct.moqData.priceAmount)
+      : editingProduct?.moq?.priceAmount
+        ? String(editingProduct.moq.priceAmount)
+        : ''
+  );
   const [moqVariesBy, setMoqVariesBy] = useState(
     editingProduct?.moqData?.variesBy || 'Not specified'
   );
@@ -357,6 +364,28 @@ export default function SellerAddProductView({
       setStatusMessage('Error: Please select a product category.');
       return;
     }
+    if (!isDraft) {
+      if (!productType.trim()) {
+        setIsErrorMsg(true);
+        setStatusMessage('Error: Product type is mandatory.');
+        return;
+      }
+      if (!priceAmount || Number(priceAmount) <= 0) {
+        setIsErrorMsg(true);
+        setStatusMessage('Error: Please enter a valid product price (₹).');
+        return;
+      }
+      if (!moqQty || Number(moqQty) <= 0) {
+        setIsErrorMsg(true);
+        setStatusMessage('Error: Minimum order quantity (MOQ) is mandatory.');
+        return;
+      }
+      if (!availability || !availability.trim()) {
+        setIsErrorMsg(true);
+        setStatusMessage('Error: Availability is mandatory.');
+        return;
+      }
+    }
     const matchedCat = activeCategoryItems.find((c) => {
       const pNorm = productCategory.trim().toLowerCase();
       return (
@@ -399,6 +428,7 @@ export default function SellerAddProductView({
         sellerLocation: sellerLocationText,
         moqQty,
         moqUnit,
+        priceAmount,
         moqVariesBy,
         availability,
         processingDetails,
@@ -820,7 +850,7 @@ export default function SellerAddProductView({
 
         <View style={s.fieldBlock}>
           <Text style={s.label}>
-            MOQ (minimum order quantity) <Text style={s.appTag}>Applicable</Text>
+            MOQ (minimum order quantity) <Text style={s.reqTag}>Mandatory *</Text>
           </Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TextInput
@@ -848,6 +878,21 @@ export default function SellerAddProductView({
               <Text style={s.chevron}>⌄</Text>
             </TouchableOpacity>
           </View>
+        </View>
+
+        <View style={s.fieldBlock}>
+          <Text style={s.label}>
+            Price (₹ per {moqUnit || 'unit'}) <Text style={s.reqTag}>Mandatory *</Text>
+          </Text>
+          <TextInput
+            style={s.input}
+            placeholder={`e.g. 120 (₹ / ${moqUnit || 'kg'})`}
+            placeholderTextColor="#9BA59E"
+            keyboardType="numeric"
+            value={priceAmount}
+            onChangeText={setPriceAmount}
+          />
+          <Text style={s.helper}>Shown to buyers on product cards &amp; product details.</Text>
         </View>
 
         <View style={s.fieldBlock}>

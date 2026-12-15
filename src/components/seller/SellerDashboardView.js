@@ -352,6 +352,11 @@ export default function SellerDashboardView({
   const [activityTab, setActivityTab] = useState('enquiries');
 
   const { publishedCount, liveCount, stages } = buildPipelineStages(products);
+  const pendingCount = products.filter((p) => {
+    const st = String(p?.status || p?.listingStatus || '').toUpperCase();
+    return st === 'SUBMITTED' || st === 'UNDER_REVIEW' || st === 'PENDING_REVIEW' || st === 'UNDER REVIEW';
+  }).length;
+  const activePct = products.length > 0 ? Math.round((liveCount / products.length) * 100) : 0;
   const newEnqCount = enquiries.filter((e) => e.status === 'New').length;
   const repliedEnqCount = enquiries.filter((e) => e.status === 'Replied').length;
   const daysRemaining = profile?.subscription?.daysRemaining ?? 365;
@@ -392,175 +397,120 @@ export default function SellerDashboardView({
 
   return (
     <View style={s.container}>
-      {/* Page Title & Role Switcher */}
+      {/* Greeting Header — matches Website SellerDashboardClient.js */}
       <View style={s.pageHeader}>
-        <Text style={s.pageTitle}>Dashboard</Text>
-        <Text style={s.pageSubtitle}>Storefront overview &amp; performance</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.pageTitle} numberOfLines={1}>
+            Hello, {profile?.businessName || profile?.ownerName || 'Seller'}
+          </Text>
+          <Text style={s.pageSubtitle}>
+            Here&apos;s what&apos;s happening with your account today
+          </Text>
+        </View>
         <TouchableOpacity
           accessibilityRole="button"
-          style={s.switchRoleBtn}
-          onPress={onSwitchRole}
-          activeOpacity={0.8}
-        >
-          <Text style={s.switchRoleText}>Switch role</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Storefront Hero Banner Card */}
-      <View style={s.heroCard}>
-        <View style={s.heroTopRow}>
-          <View style={s.verifiedPill}>
-            <View style={s.verifiedDot} />
-            <Text style={s.verifiedPillText}>
-              VERIFIED {String(profile?.sellerType || 'FARMER').toUpperCase()}
-            </Text>
-          </View>
-          <Text style={s.heroLiveText}>· Storefront Live</Text>
-        </View>
-
-        <Text style={s.heroHeading}>
-          Welcome back, {profile?.businessName || profile?.ownerName || 'Seller'}
-        </Text>
-
-        <Text style={s.heroDesc}>
-          {products.length === 0
-            ? 'Your seller account is verified and ready. Add your first agricultural product to start receiving buyer enquiries.'
-            : `You have ${products.length} product listing${
-                products.length === 1 ? '' : 's'
-              } active in your storefront.`}
-        </Text>
-
-        <View style={s.heroChecks}>
-          <Text style={s.heroCheckRow}>
-            <Text style={s.heroCheckMark}>✓  </Text>0% Middleman Margin
-          </Text>
-          <Text style={s.heroCheckRow}>
-            <Text style={s.heroCheckMark}>✓  </Text>
-            {subStatus === 'Pending Payment'
-              ? 'Annual Pass Pending Payment'
-              : daysRemaining <= 0 || subStatus === 'Expired'
-                ? 'Annual Pass Expired (0 days left)'
-                : `Annual Pass Active (${daysRemaining} ${daysRemaining === 1 ? 'day' : 'days'} left)`}
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          style={s.managePlanCard}
-          onPress={() => onNavigate('subscription')}
-          activeOpacity={0.85}
-        >
-          <DaysRing days={daysRemaining} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.managePlanTitle}>Manage Plan</Text>
-            <Text style={s.managePlanPrice}>₹{totalAmount} / year</Text>
-          </View>
-          <View style={s.manageArrowCircle}>
-            <Text style={s.manageArrowText}>↗</Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={s.addProductHeroBtn}
+          style={[s.switchRoleBtn, { backgroundColor: '#11472C', borderColor: '#11472C', flexDirection: 'row', alignItems: 'center', gap: 6 }]}
           onPress={() => onNavigate('addProduct')}
-          activeOpacity={0.88}
+          activeOpacity={0.85}
         >
-          <Text style={s.addProductHeroText}>+  Add Product</Text>
+          <Text style={{ color: '#D4F54A', fontWeight: '800', fontSize: 15 }}>+</Text>
+          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12.5 }}>Add Product</Text>
         </TouchableOpacity>
       </View>
 
-      {/* 2x2 Bento KPI Metric Cards */}
+      {/* 4 Pastel KPI Metric Cards — matches Website DashboardMetricCards.js */}
       <View style={s.kpiGrid}>
-        {/* Account Status */}
+        {/* 1. Total Products (Green) */}
         <TouchableOpacity
-          style={s.kpiCard}
-          onPress={() => onNavigate('profile')}
-          activeOpacity={0.85}
-        >
-          <View style={s.kpiTop}>
-            <View style={[s.kpiIconBox, { backgroundColor: SELLER_CREAM }]}>
-              <SellerIcon name="shield" color={SELLER_DARK_GREEN} size={16} />
-            </View>
-            <View style={s.kpiArrowBtn}>
-              <Text style={s.kpiArrowText}>↗</Text>
-            </View>
-          </View>
-          <Text style={s.kpiLabel}>Account Status</Text>
-          <View style={s.kpiStatusPill}>
-            <Text style={s.kpiStatusText}>✓ {profile?.accountStatus || 'Active'}</Text>
-          </View>
-          <Text style={s.kpiSub} numberOfLines={1}>
-            {unlockedCount > 0
-              ? `${unlockedCount} unlocked ${unlockedCount === 1 ? 'category' : 'categories'}`
-              : 'Verified seller account'}
-          </Text>
-        </TouchableOpacity>
-
-        {/* Billing & Plans */}
-        <TouchableOpacity
-          style={s.kpiCard}
-          onPress={() => onNavigate('billing')}
-          activeOpacity={0.85}
-        >
-          <View style={s.kpiTop}>
-            <View style={[s.kpiIconBox, { backgroundColor: 'rgba(197, 243, 64, 0.45)' }]}>
-              <SellerIcon name="card" color={SELLER_DARK_GREEN} size={16} />
-            </View>
-            <View style={s.kpiArrowBtn}>
-              <Text style={s.kpiArrowText}>↗</Text>
-            </View>
-          </View>
-          <Text style={s.kpiLabel}>Billing &amp; Plans</Text>
-          <View style={s.kpiStatusPill}>
-            <Text style={s.kpiStatusText}>
-              ✓ {subStatus}
-            </Text>
-          </View>
-          <Text style={s.kpiSub} numberOfLines={1}>
-            ₹{totalAmount} / year · {daysRemaining}d left
-          </Text>
-        </TouchableOpacity>
-
-        {/* Total Products */}
-        <TouchableOpacity
-          style={s.kpiCard}
+          style={[s.kpiCard, { backgroundColor: '#F3FBE9', borderColor: '#CBE6B4' }]}
           onPress={() => onNavigate('products')}
           activeOpacity={0.85}
         >
           <View style={s.kpiTop}>
-            <View style={[s.kpiIconBox, { backgroundColor: SELLER_CREAM }]}>
-              <SellerIcon name="box" color={SELLER_DARK_GREEN} size={16} />
+            <View style={[s.kpiIconBox, { backgroundColor: '#22A83B' }]}>
+              <SellerIcon name="box" color="#FFFFFF" size={16} />
             </View>
             <View style={s.kpiArrowBtn}>
-              <Text style={s.kpiArrowText}>↗</Text>
+              <Text style={s.kpiArrowText}>→</Text>
             </View>
           </View>
           <Text style={s.kpiLabel}>Total Products</Text>
           <Text style={s.kpiBigNum}>{products.length}</Text>
-          <Text style={s.kpiSub} numberOfLines={1}>
-            {liveCount > 0 ? `${liveCount} live` : `${publishedCount} published live`}
+          <Text style={[s.kpiSub, { color: '#1A7A3E' }]} numberOfLines={1}>
+            {liveCount} published live
           </Text>
         </TouchableOpacity>
 
-        {/* Buyer Enquiries */}
+        {/* 2. Active Products (Blue) */}
         <TouchableOpacity
-          style={s.kpiCard}
+          style={[s.kpiCard, { backgroundColor: '#F1F7FF', borderColor: '#CFE2F7' }]}
+          onPress={() =>
+            onNavigateProductsWithStatus
+              ? onNavigateProductsWithStatus('Approved & Live')
+              : onNavigate('products')
+          }
+          activeOpacity={0.85}
+        >
+          <View style={s.kpiTop}>
+            <View style={[s.kpiIconBox, { backgroundColor: '#2574F4' }]}>
+              <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>✓</Text>
+            </View>
+            <View style={s.kpiArrowBtn}>
+              <Text style={s.kpiArrowText}>→</Text>
+            </View>
+          </View>
+          <Text style={s.kpiLabel}>Active Products</Text>
+          <Text style={s.kpiBigNum}>{liveCount}</Text>
+          <Text style={[s.kpiSub, { color: '#1D63D8' }]} numberOfLines={1}>
+            {activePct}% of total
+          </Text>
+        </TouchableOpacity>
+
+        {/* 3. Pending Approval (Amber) */}
+        <TouchableOpacity
+          style={[s.kpiCard, { backgroundColor: '#FFF9EC', borderColor: '#F6DFB0' }]}
+          onPress={() =>
+            onNavigateProductsWithStatus
+              ? onNavigateProductsWithStatus('Under Review')
+              : onNavigate('products')
+          }
+          activeOpacity={0.85}
+        >
+          <View style={s.kpiTop}>
+            <View style={[s.kpiIconBox, { backgroundColor: '#F59E0B' }]}>
+              <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>◷</Text>
+            </View>
+            <View style={s.kpiArrowBtn}>
+              <Text style={s.kpiArrowText}>→</Text>
+            </View>
+          </View>
+          <Text style={s.kpiLabel}>Pending Approval</Text>
+          <Text style={s.kpiBigNum}>{pendingCount}</Text>
+          <Text style={[s.kpiSub, { color: '#B45309' }]} numberOfLines={1}>
+            {pendingCount > 0 ? 'Review in progress' : 'All reviewed'}
+          </Text>
+        </TouchableOpacity>
+
+        {/* 4. Buyer Enquiries (Purple) */}
+        <TouchableOpacity
+          style={[s.kpiCard, { backgroundColor: '#F6F2FF', borderColor: '#DFD4F8' }]}
           onPress={() => onNavigate('enquiries')}
           activeOpacity={0.85}
         >
           <View style={s.kpiTop}>
-            <View style={[s.kpiIconBox, { backgroundColor: 'rgba(197, 243, 64, 0.45)' }]}>
-              <SellerIcon name="mail" color={SELLER_DARK_GREEN} size={16} />
+            <View style={[s.kpiIconBox, { backgroundColor: '#7C3AED' }]}>
+              <SellerIcon name="mail" color="#FFFFFF" size={16} />
             </View>
             <View style={s.kpiArrowBtn}>
-              <Text style={s.kpiArrowText}>↗</Text>
+              <Text style={s.kpiArrowText}>→</Text>
             </View>
           </View>
           <Text style={s.kpiLabel}>Buyer Enquiries</Text>
           <Text style={s.kpiBigNum}>{enquiries.length}</Text>
-          <Text style={s.kpiSub} numberOfLines={1}>
+          <Text style={[s.kpiSub, { color: '#6D28D9' }]} numberOfLines={1}>
             {newEnqCount === 0 && repliedEnqCount > 0
               ? `${repliedEnqCount} replied`
-              : `${newEnqCount} awaiting response`}
+              : `${newEnqCount} awaiting reply`}
           </Text>
         </TouchableOpacity>
       </View>
@@ -824,12 +774,17 @@ export default function SellerDashboardView({
 
 const s = StyleSheet.create({
   container: { gap: 18 },
-  pageHeader: { gap: 4 },
+  pageHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   pageTitle: {
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: '900',
     color: SELLER_DARK_GREEN,
-    letterSpacing: -0.6,
+    letterSpacing: -0.4,
   },
   pageSubtitle: {
     fontSize: 13.5,

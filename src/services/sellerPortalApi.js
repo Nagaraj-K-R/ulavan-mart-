@@ -1289,6 +1289,11 @@ export async function saveSellerProduct(formData, { isDraft = false, editId = nu
     moq: {
       quantity: formData.moqQty ? Number(formData.moqQty) : null,
       unit: formData.moqUnit || 'kg',
+      priceAmount: formData.priceAmount ? Number(formData.priceAmount) : undefined,
+      price:
+        formData.priceAmount && Number(formData.priceAmount) > 0
+          ? `₹${Number(formData.priceAmount).toLocaleString('en-IN')} / ${formData.moqUnit || 'kg'}`
+          : undefined,
       variesBy:
         formData.moqVariesBy && formData.moqVariesBy !== 'Not specified'
           ? formData.moqVariesBy
@@ -1774,10 +1779,16 @@ export async function fetchProductReviews(productId, token) {
   };
 }
 
-export async function submitProductReview(productId, { rating, comment }, token) {
+export async function submitProductReview(productId, { rating, comment, images = [] }, token) {
+  const cleanImages = Array.isArray(images) ? images.filter(Boolean) : [];
   const res = await apiRequest(`/api/v1/marketplace/products/${encodeURIComponent(productId)}/reviews`, {
     method: 'POST',
-    body: { rating, comment },
+    body: {
+      rating,
+      comment,
+      images: cleanImages,
+      imageUrl: cleanImages[0] || undefined,
+    },
     token,
   });
   const raw = res.raw || res;
@@ -1788,6 +1799,98 @@ export async function submitProductReview(productId, { rating, comment }, token)
     reviews: Array.isArray(raw?.reviews) ? raw.reviews : [],
     error: res.error || '',
   };
+}
+
+export async function uploadReviewImage(asset, token) {
+  if (!asset?.uri) {
+    return { success: false, error: 'No image selected.' };
+  }
+  const cache = getSessionCache();
+  const authToken = token || cache?.token || '';
+  const formData = new FormData();
+  const fileName = asset.name || asset.fileName || `review-${Date.now()}.jpg`;
+  const mimeType = asset.mimeType || asset.type || 'image/jpeg';
+
+  if (Platform.OS === 'web' && asset.file) {
+    formData.append('file', asset.file);
+  } else {
+    formData.append('file', {
+      uri: asset.uri,
+      name: fileName,
+      type: mimeType,
+    });
+  }
+
+  try {
+    const headers = { Accept: 'application/json' };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const res = await fetch(`${getBaseUrl()}/api/v1/marketplace/products/reviews/upload-image`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    const json = await res.json().catch(() => null);
+    const url = json?.data?.url || json?.url;
+    if (res.ok && json?.success && url) {
+      return { success: true, url };
+    }
+    return { success: false, error: json?.message || json?.error || 'Failed to upload review image.' };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Failed to upload review image.' };
+  }
+}
+
+export async function fetchHeroBanners(token) {
+  const res = await apiRequest('/api/v1/hero-banners', { token });
+  const raw = res.raw || res.data || {};
+  const banners = Array.isArray(raw?.banners)
+    ? raw.banners
+    : Array.isArray(res.data?.banners)
+      ? res.data.banners
+      : [];
+  const defaultSlides = raw?.defaultSlides || res.data?.defaultSlides || {};
+  return {
+    success: Boolean(res.success),
+    banners,
+    defaultSlides,
+    error: res.error || '',
+  };
+}
+
+export async function fetchBuyerPaymentHistory(token) {
+  const res = await apiRequest('/api/v1/payments/history', { token });
+  const list = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray(res.raw?.data)
+      ? res.raw.data
+      : Array.isArray(res.raw?.payments)
+        ? res.raw.payments
+        : [];
+  return {
+    success: Boolean(res.success),
+    payments: list,
+    error: res.error || '',
+  };
+}
+
+export function hasReviewAccessFromEnquiry(enquiry) {
+  if (!enquiry) return false;
+  return Boolean(
+    enquiry.reviewAllowed === true ||
+    enquiry.canReview === true ||
+    enquiry.reviewAccessGranted === true ||
+    enquiry.delivered === true
+  );
+}
+
+export function resolveMediaUrl(rawUrl) {
+  const u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (/^(https?:|data:|file:|content:)/i.test(u)) return u;
+  if (u.startsWith('/')) {
+    return `${getBaseUrl()}${u}`;
+  }
+  return `${getBaseUrl()}/${u}`;
 }
 
 export async function markSellerNotificationsRead(token, sellerId) {
@@ -1875,5 +1978,24 @@ export function buildPipelineStages(products = []) {
       },
     ],
   };
+}
+
+export async function trackProductView(productId, token) {
+  if (!productId) return null;
+  try {
+    const res = await fetch(
+      `${getBaseUrl()}/api/v1/marketplace/products/${encodeURIComponent(productId)}/view`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      }
+    );
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
 }
 
