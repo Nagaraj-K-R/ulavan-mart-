@@ -1,6 +1,7 @@
 "use client";
 
 import { fetchActiveCategories } from "@/services/categoryApi";
+import { clearAuthCookies, syncAuthCookies } from "@/services/sessionAuth";
 import {
   fetchMarketplaceProducts,
   fetchBuyerAccess,
@@ -11,7 +12,7 @@ import {
   fetchProductReviews,
   submitProductReview,
   uploadReviewImage,
-  confirmBuyerMoqUpgrade,
+  recordBuyerQuantityAccess,
 } from "@/services/buyerApi";
 import {
   createEnquiry,
@@ -25,6 +26,7 @@ import {
   getPaymentHistory,
   fetchCurrentUserProfile,
   fetchLiveMembershipPlans,
+  filterPaymentsByRole,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
 
@@ -39,6 +41,7 @@ export function createBuyerBackendBridge(navigate) {
       profRes,
       histRes,
       plansRes,
+      buyerCatsRes,
     ] = await Promise.all([
       fetchActiveCategories().catch(() => null),
       fetchMarketplaceProducts().catch(() => null),
@@ -48,6 +51,7 @@ export function createBuyerBackendBridge(navigate) {
       fetchBuyerProfile().catch(() => null),
       getPaymentHistory().catch(() => null),
       fetchLiveMembershipPlans().catch(() => null),
+      fetchActiveCategories("buyer").catch(() => null),
     ]);
 
     const categories = Array.isArray(catsRes?.data)
@@ -56,7 +60,18 @@ export function createBuyerBackendBridge(navigate) {
       ? catsRes.data.categories
       : [];
 
-    const products = Array.isArray(prodsRes?.products) ? prodsRes.products : [];
+    const buyerCategories = Array.isArray(buyerCatsRes?.data)
+      ? buyerCatsRes.data
+      : Array.isArray(buyerCatsRes?.data?.categories)
+      ? buyerCatsRes.data.categories
+      : [];
+
+    const rawProducts = Array.isArray(prodsRes?.products) ? prodsRes.products : [];
+    const products = rawProducts.filter((prod) => {
+      const st = String(prod?.status || "").trim().toUpperCase();
+      if (!st) return true;
+      return st === "PUBLISHED" || st === "APPROVED" || st === "ACTIVE";
+    });
     const access = accessRes?.success && accessRes.data ? accessRes.data : {};
     const savedProductIds =
       savedRes?.success && Array.isArray(savedRes.data) ? savedRes.data : [];
@@ -64,8 +79,9 @@ export function createBuyerBackendBridge(navigate) {
       enqRes?.success && Array.isArray(enqRes.data) ? enqRes.data : [];
     const profileBundle =
       profRes?.success && profRes.data ? profRes.data : {};
-    const paymentHistory =
+    const rawPaymentHistory =
       histRes?.success && Array.isArray(histRes.data) ? histRes.data : [];
+    const paymentHistory = filterPaymentsByRole(rawPaymentHistory, "BUYER");
     const planPrices = {
       buyerAnnual: plansRes?.buyerAnnual || 365,
       buyerTopup10: plansRes?.buyerTopup10 || 10,
@@ -73,6 +89,7 @@ export function createBuyerBackendBridge(navigate) {
 
     return {
       categories,
+      buyerCategories,
       products,
       access,
       savedProductIds,
@@ -249,6 +266,7 @@ export function createBuyerBackendBridge(navigate) {
       localStorage.removeItem("ulavan_auth_token");
       localStorage.removeItem("ulavan_registered_user");
       localStorage.removeItem("token");
+      clearAuthCookies();
       if (typeof navigate === "function") {
         navigate("/login");
       }
@@ -261,6 +279,7 @@ export function createBuyerBackendBridge(navigate) {
       try {
         const res = await fetchCurrentUserProfile().catch(() => null);
         if (res?.success && res.user && res.user.sellerPaid && res.user.sellerApproved) {
+          syncAuthCookies({ role: "seller" });
           target = "/seller/home";
         } else {
           const raw =
@@ -293,7 +312,7 @@ export function createBuyerBackendBridge(navigate) {
     fetchReviews: fetchProductReviews,
     submitReview: submitProductReview,
     uploadReviewImage,
+    recordQuantityAccess: recordBuyerQuantityAccess,
     hasReviewAccessFromEnquiry,
-    confirmMoqUpgrade: confirmBuyerMoqUpgrade,
   };
 }

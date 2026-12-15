@@ -404,6 +404,7 @@ export default function CategoriesTab({ onNotify }) {
   const [uploadingCatImg, setUploadingCatImg] = useState(false);
   const [newCatSubcategories, setNewCatSubcategories] = useState("");
   const [newCatRequiresBusinessName, setNewCatRequiresBusinessName] = useState(true);
+  const [newCatMaxKg, setNewCatMaxKg] = useState("");
 
   // Dynamic Add-Product form fields & required docs for Create Category modal
   const [newCatDocs, setNewCatDocs] = useState([]);
@@ -421,6 +422,13 @@ export default function CategoriesTab({ onNotify }) {
 
   // Form State for Edit Category
   const [editingCategory, setEditingCategory] = useState(null);
+  const [savingEditCat, setSavingEditCat] = useState(false);
+  const [editCatError, setEditCatError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingCat, setDeletingCat] = useState(false);
+  const [creatingCat, setCreatingCat] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [catSuccessMsg, setCatSuccessMsg] = useState("");
 
   // Configuration Modals (Grades, Statuses, Attributes)
   const [gradeModal, setGradeModal] = useState(false);
@@ -491,7 +499,7 @@ export default function CategoriesTab({ onNotify }) {
       emitCategorySyncEvent();
       if (onNotify) onNotify(`Category marked as ${nextActive ? "Active" : "Inactive"} in database.`);
     } else if (onNotify) {
-      onNotify(res?.message || "Failed to update category status.");
+      onNotify(res?.error || res?.message || "Failed to update category status.");
     }
   };
 
@@ -510,27 +518,33 @@ export default function CategoriesTab({ onNotify }) {
         );
       }
     } else if (onNotify) {
-      onNotify(res?.message || "Failed to update Buyer Home visibility.");
+      onNotify(res?.error || res?.message || "Failed to update Buyer Home visibility.");
     }
   };
 
-  // Handle Permanent Delete from PostgreSQL database
-  const handleDelete = async (cat) => {
-    if (
-      confirm(
-        `Permanently delete category "${cat.name}" from database? This cannot be undone.`
-      )
-    ) {
-      const res = await deleteAdminCategory(cat.id, activeRole);
+  // Open Centered Delete Confirmation Modal
+  const handleDelete = (cat) => {
+    setDeleteTarget(cat);
+  };
+
+  // Confirm Permanent Delete from PostgreSQL database
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeletingCat(true);
+    try {
+      const res = await deleteAdminCategory(deleteTarget.id, activeRole);
       if (res?.success) {
         await loadCategories();
         emitCategorySyncEvent();
         if (onNotify) {
-          onNotify(`Category "${cat.name}" permanently deleted from database.`);
+          onNotify(`Category "${deleteTarget.name}" permanently deleted from database.`);
         }
+        setDeleteTarget(null);
       } else if (onNotify) {
-        onNotify(res?.message || "Failed to delete category.");
+        onNotify(res?.error || res?.message || "Failed to delete category.");
       }
+    } finally {
+      setDeletingCat(false);
     }
   };
 
@@ -592,73 +606,103 @@ export default function CategoriesTab({ onNotify }) {
   // Handle Submit Create Category (Seller & Buyer -> PostgreSQL)
   const handleCreateCategory = async (e) => {
     e.preventDefault();
-    if (!newCatName.trim()) return;
+    if (creatingCat) return;
+    if (!newCatName.trim()) {
+      setCreateError("Please enter a category name.");
+      return;
+    }
 
-    const subList = newCatSubcategories
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    setCreatingCat(true);
+    setCreateError("");
+    try {
+      const subList = newCatSubcategories
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
 
-    const onboardingSchema = normalizeOnboardingFieldsPayload(newCatOnboardingFields);
+      const onboardingSchema = normalizeOnboardingFieldsPayload(newCatOnboardingFields);
 
-    const formSchema =
-      newCatRole === "seller"
-        ? newCatFields
-          .filter((f) => f.label.trim())
-          .map((f) => ({
-            label: f.label.trim(),
-            type: f.type || "text",
-            required: Boolean(f.required),
-            ...(f.type === "select"
-              ? {
-                options: String(f.optionsStr || "")
-                  .split(",")
-                  .map((o) => o.trim())
-                  .filter(Boolean),
-              }
-              : {}),
-          }))
-        : undefined;
-
-    const roleCategories = newCatRole === "seller" ? sellerCats : buyerCats;
-    const res = await createAdminCategory(
-      {
-        role: newCatRole,
-        name: newCatName.trim(),
-        subcategories: subList.length > 0 ? subList : ["General Agricultural Produce"],
-        requiredDocuments: newCatDocs,
-        onboardingSchema,
-        ...(newCatRole === "seller"
-          ? { formSchema, imageUrl: newCatImageUrl.trim(), showOnBuyerHome: true }
-          : { requiresBusinessName: Boolean(newCatRequiresBusinessName) }),
-        planId: newCatRole === "buyer" ? "BUYER_ANNUAL" : "SELLER_ANNUAL",
-        sortOrder: roleCategories.length + 1,
-      },
-      newCatRole
-    );
-
-    if (res?.success) {
-      await loadCategories();
-      emitCategorySyncEvent();
-      setShowAddCatModal(false);
-      setNewCatName("");
-      setNewCatImageUrl("");
-      setNewCatSubcategories("");
-      setNewCatRequiresBusinessName(true);
-      setNewCatDocs([]);
-      setNewCatOnboardingFields(
+      const formSchema =
         newCatRole === "seller"
-          ? [{ label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" }]
-          : []
+          ? newCatFields
+            .filter((f) => f.label.trim())
+            .map((f) => ({
+              label: f.label.trim(),
+              type: f.type || "text",
+              required: Boolean(f.required),
+              ...(f.type === "select"
+                ? {
+                  options: String(f.optionsStr || "")
+                    .split(",")
+                    .map((o) => o.trim())
+                    .filter(Boolean),
+                }
+                : {}),
+            }))
+          : undefined;
+
+      const roleCategories = newCatRole === "seller" ? sellerCats : buyerCats;
+      const res = await createAdminCategory(
+        {
+          role: newCatRole,
+          name: newCatName.trim(),
+          subcategories: subList.length > 0 ? subList : ["General Agricultural Produce"],
+          requiredDocuments: newCatDocs,
+          onboardingSchema,
+          ...(newCatRole === "seller"
+            ? { formSchema, imageUrl: newCatImageUrl.trim(), showOnBuyerHome: true }
+            : {
+                requiresBusinessName: Boolean(newCatRequiresBusinessName),
+                maxKg: newCatMaxKg !== "" && Number(newCatMaxKg) > 0 ? Number(newCatMaxKg) : null,
+              }),
+          planId: newCatRole === "buyer" ? "BUYER_ANNUAL" : "SELLER_ANNUAL",
+          sortOrder: roleCategories.length + 1,
+        },
+        newCatRole
       );
-      setNewCatFields([{ label: "Variety", type: "text", required: true, optionsStr: "" }]);
-      if (onNotify) {
-        onNotify(
-          `Created "${res.data.name}" in PostgreSQL for ${newCatRole === "seller" ? "Seller" : "Buyer"} onboarding!`
+
+      if (res?.success) {
+        const createdName = res?.data?.name || newCatName.trim();
+        if (newCatRole === "buyer" && typeof window !== "undefined") {
+          try {
+            const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
+            const val = newCatMaxKg !== "" && Number(newCatMaxKg) > 0 ? Number(newCatMaxKg) : null;
+            if (res?.data?.id) map[res.data.id] = val;
+            map[createdName.toLowerCase()] = val;
+            localStorage.setItem("ulavan_buyer_cat_max_kg", JSON.stringify(map));
+          } catch {}
+        }
+        await loadCategories();
+        emitCategorySyncEvent();
+        setActiveRole(newCatRole);
+        setShowAddCatModal(false);
+        setNewCatName("");
+        setNewCatImageUrl("");
+        setNewCatSubcategories("");
+        setNewCatRequiresBusinessName(true);
+        setNewCatMaxKg("");
+        setNewCatDocs([]);
+        setNewCatOnboardingFields(
+          newCatRole === "seller"
+            ? [{ label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" }]
+            : []
         );
+        setNewCatFields([{ label: "Variety", type: "text", required: true, optionsStr: "" }]);
+        const msg = `Category "${createdName}" saved to database for ${newCatRole === "seller" ? "Seller" : "Buyer"} onboarding!`;
+        setCatSuccessMsg(msg);
+        setTimeout(() => setCatSuccessMsg(""), 5000);
+        if (onNotify) onNotify(msg);
+      } else {
+        const errText = res?.error || res?.message || "Failed to save category to database.";
+        setCreateError(errText);
+        if (onNotify) onNotify(errText);
       }
-    } else if (onNotify) {
-      onNotify(res?.message || "Failed to create category.");
+    } catch (err) {
+      const errText = err?.message || "Network error while saving category.";
+      setCreateError(errText);
+      if (onNotify) onNotify(errText);
+    } finally {
+      setCreatingCat(false);
     }
   };
 
@@ -694,28 +738,53 @@ export default function CategoriesTab({ onNotify }) {
         onNotify(`Added subcategory "${trimmedSub}" to ${parentCat.name} in database.`);
       }
     } else if (onNotify) {
-      onNotify(res?.message || "Failed to add subcategory.");
+      onNotify(res?.error || res?.message || "Failed to add subcategory.");
     }
   };
 
   // Handle Open Edit Modal
   const handleOpenEdit = (cat) => {
+    let fallbackMaxKg = cat.maxKg ?? cat.max_kg ?? null;
+    if (fallbackMaxKg == null && typeof window !== "undefined") {
+      try {
+        const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
+        fallbackMaxKg = map[cat.id] ?? map[String(cat.name || "").toLowerCase()] ?? null;
+      } catch {}
+    }
     setEditingCategory({
       ...cat,
       requiresBusinessName: cat.requiresBusinessName !== false,
+      maxKg: fallbackMaxKg != null && Number(fallbackMaxKg) > 0 ? String(fallbackMaxKg) : "",
       requiredDocuments: toEditableDocEntries(cat.requiredDocuments),
       onboardingFields: Array.isArray(cat.onboardingSchema)
         ? cat.onboardingSchema.map(toEditableOnboardingField)
         : [],
+      formFields: Array.isArray(cat.formSchema)
+        ? cat.formSchema.map((f) => ({
+            label: f.label || f.key || "",
+            type: f.type || "text",
+            required: Boolean(f.required),
+            optionsStr: Array.isArray(f.options) ? f.options.join(", ") : "",
+          }))
+        : [],
       subcategoriesStr: cat.subcategories?.join(", ") || "",
     });
+    setEditCatError("");
     setShowEditCatModal(true);
   };
 
   // Handle Save Edit (persists to PostgreSQL)
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editingCategory || !editingCategory.name.trim()) return;
+    if (!editingCategory || savingEditCat) return;
+    if (!editingCategory.name.trim()) {
+      setEditCatError("Category name is required.");
+      return;
+    }
+
+    setEditCatError("");
+    setSavingEditCat(true);
+    try {
 
     const subList = editingCategory.subcategoriesStr
       .split(",")
@@ -723,6 +792,24 @@ export default function CategoriesTab({ onNotify }) {
       .filter(Boolean);
 
     const onboardingSchema = normalizeOnboardingFieldsPayload(editingCategory.onboardingFields || []);
+    const formSchema =
+      activeRole === "seller"
+        ? (editingCategory.formFields || [])
+            .filter((f) => String(f.label || "").trim())
+            .map((f) => ({
+              label: String(f.label).trim(),
+              type: f.type || "text",
+              required: Boolean(f.required),
+              ...(f.type === "select"
+                ? {
+                    options: String(f.optionsStr || "")
+                      .split(",")
+                      .map((o) => o.trim())
+                      .filter(Boolean),
+                  }
+                : {}),
+            }))
+        : undefined;
 
     const res = await updateAdminCategory(
       editingCategory.id,
@@ -732,21 +819,48 @@ export default function CategoriesTab({ onNotify }) {
         requiredDocuments: editingCategory.requiredDocuments || [],
         onboardingSchema,
         ...(activeRole === "buyer"
-          ? { requiresBusinessName: Boolean(editingCategory.requiresBusinessName) }
-          : { imageUrl: String(editingCategory.imageUrl || "").trim() }),
+          ? {
+              requiresBusinessName: Boolean(editingCategory.requiresBusinessName),
+              maxKg:
+                editingCategory.maxKg !== "" && Number(editingCategory.maxKg) > 0
+                  ? Number(editingCategory.maxKg)
+                  : null,
+            }
+          : { imageUrl: String(editingCategory.imageUrl || "").trim(), formSchema }),
       },
       activeRole
     );
 
     if (res?.success) {
+      if (activeRole === "buyer" && typeof window !== "undefined") {
+        try {
+          const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
+          const val =
+            editingCategory.maxKg !== "" && Number(editingCategory.maxKg) > 0
+              ? Number(editingCategory.maxKg)
+              : null;
+          map[editingCategory.id] = val;
+          map[String(editingCategory.name || "").trim().toLowerCase()] = val;
+          localStorage.setItem("ulavan_buyer_cat_max_kg", JSON.stringify(map));
+        } catch {}
+      }
       await loadCategories();
       emitCategorySyncEvent();
       setShowEditCatModal(false);
       if (onNotify) {
         onNotify(`Updated "${editingCategory.name}" in database. Changes live in onboarding forms.`);
       }
-    } else if (onNotify) {
-      onNotify(res?.message || "Failed to update category.");
+    } else {
+      const errMsg = res?.error || res?.message || "Failed to update category.";
+      setEditCatError(errMsg);
+      if (onNotify) onNotify(errMsg);
+    }
+    } catch (err) {
+      const errMsg = err?.message || "Failed to update category.";
+      setEditCatError(errMsg);
+      if (onNotify) onNotify(errMsg);
+    } finally {
+      setSavingEditCat(false);
     }
   };
 
@@ -810,6 +924,23 @@ export default function CategoriesTab({ onNotify }) {
           <span>Live Sync Active: Real-time update to Onboarding Forms</span>
         </div>
       </div>
+
+      {/* Visible Success Banner after saving category to DB */}
+      {catSuccessMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold shadow-xs">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{catSuccessMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCatSuccessMsg("")}
+            className="text-emerald-700 hover:text-emerald-950 font-extrabold cursor-pointer"
+          >
+            âœ•
+          </button>
+        </div>
+      )}
 
       {/* Full-Width Categories Table Card */}
       <div className="w-full bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden flex flex-col justify-between">
@@ -937,24 +1068,47 @@ export default function CategoriesTab({ onNotify }) {
                                 <Layers className="w-3.5 h-3.5" />
                               )}
                             </div>
-                            <span className="text-xs sm:text-[13px] font-bold text-gray-900 truncate" title={cat.name}>
-                              {cat.name}
-                            </span>
+                            <div className="min-w-0">
+                              <span className="text-xs sm:text-[13px] font-bold text-gray-900 truncate block" title={cat.name}>
+                                {cat.name}
+                              </span>
+                              {activeRole === "seller" && Array.isArray(cat.formSchema) && cat.formSchema.length > 0 && (
+                                <span className="text-[10px] font-semibold text-[#174B35]">
+                                  {cat.formSchema.length} product {cat.formSchema.length === 1 ? "field" : "fields"}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </td>
 
                         {/* Registration Type Column (Buyer only) */}
                         {activeRole === "buyer" && (
                           <td className="py-4 px-2 align-middle">
-                            <span
-                              title={requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
-                              className={`inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-semibold ${requiresBiz
-                                ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
-                                : "bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]"
-                                }`}
-                            >
-                              {requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
-                            </span>
+                            <div className="flex flex-col items-start gap-1">
+                              <span
+                                title={requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
+                                className={`inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-semibold ${requiresBiz
+                                  ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                                  : "bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]"
+                                  }`}
+                              >
+                                {requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
+                              </span>
+                              {(() => {
+                                let kgVal = cat.maxKg ?? cat.max_kg ?? null;
+                                if (kgVal == null && typeof window !== "undefined") {
+                                  try {
+                                    const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
+                                    kgVal = map[cat.id] ?? map[String(cat.name || "").toLowerCase()] ?? null;
+                                  } catch {}
+                                }
+                                return (
+                                  <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-[#174B35] border border-emerald-200 text-[10.5px] font-bold">
+                                    {kgVal && Number(kgVal) > 0 ? `Max: ${kgVal} kg` : "Max: Unlimited"}
+                                  </span>
+                                );
+                              })()}
+                            </div>
                           </td>
                         )}
 
@@ -1079,15 +1233,6 @@ export default function CategoriesTab({ onNotify }) {
                             >
                               {isActive ? "Deactivate" : "Activate"}
                             </button>
-
-                            <button
-                              type="button"
-                              title="Delete Category"
-                              onClick={() => handleDelete(cat)}
-                              className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1145,7 +1290,7 @@ export default function CategoriesTab({ onNotify }) {
               </button>
             </div>
 
-            <form onSubmit={handleCreateCategory} className="p-6 space-y-4.5 text-xs">
+            <form onSubmit={handleCreateCategory} className="p-6 space-y-4.5 text-xs max-h-[78vh] overflow-y-auto">
               {/* Target Role Selector */}
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
@@ -1208,24 +1353,42 @@ export default function CategoriesTab({ onNotify }) {
                 />
               </div>
 
-              {/* Business / Organization Name Toggle (Buyer only) */}
+              {/* Business / Organization Name Toggle + Max Quantity (kg) (Buyer only) */}
               {newCatRole === "buyer" && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(newCatRequiresBusinessName)}
-                    onChange={(e) => setNewCatRequiresBusinessName(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 accent-[#174B35] rounded cursor-pointer"
-                  />
-                  <div>
-                    <span className="block text-xs font-bold text-[#174B35]">
-                      Collect Business / Organization / Shop Name
-                    </span>
-                    <span className="block text-[11px] text-gray-500 mt-0.5">
-                      Turn ON for B2B buyers (Traders, Retailers, Companies). Turn OFF for personal household buyers.
+                <div className="space-y-3">
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newCatRequiresBusinessName)}
+                      onChange={(e) => setNewCatRequiresBusinessName(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                    />
+                    <div>
+                      <span className="block text-xs font-bold text-[#174B35]">
+                        Collect Business / Organization / Shop Name
+                      </span>
+                      <span className="block text-[11px] text-gray-500 mt-0.5">
+                        Turn ON for B2B buyers (Traders, Retailers, Companies). Turn OFF for personal household buyers.
+                      </span>
+                    </div>
+                  </label>
+                  <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80">
+                    <label className="block text-xs font-bold text-[#174B35] mb-1">
+                      Max Quantity Limit (kg)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="e.g. 40 (leave blank for Unlimited)"
+                      value={newCatMaxKg}
+                      onChange={(e) => setNewCatMaxKg(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#174B35]"
+                    />
+                    <span className="block text-[11px] text-gray-500 mt-1">
+                      Products above this kg still show to buyers, but chatting above this limit asks for confirmation.
                     </span>
                   </div>
-                </label>
+                </div>
               )}
 
               {/* Category Image (Seller only - shown on Buyer Home Categories) */}
@@ -1282,64 +1445,6 @@ export default function CategoriesTab({ onNotify }) {
               )}
 
               {/* Subcategories */}
-              {/* Category Image (Seller only - shown on Buyer Side Display) */}
-              {activeRole === "seller" && (
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
-                    Category Image (Buyer Side Display)
-                  </label>
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
-                      {editingCategory.imageUrl ? (
-                        <img src={editingCategory.imageUrl} alt={editingCategory.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <ImageIcon className="w-6 h-6 text-gray-300" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-[11px] font-bold cursor-pointer hover:bg-[#103A29]">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{uploadingCatImg ? "Uploading..." : "Upload Image"}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={uploadingCatImg}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                handleUploadCategoryImage(file, (url) =>
-                                  setEditingCategory((prev) => ({ ...prev, imageUrl: url }))
-                                );
-                              }
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                        {editingCategory.imageUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingCategory((prev) => ({ ...prev, imageUrl: "" }))}
-                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Or paste image URL..."
-                        value={editingCategory.imageUrl || ""}
-                        onChange={(e) =>
-                          setEditingCategory((prev) => ({ ...prev, imageUrl: e.target.value }))
-                        }
-                        className="w-full px-2.5 py-1.5 text-[11px] bg-white border border-gray-200 rounded-lg text-gray-800"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
@@ -1481,21 +1586,32 @@ export default function CategoriesTab({ onNotify }) {
                 </span>
               </div>
 
+              {createError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  {createError}
+                </div>
+              )}
+
               {/* Form Buttons */}
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setShowAddCatModal(false)}
-                  className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer"
+                  disabled={creatingCat}
+                  onClick={() => {
+                    setCreateError("");
+                    setShowAddCatModal(false);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
+                  disabled={creatingCat}
+                  className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Create Category</span>
+                  <span>{creatingCat ? "Saving to Database..." : "Create Category"}</span>
                 </button>
               </div>
             </form>
@@ -1651,7 +1767,7 @@ export default function CategoriesTab({ onNotify }) {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveEdit} className="p-6 space-y-4 text-xs max-h-[78vh] overflow-y-auto">
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">Category Name</label>
                 <input
@@ -1739,27 +1855,50 @@ export default function CategoriesTab({ onNotify }) {
               </div>
 
               {activeRole === "buyer" && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(editingCategory.requiresBusinessName)}
-                    onChange={(e) =>
-                      setEditingCategory((prev) => ({
-                        ...prev,
-                        requiresBusinessName: e.target.checked,
-                      }))
-                    }
-                    className="mt-0.5 w-4 h-4 accent-[#174B35] rounded cursor-pointer"
-                  />
-                  <div>
-                    <span className="block text-xs font-bold text-[#174B35]">
-                      Collect Business / Organization / Shop Name
-                    </span>
-                    <span className="block text-[11px] text-gray-500 mt-0.5">
-                      Turn ON for B2B buyers (Traders, Retailers, Companies). Turn OFF for personal household buyers.
+                <div className="space-y-3">
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingCategory.requiresBusinessName)}
+                      onChange={(e) =>
+                        setEditingCategory((prev) => ({
+                          ...prev,
+                          requiresBusinessName: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                    />
+                    <div>
+                      <span className="block text-xs font-bold text-[#174B35]">
+                        Collect Business / Organization / Shop Name
+                      </span>
+                      <span className="block text-[11px] text-gray-500 mt-0.5">
+                        Turn ON for B2B buyers (Traders, Retailers, Companies). Turn OFF for personal household buyers.
+                      </span>
+                    </div>
+                  </label>
+                  <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80">
+                    <label className="block text-xs font-bold text-[#174B35] mb-1">
+                      Max Quantity Limit (kg)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="e.g. 40 (leave blank for Unlimited)"
+                      value={editingCategory.maxKg ?? ""}
+                      onChange={(e) =>
+                        setEditingCategory((prev) => ({
+                          ...prev,
+                          maxKg: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#174B35]"
+                    />
+                    <span className="block text-[11px] text-gray-500 mt-1">
+                      Products above this kg still show to buyers, but chatting above this limit asks for confirmation.
                     </span>
                   </div>
-                </label>
+                </div>
               )}
 
               <DocumentRequirementsSelector
@@ -1790,23 +1929,200 @@ export default function CategoriesTab({ onNotify }) {
                 }
               />
 
+              {/* Dynamic Add-Product Form Fields Builder (Seller Product Listings only) */}
+              {activeRole === "seller" && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
+                      Add-Product Dynamic Fields
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingCategory((prev) => ({
+                          ...prev,
+                          formFields: [
+                            ...(prev.formFields || []),
+                            { label: "", type: "text", required: false, optionsStr: "" },
+                          ],
+                        }))
+                      }
+                      className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
+                    >
+                      + Add Field
+                    </button>
+                  </div>
+
+                  {(editingCategory.formFields || []).length === 0 ? (
+                    <div className="p-3 rounded-xl bg-gray-50 border border-dashed border-gray-200 text-[11px] text-gray-500 italic">
+                      No Add-Product dynamic fields configured for this category yet. Click &quot;+ Add Field&quot; above to add fields.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {(editingCategory.formFields || []).map((field, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2"
+                        >
+                          <div className="grid grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Field label (e.g. Moisture %)"
+                              value={field.label}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditingCategory((prev) => ({
+                                  ...prev,
+                                  formFields: (prev.formFields || []).map((f, i) =>
+                                    i === idx ? { ...f, label: val } : f
+                                  ),
+                                }));
+                              }}
+                              className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            />
+                            <select
+                              value={field.type}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditingCategory((prev) => ({
+                                  ...prev,
+                                  formFields: (prev.formFields || []).map((f, i) =>
+                                    i === idx ? { ...f, type: val } : f
+                                  ),
+                                }));
+                              }}
+                              className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            >
+                              <option value="text">Text</option>
+                              <option value="number">Number</option>
+                              <option value="select">Dropdown</option>
+                              <option value="textarea">Textarea</option>
+                              <option value="date">Date</option>
+                            </select>
+                            <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(field.required)}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setEditingCategory((prev) => ({
+                                    ...prev,
+                                    formFields: (prev.formFields || []).map((f, i) =>
+                                      i === idx ? { ...f, required: checked } : f
+                                    ),
+                                  }));
+                                }}
+                              />
+                              Req
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingCategory((prev) => ({
+                                  ...prev,
+                                  formFields: (prev.formFields || []).filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {field.type === "select" && (
+                            <input
+                              type="text"
+                              placeholder="Dropdown options (comma separated: Grade A, Grade B)"
+                              value={field.optionsStr || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditingCategory((prev) => ({
+                                  ...prev,
+                                  formFields: (prev.formFields || []).map((f, i) =>
+                                    i === idx ? { ...f, optionsStr: val } : f
+                                  ),
+                                }));
+                              }}
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {editCatError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                  {editCatError}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
                 <button
                   type="button"
+                  disabled={savingEditCat}
                   onClick={() => setShowEditCatModal(false)}
-                  className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
+                  disabled={savingEditCat}
+                  className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Save Changes</span>
+                  <span>{savingEditCat ? "Saving..." : "Save Changes"}</span>
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL: CENTERED DELETE CONFIRMATION                       */}
+      {/* ======================================================== */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="relative bg-white rounded-3xl max-w-md w-full shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="h-1.5 w-full bg-gradient-to-r from-rose-500 via-red-500 to-rose-600" />
+            <div className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+                <Trash2 className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="text-base font-black text-gray-900">
+                  Delete Category?
+                </h3>
+                <p className="text-xs text-gray-600 leading-relaxed">
+                  Are you sure you want to permanently delete{" "}
+                  <strong className="text-gray-900">&quot;{deleteTarget.name}&quot;</strong>{" "}
+                  from the database? This action cannot be undone.
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingCat}
+                  onClick={() => setDeleteTarget(null)}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingCat}
+                  onClick={handleConfirmDelete}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-md transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{deletingCat ? "Deleting..." : "Delete Permanently"}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

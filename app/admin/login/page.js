@@ -63,6 +63,7 @@ export default function AdminLoginPage() {
         const token = data.token || data.accessToken || "";
 
         sessionStorage.setItem("ulavan_admin_user", JSON.stringify(adminSession));
+        document.cookie = "ulavan_admin_session=1; path=/; SameSite=Lax";
         if (token) {
           sessionStorage.setItem("ulavan_admin_token", token);
         }

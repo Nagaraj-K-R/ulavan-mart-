@@ -27,6 +27,7 @@ import {
   getSellerUnlockedCategories,
   updateSellerProfile,
 } from "@/services/sellerApi";
+import { INDIAN_STATES, getDistrictOptions } from "@/utils/indiaLocations";
 
 export const BUYER_TYPES = [
   "Individual",
@@ -47,17 +48,6 @@ export const SELLER_TYPES = [
   "Other",
 ];
 
-const TAMIL_NADU_DISTRICTS = [
-  "Ariyalur", "Chengalpattu", "Chennai", "Coimbatore", "Cuddalore",
-  "Dharmapuri", "Dindigul", "Erode", "Kallakurichi", "Kanchipuram",
-  "Kanyakumari", "Karur", "Krishnagiri", "Madurai", "Mayiladuthurai",
-  "Nagapattinam", "Namakkal", "Nilgiris", "Perambalur", "Pudukkottai",
-  "Ramanathapuram", "Ranipet", "Salem", "Sivaganga", "Tenkasi",
-  "Thanjavur", "Theni", "Thoothukudi", "Tiruchirappalli", "Tirunelveli",
-  "Tirupathur", "Tiruppur", "Tiruvallur", "Tiruvannamalai", "Tiruvarur",
-  "Vellore", "Viluppuram", "Virudhunagar"
-];
-
 const COMMON_COMMODITIES = [
   "Fresh Vegetables", "Fruits", "Rice & Cereals", "Millets & Pulses",
   "Spices & Condiments", "Coconut & Oilseeds", "Dairy Products", "Organic Produce"
@@ -71,6 +61,7 @@ const COMMON_CROPS = [
 const createInitialBuyerData = () => ({
   // Common location & identity
   aadhaarNumber: "",
+  state: "",
   district: "",
   city: "",
   pinCode: "",
@@ -671,6 +662,20 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               : null;
           const appStatusData = appStatusRes?.data || appStatusRes?.application || null;
 
+          const resolvedBuyerType = appStatusData?.buyerType || userRes?.user?.buyerType || "";
+          if (resolvedBuyerType && resolvedBuyerType !== "Other") {
+            setBuyerType(resolvedBuyerType);
+          }
+          const rawCatReq = appStatusData?.categoryRequest || backendDraft?.categoryRequest || null;
+          const syncedCatReq =
+            rawCatReq &&
+            String(rawCatReq.status || "").toUpperCase() === "PENDING" &&
+            resolvedBuyerType &&
+            resolvedBuyerType !== "Other" &&
+            isApprovedBuyer
+              ? { ...rawCatReq, status: "APPROVED_NEW", resolvedCategoryName: resolvedBuyerType }
+              : rawCatReq;
+
           setBuyerApprovalInfo({
             onboarded: isOnboardedBuyer,
             approved: isApprovedBuyer,
@@ -683,7 +688,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             comments: appStatusData?.adminComments || "",
             applicationId: appStatusData?.applicationId || buyerAppId || "",
             submittedAt: appStatusData?.submissionDate || "",
-            categoryRequest: appStatusData?.categoryRequest || backendDraft?.categoryRequest || null,
+            categoryRequest: syncedCatReq,
             refreshing: false,
           });
 
@@ -1116,7 +1121,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
     if (role === "buyer") {
       if (Array.isArray(selectedBuyerCategoryObj?.requiredDocuments)) {
-        selectedBuyerCategoryObj.requiredDocuments.forEach(addEntry);
+        selectedBuyerCategoryObj.requiredDocuments.forEach((raw) => {
+          const parsed = parseDocEntry(raw);
+          if (!parsed || parsed.type === "GST_CERTIFICATE") return;
+          addEntry(raw);
+        });
       }
       return map;
     }
@@ -1131,14 +1140,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         cat.requiredDocuments.forEach(addEntry);
       }
     }
-    if (selectedSet.has("other")) {
-      addEntry({ type: "ID_PROOF", required: true });
-      if (sellerData?.otherIsGst === "Yes") {
-        addEntry({ type: "GST_CERTIFICATE", required: false });
-      }
-    }
     return map;
-  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes, sellerData?.otherIsGst]);
+  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes]);
 
   const needLandProof = activeDocRulesMap.has("LAND_PROOF");
   const needFpoCert = activeDocRulesMap.has("FPO_CERTIFICATE");
@@ -1164,9 +1167,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
   // Dynamic compliance questions configured by Admin for the active Buyer classification
   const dynamicBuyerOnboardingFields = useMemo(() => {
-    return Array.isArray(selectedBuyerCategoryObj?.onboardingSchema)
+    const raw = Array.isArray(selectedBuyerCategoryObj?.onboardingSchema)
       ? selectedBuyerCategoryObj.onboardingSchema
       : [];
+    return raw.filter((f) => {
+      const text = `${f?.key || ""} ${f?.label || ""} ${f?.followUpKey || ""} ${f?.followUpLabel || ""}`.toLowerCase();
+      return !text.includes("gst");
+    });
   }, [selectedBuyerCategoryObj]);
 
   // Deduplicated compliance questions from all selected PostgreSQL categories (Seller)
@@ -1295,13 +1302,17 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           setFormError("Please describe your buying / sourcing activity for Admin verification.");
           return;
         }
-        if (buyerData.otherIsGst === "Yes" && !buyerData.otherGstin?.trim()) {
-          setFormError("Please enter your 15-digit GSTIN.");
-          return;
-        }
       }
-      if (!buyerData.district) {
-        setFormError("Please select your operating district.");
+      if (!buyerData.state) {
+        setFormError("Please select your state.");
+        return;
+      }
+      if (!buyerData.address?.trim()) {
+        setFormError("Please enter your street address.");
+        return;
+      }
+      if (!buyerData.district?.trim()) {
+        setFormError("Please enter your operating district.");
         return;
       }
       if (!/^\d{12}$/.test(String(buyerData.aadhaarNumber || "").trim())) {
@@ -1335,8 +1346,16 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         setFormError("Please select at least one Seller Classification.");
         return;
       }
-      if (!resolvedSellerData.district) {
-        setFormError("Please select your farm/operating district.");
+      if (!resolvedSellerData.state) {
+        setFormError("Please select your state.");
+        return;
+      }
+      if (!resolvedSellerData.farmAddress?.trim()) {
+        setFormError("Please enter your street address.");
+        return;
+      }
+      if (!resolvedSellerData.district?.trim()) {
+        setFormError("Please enter your farm/operating district.");
         return;
       }
       if (!/^\d{12}$/.test(String(resolvedSellerData.aadhaarNumber || "").trim())) {
@@ -1407,7 +1426,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         setFormError(`Please enter your Enterprise or Farm Name for ${selectedCustomSellerTypes[0]}.`);
         return;
       }
-      for (const field of dynamicSellerOnboardingFields) {
+      for (const field of dynamicOnboardingFields) {
         const val = sellerData.onboardingDetails?.[field.key];
         const isGstinFollowUp =
           String(field.followUpKey || "").toLowerCase().includes("gst") ||
@@ -2232,19 +2251,34 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         const nextPaid = Boolean(u?.buyerPaid || appData?.buyerPaid);
         const nextStatus =
           appData?.buyerStatus || u?.buyerStatus || buyerApprovalInfo.status || "Pending Review";
+        const refreshedBuyerType = appData?.buyerType || u?.buyerType || "";
+        if (refreshedBuyerType && refreshedBuyerType !== "Other") {
+          setBuyerType(refreshedBuyerType);
+        }
 
-        setBuyerApprovalInfo((prev) => ({
-          ...prev,
-          onboarded: Boolean(u?.buyerOnboarded ?? prev.onboarded),
-          approved: nextApproved,
-          paid: nextPaid,
-          status: nextStatus,
-          comments: appData?.adminComments || prev.comments,
-          applicationId: appData?.applicationId || prev.applicationId,
-          submittedAt: appData?.submissionDate || prev.submittedAt,
-          categoryRequest: appData?.categoryRequest ?? prev.categoryRequest,
-          refreshing: false,
-        }));
+        setBuyerApprovalInfo((prev) => {
+          const nextCatReq = appData?.categoryRequest ?? prev.categoryRequest;
+          const syncedCatReq =
+            nextCatReq &&
+            String(nextCatReq.status || "").toUpperCase() === "PENDING" &&
+            refreshedBuyerType &&
+            refreshedBuyerType !== "Other" &&
+            nextApproved
+              ? { ...nextCatReq, status: "APPROVED_NEW", resolvedCategoryName: refreshedBuyerType }
+              : nextCatReq;
+          return {
+            ...prev,
+            onboarded: Boolean(u?.buyerOnboarded ?? prev.onboarded),
+            approved: nextApproved,
+            paid: nextPaid,
+            status: nextStatus,
+            comments: appData?.adminComments || prev.comments,
+            applicationId: appData?.applicationId || prev.applicationId,
+            submittedAt: appData?.submissionDate || prev.submittedAt,
+            categoryRequest: syncedCatReq,
+            refreshing: false,
+          };
+        });
 
         // Keep user on the current onboarding page when already paid (no auto-redirect)
       } catch {
@@ -2268,10 +2302,32 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           ? resolvedSellerPayable
           : (backendPayableAmount || 365);
 
+    const resolvedCatNameOrId =
+      activeApprovalInfo?.categoryRequest?.resolvedCategoryName ||
+      activeApprovalInfo?.categoryRequest?.resolvedCategoryId ||
+      "";
+    const effectivePaymentRoles =
+      role === "seller" && resolvedCatNameOrId
+        ? Array.from(
+            new Set(
+              (selectedSellerTypes.length > 0 ? selectedSellerTypes : ["Other"]).map((r) =>
+                String(r || "").trim().toLowerCase() === "other" ? resolvedCatNameOrId : r
+              )
+            )
+          )
+        : role === "buyer"
+          ? [
+              resolvedCatNameOrId ||
+                (buyerType === "Other" ? buyerData?.otherCategoryName?.trim() : "") ||
+                buyerType ||
+                "Buyer",
+            ].filter(Boolean)
+          : selectedSellerTypes;
+
     return (
       <PaymentView
         role={role}
-        selectedRoles={selectedSellerTypes}
+        selectedRoles={effectivePaymentRoles}
         payableAmount={resolvedPayableAmount}
         isLoadingAmount={!isUnlockMode && isHydratingDraft}
         isUnlockMode={isUnlockMode}
@@ -2324,11 +2380,16 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   }
 
   const normApprovalStatus = String(activeApprovalInfo.status || "").trim().toLowerCase();
+  const customCatReqStatus = String(activeApprovalInfo.categoryRequest?.status || "").trim().toUpperCase();
+  const isCustomCatPending = customCatReqStatus === "PENDING";
+  const isCustomCatRejected = customCatReqStatus === "REJECTED";
   const isSellerStep4Approved = Boolean(
-    activeApprovalInfo.approved || normApprovalStatus === "approved" || normApprovalStatus === "verified"
+    (activeApprovalInfo.approved || normApprovalStatus === "approved" || normApprovalStatus === "verified") &&
+    !isCustomCatPending &&
+    !isCustomCatRejected
   );
   const isSellerStep4Declined =
-    normApprovalStatus === "rejected" || normApprovalStatus === "suspended";
+    normApprovalStatus === "rejected" || normApprovalStatus === "suspended" || isCustomCatRejected;
 
   const stepVisualConfigs = {
     1: {
@@ -2782,48 +2843,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                           }
                         />
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Are you GST Registered?
-                          </label>
-                          <div className="flex items-center gap-6 h-11">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="buyerOtherIsGst"
-                                value="Yes"
-                                checked={buyerData.otherIsGst === "Yes"}
-                                onChange={() => setBuyerData((p) => ({ ...p, otherIsGst: "Yes" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">Yes</span>
-                            </label>
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="buyerOtherIsGst"
-                                value="No"
-                                checked={buyerData.otherIsGst !== "Yes"}
-                                onChange={() => setBuyerData((p) => ({ ...p, otherIsGst: "No", otherGstin: "" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">No</span>
-                            </label>
-                          </div>
-                        </div>
-
-                        {buyerData.otherIsGst === "Yes" && (
-                          <FormInput
-                            label="GSTIN"
-                            required
-                            placeholder="e.g. 33AABCU9603R1ZM"
-                            value={buyerData.otherGstin}
-                            onChange={(e) => setBuyerData((p) => ({ ...p, otherGstin: e.target.value.toUpperCase() }))}
-                          />
-                        )}
-                      </div>
                     </div>
                   )}
 
@@ -2855,23 +2874,36 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     />
                     <FormInput
                       label="Street Address"
+                      required
                       placeholder="e.g. Shop No. 12, Main Bazaar Road, Near Bus Stand"
                       value={buyerData.address}
                       onChange={(e) => setBuyerData((p) => ({ ...p, address: e.target.value }))}
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <FormSelect
+                        label="State"
+                        required
+                        placeholder="Select State"
+                        value={buyerData.state || ""}
+                        onChange={(e) => {
+                          const nextState = e.target.value;
+                          const nextOpts = getDistrictOptions(nextState);
+                          setBuyerData((p) => ({
+                            ...p,
+                            state: nextState,
+                            district: nextOpts.includes(p.district) ? p.district : "",
+                          }));
+                        }}
+                        options={INDIAN_STATES}
+                      />
+                      <FormSelect
                         label="District"
                         required
-                        value={buyerData.district}
+                        placeholder={buyerData.state ? "Select District" : "Select State first"}
+                        disabled={!buyerData.state}
+                        value={buyerData.district || ""}
                         onChange={(e) => setBuyerData((p) => ({ ...p, district: e.target.value }))}
-                        options={TAMIL_NADU_DISTRICTS}
-                      />
-                      <FormInput
-                        label="City / Town"
-                        placeholder="e.g. Pollachi"
-                        value={buyerData.city}
-                        onChange={(e) => setBuyerData((p) => ({ ...p, city: e.target.value }))}
+                        options={getDistrictOptions(buyerData.state, buyerData.district)}
                       />
                       <FormInput
                         label="PIN Code"
@@ -2984,23 +3016,24 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                               return (
                                 <label
                                   key={type}
-                                  className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-colors ${isAlreadyPurchased
+                                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${isAlreadyPurchased
                                       ? "opacity-75 cursor-default bg-emerald-50/50"
                                       : "hover:bg-emerald-50/60 cursor-pointer"
                                     }`}
                                 >
-                                  <div className="flex items-center gap-2.5">
+                                  <div className="flex items-center gap-3 flex-1 min-w-0">
                                     <input
                                       type="checkbox"
                                       checked={isSelected}
                                       disabled={isAlreadyPurchased}
                                       onChange={() => handleSellerTypeToggle(type)}
-                                      className="w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                                      style={{ width: 16, height: 16, minWidth: 16, flexShrink: 0, margin: 0 }}
+                                      className="w-4 h-4 shrink-0 accent-[#174B35] rounded cursor-pointer"
                                     />
-                                    <span className="font-semibold text-gray-800">{type}</span>
+                                    <span className="font-semibold text-gray-800 text-left flex-1 leading-snug">{type}</span>
                                   </div>
                                   {isAlreadyPurchased && (
-                                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#174B35]/10 text-[#174B35]">
+                                    <span className="shrink-0 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#174B35]/10 text-[#174B35]">
                                       Active
                                     </span>
                                   )}
@@ -3525,23 +3558,35 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     />
                     <FormInput
                       label="Street Address"
+                      required
                       placeholder="e.g. Survey No. 42/B, Thottam Road, Post Box 12"
                       value={resolvedSellerData.farmAddress}
                       onChange={(e) => handleSellerLocationChange("farmAddress", e.target.value)}
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <FormSelect
+                        label="State"
+                        required
+                        placeholder="Select State"
+                        value={resolvedSellerData.state || ""}
+                        onChange={(e) => {
+                          const nextState = e.target.value;
+                          const nextOpts = getDistrictOptions(nextState);
+                          handleSellerLocationChange("state", nextState);
+                          if (!nextOpts.includes(resolvedSellerData.district)) {
+                            handleSellerLocationChange("district", "");
+                          }
+                        }}
+                        options={INDIAN_STATES}
+                      />
+                      <FormSelect
                         label="District"
                         required
-                        value={resolvedSellerData.district}
+                        placeholder={resolvedSellerData.state ? "Select District" : "Select State first"}
+                        disabled={!resolvedSellerData.state}
+                        value={resolvedSellerData.district || ""}
                         onChange={(e) => handleSellerLocationChange("district", e.target.value)}
-                        options={TAMIL_NADU_DISTRICTS}
-                      />
-                      <FormInput
-                        label="Village / Taluk"
-                        placeholder="e.g. Anaimalai"
-                        value={resolvedSellerData.village}
-                        onChange={(e) => handleSellerLocationChange("village", e.target.value)}
+                        options={getDistrictOptions(resolvedSellerData.state, resolvedSellerData.district)}
                       />
                       <FormInput
                         label="PIN Code"
@@ -3602,17 +3647,21 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                         : "Verification Documents (Optional)"}
                   </h2>
                   <p className="text-xs sm:text-sm font-medium text-gray-600 mt-1">
-                    {role === "buyer"
-                      ? activeDocRulesMap.size === 0
-                        ? `No verification documents are required for ${activeBuyerCategoryLabel || buyerType}. You can review and continue.`
-                        : <>Upload verification proofs configured for your selected classification (<strong className="text-gray-900 font-bold">{activeBuyerCategoryLabel || buyerType}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>
-                      : <>Upload verification proofs required for your selected classification (<strong className="text-gray-900 font-bold">{selectedSellerTypes.join(", ")}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>}
+                    {activeDocRulesMap.size === 0
+                      ? `No verification documents are required for ${
+                          role === "buyer"
+                            ? activeBuyerCategoryLabel || buyerType
+                            : selectedSellerTypes.join(", ")
+                        }. You can review and continue.`
+                      : role === "buyer"
+                        ? <>Upload verification proofs configured for your selected classification (<strong className="text-gray-900 font-bold">{activeBuyerCategoryLabel || buyerType}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>
+                        : <>Upload verification proofs required for your selected classification (<strong className="text-gray-900 font-bold">{selectedSellerTypes.join(", ")}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>}
                   </p>
                 </div>
               </div>
 
               <div className="space-y-4">
-                {role === "buyer" && activeDocRulesMap.size === 0 && (
+                {activeDocRulesMap.size === 0 && (
                   <div className="p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-3">
                     <div className="w-9 h-9 rounded-xl bg-[#174B35] text-white flex items-center justify-center shrink-0">
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3622,9 +3671,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     <div>
                       <h4 className="text-sm font-bold text-[#174B35]">No Verification Documents Required</h4>
                       <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">
-                        Admin has not configured document uploads for{" "}
-                        <strong>{activeBuyerCategoryLabel || buyerType}</strong>. Click{" "}
-                        <strong>Continue to Review &amp; Submit</strong> below to proceed.
+                        {role === "buyer"
+                          ? <>Admin has not configured document uploads for <strong>{activeBuyerCategoryLabel || buyerType}</strong>.</>
+                          : <>No document uploads are required for <strong>{selectedSellerTypes.join(", ")}</strong>.</>}{" "}
+                        Click <strong>Continue to Review &amp; Submit</strong> below to proceed.
                       </p>
                     </div>
                   </div>
@@ -3939,15 +3989,46 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     <span className="text-sm sm:text-base font-bold text-gray-900">
                       {role === "buyer" ? "Buyer classification" : "Seller classification"}
                     </span>
-                    <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                      {role === "buyer" ? activeBuyerCategoryLabel : selectedSellerTypes.join(", ")}
-                    </span>
                   </div>
 
                   {role === "buyer" ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="grid grid-cols-1 gap-3 pt-1">
+                      {/* Buyer Classification */}
+                      <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                          </svg>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="text-xs text-gray-400 block font-normal">Buyer Classification</span>
+                          <span className="text-xs sm:text-sm font-semibold text-gray-900 block">
+                            {activeBuyerCategoryLabel || "—"}
+                          </span>
+                        </div>
+                      </div>
+                      {(buyerType === "Other" || Boolean(buyerData.otherCategoryName?.trim())) && (
+                        <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                              Proposed Custom Classification
+                            </span>
+                            <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                              Pending Admin Audit
+                            </span>
+                          </div>
+                          <p className="text-sm font-bold text-gray-900">
+                            {buyerData.otherCategoryName || "—"}
+                          </p>
+                          {buyerData.otherCategoryDescription && (
+                            <p className="text-xs text-gray-600 leading-relaxed">
+                              {buyerData.otherCategoryDescription}
+                            </p>
+                          )}
+                        </div>
+                      )}
                       {showBuyerBusinessNameField && (
-                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
+                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
                           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5" />
@@ -4008,15 +4089,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                           </svg>
                         </div>
                         <div className="min-w-0 flex-1">
-                          <span className="text-xs text-gray-400 block font-normal">Operating District</span>
+                          <span className="text-xs text-gray-400 block font-normal">Operating District &amp; State</span>
                           <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                            {buyerData.district}, Tamil Nadu
+                            {[buyerData.district, buyerData.state].filter(Boolean).join(", ") || "—"}
                           </span>
                         </div>
                       </div>
 
                       {buyerData.address && (
-                        <div className="sm:col-span-2 p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
+                        <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
                           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
@@ -4032,9 +4113,23 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       )}
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="grid grid-cols-1 gap-3 pt-1">
+                      {/* Seller Classification */}
+                      <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                          </svg>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="text-xs text-gray-400 block font-normal">Seller Classification</span>
+                          <span className="text-xs sm:text-sm font-semibold text-gray-900 block">
+                            {selectedSellerTypes.join(", ") || "—"}
+                          </span>
+                        </div>
+                      </div>
                       {/* Business / Farm / Enterprise Name */}
-                      <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
+                      <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
                         <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5" />
@@ -4095,7 +4190,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       })}
 
                       {/* Full Location Details */}
-                      <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs sm:col-span-2">
+                      <div className="p-3.5 rounded-2xl bg-white border border-gray-200/80 flex items-center gap-3 shadow-2xs">
                         <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
@@ -4107,9 +4202,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                           <span className="text-xs sm:text-sm font-semibold text-gray-900 block">
                             {[
                               resolvedSellerData.farmAddress,
-                              resolvedSellerData.village,
                               resolvedSellerData.district,
-                              "Tamil Nadu",
+                              resolvedSellerData.state,
                               resolvedSellerData.pinCode ? `PIN: ${resolvedSellerData.pinCode}` : "",
                             ]
                               .filter(Boolean)

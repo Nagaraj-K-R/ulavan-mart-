@@ -122,7 +122,7 @@ export function getRequiredSellerDocumentTypes(sellerTypes = [], sellerData = {}
   if (hasRole("Farmer")) docKeys.add("LAND_PROOF");
   if (hasRole("Agricultural Producer")) docKeys.add("FPO_CERTIFICATE");
   if (hasRole("Organic Producer")) docKeys.add("ORGANIC_CERTIFICATE");
-  if (hasRole("Other") || customTypes.length > 0) docKeys.add("ID_PROOF");
+  if (customTypes.length > 0) docKeys.add("ID_PROOF");
   if (customTypes.length > 0) docKeys.add("BANK_PASSBOOK");
 
   if (
@@ -137,8 +137,6 @@ export function getRequiredSellerDocumentTypes(sellerTypes = [], sellerData = {}
     hasRole("Raw-Material Provider") ||
     hasRole("Ingredient Producer") ||
     hasRole("Manufacturer") ||
-    hasRole("Other") ||
-    (customTypes.length > 0 && sellerData?.otherIsGst === "Yes") ||
     (hasRole("Agricultural Producer") && sellerData?.fpoIsGst === "Yes")
   ) {
     docKeys.add("GST_CERTIFICATE");

@@ -13,7 +13,6 @@ import {
 import { uploadDocument } from "@/services/onboardingApi";
 import {
   SELLER_DOCUMENT_LABELS,
-  getRequiredSellerDocumentTypes,
 } from "@/hooks/useSellerProfileState";
 
 function formatFileSize(bytes) {
@@ -27,8 +26,6 @@ function formatFileSize(bytes) {
  */
 export default function SellerDocumentsSection({
   documents = {},
-  sellerTypes = [],
-  profile = {},
   onDocumentUploaded,
 }) {
   const [uploadingType, setUploadingType] = useState("");
@@ -37,9 +34,9 @@ export default function SellerDocumentsSection({
   const fileInputRef = useRef(null);
   const targetTypeRef = useRef("BUSINESS_CERTIFICATE");
 
-  const requiredDocKeys = getRequiredSellerDocumentTypes(sellerTypes, profile);
-  const existingDocKeys = Object.keys(documents || {});
-  const slotKeys = Array.from(new Set([...requiredDocKeys, ...existingDocKeys]));
+  const slotKeys = Object.keys(documents || {}).filter(
+    (k) => Boolean(documents[k]?.url || documents[k]?.fileName)
+  );
 
   if (slotKeys.length === 0) {
     return null;

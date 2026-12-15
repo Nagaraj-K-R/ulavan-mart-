@@ -6,7 +6,6 @@ import {
   Eye,
   Pencil,
   Power,
-  Trash2,
   Image as ImageIcon,
   Plus,
   Package,
@@ -48,7 +47,6 @@ export default function ProductTable({
   viewMode = "grid",
   onViewProduct,
   onToggleStatus,
-  onDelete,
 }) {
 
   if (products.length === 0) {
@@ -161,14 +159,6 @@ export default function ProductTable({
                   >
                     <Power className="w-3.5 h-3.5" />
                     <span>{isPublished ? "Deactivate" : "Publish"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete && onDelete(p.id)}
-                    className="p-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
-                    title="Delete product"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -309,16 +299,6 @@ export default function ProductTable({
                       }`}
                     >
                       <Power className="w-3 h-3" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onDelete && onDelete(p.id)}
-                      title="Delete product"
-                      aria-label="Delete product"
-                      className="w-7 h-7 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                    >
-                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 </div>

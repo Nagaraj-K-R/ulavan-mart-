@@ -24,8 +24,9 @@ function mapDbProductToAdminUi(p) {
     UNDER_REVIEW: "Under Review",
     APPROVED: "Approved",
     PUBLISHED: "Published",
+    PAUSED: "Paused",
     REJECTED: "Rejected",
-    INACTIVE: "Inactive",
+    INACTIVE: "Paused",
   };
   const certs = Array.isArray(p.certifications) ? p.certifications : [];
   const certNames = certs.map((c) => c?.certificationName || c?.name).filter(Boolean);
@@ -71,9 +72,7 @@ import ProductsTab from "@/components/admin/tabs/ProductsTab";
 import CategoriesTab from "@/components/admin/tabs/CategoriesTab";
 import SubscriptionsTab from "@/components/admin/tabs/SubscriptionsTab";
 import PaymentsTab from "@/components/admin/tabs/PaymentsTab";
-import ContentTab from "@/components/admin/tabs/ContentTab";
 import HeroBannersTab from "@/components/admin/tabs/HeroBannersTab";
-import ReportsTab from "@/components/admin/tabs/ReportsTab";
 import AuditLogTab from "@/components/admin/tabs/AuditLogTab";
 import SettingsTab from "@/components/admin/tabs/SettingsTab";
 
@@ -368,16 +367,8 @@ function AdminPortalContent() {
             />
           )}
 
-          {activeTab === "content" && (
-            <ContentTab onNotify={showToast} />
-          )}
-
           {activeTab === "heroBanners" && (
             <HeroBannersTab onNotify={showToast} />
-          )}
-
-          {activeTab === "reports" && (
-            <ReportsTab stats={stats} onNotify={showToast} />
           )}
 
           {activeTab === "audit" && (

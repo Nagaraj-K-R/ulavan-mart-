@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FormInput from "@/components/forms/FormInput";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
+import { clearAuthCookies } from "@/services/sessionAuth";
 
 export default function BasicRegistrationPage() {
   const router = useRouter();
@@ -199,6 +200,7 @@ export default function BasicRegistrationPage() {
       sessionStorage.removeItem("ulavan_registered_user");
       localStorage.removeItem("ulavan_registered_user");
       sessionStorage.removeItem("ulavan_user");
+      clearAuthCookies();
       sessionStorage.removeItem("ulavan_latest_app_id");
       localStorage.removeItem("ulavan_onboarding_draft_seller");
       localStorage.removeItem("ulavan_onboarding_draft_buyer");

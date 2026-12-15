@@ -1218,13 +1218,13 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.streetAddress || fullViewSeller.address || "—"}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE]">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase block">District</span>
-                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.district || "—"}</span>
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">State</span>
+                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.state || "Tamil Nadu"}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE]">
-                  <span className="text-[10px] font-bold text-gray-500 uppercase block">Village / Taluk &amp; PIN Code</span>
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">District &amp; PIN Code</span>
                   <span className="font-bold text-gray-900 block mt-0.5">
-                    {[fullViewSeller.village, fullViewSeller.pinCode].filter(Boolean).join(" • ") || "—"}
+                    {[fullViewSeller.district || fullViewSeller.village, fullViewSeller.pinCode].filter(Boolean).join(" • ") || "—"}
                   </span>
                 </div>
               </div>

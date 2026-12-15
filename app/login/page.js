@@ -5,6 +5,7 @@ import AuthLayout from "@/components/auth/AuthLayout";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
+import { syncAuthCookies } from "@/services/sessionAuth";
 
 function LoginContent() {
   const router = useRouter();
@@ -112,6 +113,7 @@ function LoginContent() {
         }
         if (userData && typeof userData === "object") {
           sessionStorage.setItem("ulavan_user", JSON.stringify(userData));
+          syncAuthCookies(userData);
         }
         sessionStorage.removeItem("ulavan_registered_user");
         localStorage.removeItem("ulavan_registered_user");

@@ -250,8 +250,8 @@ export default function PaymentView({
       role: currentRole,
       userAuth,
       amount: effectiveAmount,
-      selectedCategories: isBuyer ? ["Buyer"] : selectedRoles,
-      categories: isBuyer ? ["Buyer"] : selectedRoles,
+      selectedCategories: isBuyer ? (selectedRoles.length > 0 ? selectedRoles : ["Buyer"]) : selectedRoles,
+      categories: isBuyer ? (selectedRoles.length > 0 ? selectedRoles : ["Buyer"]) : selectedRoles,
       onSuccess: async (resultPayload) => {
         setPaymentResult(resultPayload);
 
@@ -497,22 +497,23 @@ export default function PaymentView({
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => {
                     if (typeof window !== "undefined") window.print();
                   }}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-xs font-bold hover:bg-gray-100 transition-colors cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center whitespace-nowrap px-5 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 text-xs font-bold hover:bg-gray-50 transition-colors cursor-pointer"
                 >
                   Download / Print Receipt
                 </button>
-                <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
                   {isUnlockMode ? (
                     <>
                       <Link
                         href="/seller/home"
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[#204732]/30 text-[#204732] hover:bg-[#E8F0E3] text-xs font-bold transition-colors text-center"
+                        style={{ color: "#204732" }}
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center whitespace-nowrap px-5 py-2.5 rounded-xl border border-[#204732]/30 bg-white !text-[#204732] hover:bg-[#E8F0E3] text-xs font-bold transition-colors text-center"
                       >
                         Seller Home
                       </Link>
@@ -520,7 +521,8 @@ export default function PaymentView({
                         href={`/seller/products/add?unlocked=${encodeURIComponent(
                           selectedRoles[0] || ""
                         )}`}
-                        className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] text-white text-xs font-bold shadow-md transition-colors text-center"
+                        style={{ color: "#ffffff" }}
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center whitespace-nowrap px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] !text-white text-xs font-bold shadow-md transition-colors text-center"
                       >
                         Add Product Now &rarr;
                       </Link>
@@ -529,13 +531,15 @@ export default function PaymentView({
                     <>
                       <Link
                         href="/get-started"
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[#204732]/30 text-[#204732] hover:bg-[#E8F0E3] text-xs font-bold transition-colors text-center"
+                        style={{ color: "#204732" }}
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center whitespace-nowrap px-5 py-2.5 rounded-xl border border-[#204732]/30 bg-white !text-[#204732] hover:bg-[#E8F0E3] text-xs font-bold transition-colors text-center"
                       >
                         Role Switcher (Buyer / Seller)
                       </Link>
                       <Link
                         href={isBuyer ? "/buyer" : "/seller/home"}
-                        className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] text-white text-xs font-bold shadow-md transition-colors text-center"
+                        style={{ color: "#ffffff" }}
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center whitespace-nowrap px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] !text-white text-xs font-bold shadow-md transition-colors text-center"
                       >
                         {isBuyer ? "Go to Buyer Dashboard" : "Go to Seller Home"} &rarr;
                       </Link>

@@ -15,6 +15,7 @@ import {
   fetchCurrentUserProfile,
   fetchPaymentHistory,
   fetchLiveMembershipPlans,
+  filterPaymentsByRole,
 } from "@/services/paymentApi";
 import { buildPaymentReceiptPdfBlob } from "@/utils/receiptPdf";
 
@@ -60,7 +61,10 @@ export default function SellerBillingPage() {
       : [];
     setCategorySubscriptions(subs);
 
-    const hist = Array.isArray(histRes?.data) ? histRes.data : [];
+    const hist = filterPaymentsByRole(
+      Array.isArray(histRes?.data) ? histRes.data : [],
+      "SELLER"
+    );
     setDbPaymentHistory(hist);
 
     const sellerObj =

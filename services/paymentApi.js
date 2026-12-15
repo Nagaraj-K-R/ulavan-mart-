@@ -153,6 +153,54 @@ export async function getPaymentHistory() {
 
 export const fetchPaymentHistory = getPaymentHistory;
 
+/**
+ * Classify a payment record as belonging to "BUYER" or "SELLER" so Buyer and
+ * Seller billing views never mix payments for users who hold both roles.
+ */
+export function resolvePaymentPortalRole(payment) {
+  if (!payment || typeof payment !== "object") return "";
+  const explicitRole = String(payment.role || payment.userRole || "")
+    .trim()
+    .toUpperCase();
+  if (explicitRole === "BUYER" || explicitRole === "SELLER") {
+    return explicitRole;
+  }
+
+  const text = `${payment.planId || ""} ${payment.plan || ""} ${
+    payment.description || ""
+  } ${payment.paymentType || ""}`.toLowerCase();
+
+  if (
+    text.includes("buyer") ||
+    text.includes("topup") ||
+    text.includes("access pack") ||
+    text.includes("seller access") ||
+    text.includes("slot") ||
+    text.includes("moq")
+  ) {
+    return "BUYER";
+  }
+
+  if (
+    text.includes("seller") ||
+    text.includes("category") ||
+    text.includes("unlock") ||
+    (Array.isArray(payment.categories) && payment.categories.length > 0) ||
+    Boolean(payment.categoryId)
+  ) {
+    return "SELLER";
+  }
+
+  return "";
+}
+
+export function filterPaymentsByRole(payments, targetRole) {
+  const list = Array.isArray(payments) ? payments : [];
+  const want = String(targetRole || "").trim().toUpperCase();
+  if (want !== "BUYER" && want !== "SELLER") return list;
+  return list.filter((p) => resolvePaymentPortalRole(p) === want);
+}
+
 export async function fetchLiveMembershipPlans() {
   const res = await apiFetch("/api/v1/payments/plans", { method: "GET" });
   const list = Array.isArray(res?.raw?.plans)

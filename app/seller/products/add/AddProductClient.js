@@ -31,6 +31,15 @@ import {
 import { fetchCurrentUserProfile, fetchLiveMembershipPlans } from "@/services/paymentApi";
 import { getSellerCategories } from "@/services/categoryStorage";
 
+const sanitizeWordsOnly = (value) => String(value ?? "").replace(/[0-9]/g, "");
+
+const sanitizeDecimalInput = (value) => {
+  const cleaned = String(value ?? "").replace(/[^0-9.]/g, "");
+  const dotIndex = cleaned.indexOf(".");
+  if (dotIndex === -1) return cleaned;
+  return `${cleaned.slice(0, dotIndex + 1)}${cleaned.slice(dotIndex + 1).replace(/\./g, "")}`;
+};
+
 const WIZARD_STEPS = [
   { id: 1, title: "Product information" },
   { id: 2, title: "Listing & category fields" },
@@ -191,6 +200,7 @@ function AddProductFormContent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const submitLockRef = useRef(false);
+  const isNavigatingToUnlockRef = useRef(false);
 
   const resetAddProductForm = () => {
     setCurrentStep(1);
@@ -202,6 +212,7 @@ function AddProductFormContent() {
     setProductDescription("");
     setImages([]);
     setProductType("");
+    setPrice("");
     setPlaceOfOrigin("");
     setProductionLocation("");
     setMoqQty("");
@@ -260,25 +271,66 @@ function AddProductFormContent() {
       if (catsRes?.success && Array.isArray(catsRes.data)) {
         setDbCategories(catsRes.data);
       }
-      if (unlockedRes?.success) {
-        const ids = Array.isArray(unlockedRes.raw?.categoryIds)
-          ? unlockedRes.raw.categoryIds
-          : Array.isArray(unlockedRes.data)
-          ? unlockedRes.data.map((c) => c.categoryId).filter(Boolean)
-          : [];
-        setUnlockedCategoryIds(ids);
-        const subs = Array.isArray(unlockedRes.raw?.subscriptions) ? unlockedRes.raw.subscriptions : [];
-        if (subs.length > 0 && subs.every((s) => s.isExpired || Number(s.daysRemaining ?? 0) <= 0)) {
-          setIsPlanExpired(true);
-        } else {
-          setIsPlanExpired(false);
-        }
-      }
       const sellerObj =
         sellerRes?.success && sellerRes.data
           ? sellerRes.data.seller || sellerRes.data.profile || sellerRes.data.user || sellerRes.data
           : null;
       const userObj = userRes?.success && userRes.user ? userRes.user : null;
+
+      const ids = unlockedRes?.success
+        ? Array.isArray(unlockedRes.raw?.categoryIds)
+          ? [...unlockedRes.raw.categoryIds]
+          : Array.isArray(unlockedRes.data)
+          ? unlockedRes.data.map((c) => c.categoryId).filter(Boolean)
+          : []
+        : [];
+      const subs =
+        unlockedRes?.success && Array.isArray(unlockedRes.raw?.subscriptions)
+          ? unlockedRes.raw.subscriptions
+          : [];
+
+      const sellerActive =
+        String(sellerObj?.status || "").toUpperCase() === "ACTIVE" ||
+        String(sellerObj?.sellerStatus || "").toUpperCase() === "ACTIVE" ||
+        String(userObj?.sellerStatus || "").toUpperCase() === "ACTIVE" ||
+        Boolean(userObj?.sellerPaid || sellerObj?.paid) ||
+        subs.some((s) => !s.isExpired && Number(s.daysRemaining ?? 1) > 0);
+
+      if (sellerActive) {
+        let catDetails = sellerObj?.categoryDetails || userObj?.sellerData?.categoryDetails || {};
+        if (typeof catDetails === "string") {
+          try {
+            catDetails = JSON.parse(catDetails);
+          } catch {
+            catDetails = {};
+          }
+        }
+        const resolvedId = catDetails?.resolvedCategoryMapping?.resolvedCategoryId;
+        const resolvedName = catDetails?.resolvedCategoryMapping?.resolvedCategoryName;
+        if (resolvedId && !ids.includes(resolvedId)) ids.push(resolvedId);
+        if (resolvedName && !ids.includes(resolvedName)) ids.push(resolvedName);
+
+        const rawTypes = [
+          ...(Array.isArray(sellerObj?.sellerType)
+            ? sellerObj.sellerType
+            : typeof sellerObj?.sellerType === "string"
+            ? [sellerObj.sellerType]
+            : []),
+          ...(Array.isArray(sellerObj?.sellerTypes) ? sellerObj.sellerTypes : []),
+          ...(Array.isArray(userObj?.sellerData?.sellerType) ? userObj.sellerData.sellerType : []),
+          ...(Array.isArray(userObj?.sellerData?.sellerTypes) ? userObj.sellerData.sellerTypes : []),
+        ];
+        rawTypes.forEach((v) => {
+          if (v && String(v).toLowerCase() !== "other" && !ids.includes(v)) ids.push(v);
+        });
+      }
+
+      setUnlockedCategoryIds(ids);
+      if (subs.length > 0 && subs.every((s) => s.isExpired || Number(s.daysRemaining ?? 0) <= 0)) {
+        setIsPlanExpired(true);
+      } else {
+        setIsPlanExpired(false);
+      }
 
       if (sellerObj || userObj) {
         setLiveProfileUser({
@@ -300,9 +352,14 @@ function AddProductFormContent() {
   }, []);
 
   const unlockedCategories = useMemo(() => {
-    const idSet = new Set(unlockedCategoryIds);
+    const idSet = new Set(unlockedCategoryIds.map((v) => String(v || "").toLowerCase()));
     return dbCategories
-      .filter((cat) => idSet.has(cat.id))
+      .filter(
+        (cat) =>
+          idSet.has(String(cat.id || "").toLowerCase()) ||
+          idSet.has(String(cat.name || "").toLowerCase()) ||
+          idSet.has(String(cat.code || "").toLowerCase())
+      )
       .map((cat) => cat.name);
   }, [dbCategories, unlockedCategoryIds]);
 
@@ -355,6 +412,7 @@ function AddProductFormContent() {
 
   const handleProceedToUnlockSubscription = () => {
     if (!pendingUnlockCategory) return;
+    isNavigatingToUnlockRef.current = true;
     if (typeof window !== "undefined") {
       try {
         sessionStorage.setItem(
@@ -388,6 +446,22 @@ function AddProductFormContent() {
     setPendingUnlockCategory(null);
     router.push(`/seller/subscription?unlock=${target}`);
   };
+
+  // Ensure form starts fresh when returning without saving draft (unless unlocking category or editing)
+  useEffect(() => {
+    if (!editId && !unlockedParam && typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem("ulavan_add_product_draft");
+      } catch {
+        // ignore
+      }
+    }
+    return () => {
+      if (!isNavigatingToUnlockRef.current) {
+        resetAddProductForm();
+      }
+    };
+  }, [editId, unlockedParam]);
 
   // Restore draft fields if returning from category unlock on Subscription page
   useEffect(() => {
@@ -441,6 +515,8 @@ function AddProductFormContent() {
         setProductCategory(p.category || "");
         if (p.dynamicFields && typeof p.dynamicFields === "object") {
           setDynamicValues(p.dynamicFields);
+        } else if (p.processing?.dynamicFields && typeof p.processing.dynamicFields === "object") {
+          setDynamicValues(p.processing.dynamicFields);
         }
         setProductSubcategory(p.subcategory || p.productSubcategory || "");
         setProductType(p.productType || "");
@@ -461,19 +537,46 @@ function AddProductFormContent() {
           setMoqQty(p.moq.quantity ? String(p.moq.quantity) : "");
           setMoqUnit(p.moq.unit || "kg");
           setAvailability(p.moq.availability || "");
-          const rawP = p.moq.priceAmount || (typeof p.moq.price === "string" ? p.moq.price.replace(/[^\d.]/g, "") : "");
-          if (rawP) setPrice(String(rawP));
+          const rawP =
+            p.moq.priceAmount ??
+            p.price ??
+            (typeof p.moq.price === "string" ? p.moq.price.replace(/[^\d.]/g, "") : "");
+          if (rawP !== "" && rawP !== null && rawP !== undefined) setPrice(String(rawP));
+        } else if (p.price !== undefined && p.price !== null && p.price !== "") {
+          setPrice(String(p.price));
         }
-        if (p.processing) {
-          setProcessingDetails(p.processing.processingDetails || "");
-          setManufacturingDetails(p.processing.manufacturingDetails || "");
-          setPackagingDetails(p.processing.packagingDetails || "");
+        if (p.processing || p.packaging) {
+          setProcessingDetails(p.processing?.processingDetails || p.processing?.details || "");
+          setManufacturingDetails(p.processing?.manufacturingDetails || p.manufacturing?.details || "");
+          setPackagingDetails(
+            p.processing?.packagingDetails || p.packaging?.details || p.packaging?.type || ""
+          );
         }
         if (Array.isArray(p.specifications) && p.specifications.length > 0) {
           setSpecificationsText(specsArrayToText(p.specifications));
+        } else if (typeof p.specifications === "string" && p.specifications.trim()) {
+          setSpecificationsText(p.specifications);
         }
         if (Array.isArray(p.certifications) && p.certifications.length > 0) {
-          setCertifications(p.certifications);
+          setCertifications(
+            p.certifications.map((c, idx) => {
+              const docUrl = c.documentUrl || c.url || null;
+              const derivedName = docUrl
+                ? decodeURIComponent(String(docUrl).split("/").pop().split("?")[0])
+                : "";
+              return {
+                id: c.id || `c_${Date.now()}_${idx}`,
+                name: c.name || c.certificationName || "",
+                number: c.number || c.certificationNumber || "",
+                authority: c.authority || c.issuingAuthority || "",
+                validFrom: c.validFrom ? String(c.validFrom).slice(0, 10) : "",
+                validUntil: c.validUntil ? String(c.validUntil).slice(0, 10) : "",
+                documentUrl: docUrl,
+                documentName: c.documentName || derivedName,
+                documentUploaded: Boolean(c.documentUploaded || docUrl || c.documentName),
+              };
+            })
+          );
         }
       }
     });
@@ -571,6 +674,18 @@ function AddProductFormContent() {
       setStepError("Product type is required.");
       return false;
     }
+    if (/[0-9]/.test(productType)) {
+      setStepError("Product type must contain words only (no numbers).");
+      return false;
+    }
+    if (placeOfOrigin.trim() && /[0-9]/.test(placeOfOrigin)) {
+      setStepError("Place of origin must contain words only (no numbers).");
+      return false;
+    }
+    if (productionLocation.trim() && /[0-9]/.test(productionLocation)) {
+      setStepError("Production location must contain words only (no numbers).");
+      return false;
+    }
     const numPrice = Number(price);
     if (!price || Number.isNaN(numPrice) || numPrice <= 0) {
       setStepError("Please enter a valid Price (₹).");
@@ -599,6 +714,11 @@ function AddProductFormContent() {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  };
+
+  const handleCancel = () => {
+    resetAddProductForm();
+    router.push("/seller/products");
   };
 
   const handleNext = () => {
@@ -934,7 +1054,7 @@ function AddProductFormContent() {
                     placeholder="e.g. Flour, spice, grain"
                     value={productType}
                     onChange={(e) => {
-                      setProductType(e.target.value);
+                      setProductType(sanitizeWordsOnly(e.target.value));
                       setStepError("");
                     }}
                     className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
@@ -948,14 +1068,13 @@ function AddProductFormContent() {
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#174B35]">₹</span>
                     <input
-                      type="number"
-                      min="1"
-                      step="any"
+                      type="text"
+                      inputMode="decimal"
                       required
                       placeholder="e.g. 120"
                       value={price}
                       onChange={(e) => {
-                        setPrice(e.target.value);
+                        setPrice(sanitizeDecimalInput(e.target.value));
                         setStepError("");
                       }}
                       className="w-full min-w-0 pl-7 pr-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs font-semibold text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
@@ -971,7 +1090,10 @@ function AddProductFormContent() {
                     type="text"
                     placeholder="District or region"
                     value={placeOfOrigin}
-                    onChange={(e) => setPlaceOfOrigin(e.target.value)}
+                    onChange={(e) => {
+                      setPlaceOfOrigin(sanitizeWordsOnly(e.target.value));
+                      setStepError("");
+                    }}
                     className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
                   />
                 </div>
@@ -984,7 +1106,10 @@ function AddProductFormContent() {
                     type="text"
                     placeholder="Farm or production unit"
                     value={productionLocation}
-                    onChange={(e) => setProductionLocation(e.target.value)}
+                    onChange={(e) => {
+                      setProductionLocation(sanitizeWordsOnly(e.target.value));
+                      setStepError("");
+                    }}
                     className="w-full min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
                   />
                 </div>
@@ -997,13 +1122,13 @@ function AddProductFormContent() {
                   </label>
                   <div className="flex gap-2 min-w-0">
                     <input
-                      type="number"
-                      min="1"
+                      type="text"
+                      inputMode="decimal"
                       required
                       placeholder="e.g. 25"
                       value={moqQty}
                       onChange={(e) => {
-                        setMoqQty(e.target.value);
+                        setMoqQty(sanitizeDecimalInput(e.target.value));
                         setStepError("");
                       }}
                       className="flex-1 min-w-0 px-3 py-2 bg-[#F8FAF3] focus:bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E] transition-colors"
@@ -1067,7 +1192,8 @@ function AddProductFormContent() {
               </div>
             </div>
 
-            {/* Category-Specific Fields (exact match to HTML categories) */}
+            {/* Category-Specific Fields (only shown when Admin configured fields for this category) */}
+            {dynamicFormSchema.length > 0 && (
             <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3.5 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E7EEDB]">
                 <div>
@@ -1079,12 +1205,11 @@ function AddProductFormContent() {
                   </p>
                 </div>
                 <span className="text-[10px] font-bold bg-[#ECF9C4] border border-[#C5E37A] text-[#0B3C26] px-2.5 py-0.5 rounded-full">
-                  {categorySpecificFields.length} fields
+                  {dynamicFormSchema.length} fields
                 </span>
               </div>
 
-              {dynamicFormSchema.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {dynamicFormSchema.map((field) => {
                     const val = dynamicValues[field.key] ?? "";
                     const handleFieldChange = (newVal) =>
@@ -1133,8 +1258,8 @@ function AddProductFormContent() {
                     );
                   })}
                 </div>
-              )}
             </div>
+            )}
           </div>
         )}
 
@@ -1366,12 +1491,13 @@ function AddProductFormContent() {
         <div className="bg-white border border-[#DDE7CE] rounded-2xl p-3.5 sm:px-4 sm:py-3 shadow-2xs flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5">
           <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             {currentStep === 1 ? (
-              <Link
-                href="/seller/products"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors text-center"
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-white hover:bg-[#F5F7EC] text-[#0B3C26] border border-[#DDE7CE] text-xs font-bold rounded-xl transition-colors text-center cursor-pointer"
               >
                 Cancel
-              </Link>
+              </button>
             ) : (
               <button
                 type="button"

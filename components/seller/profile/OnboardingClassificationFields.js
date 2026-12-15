@@ -398,11 +398,12 @@ export default function OnboardingClassificationFields({
         </div>
       )}
 
-      {/* 8. Other or Custom Admin Category */}
+      {/* 8. Other or Custom Admin Category (only if Other or fields were filled) */}
       {(hasType("Other") ||
-        customTypes.length > 0 ||
         Boolean(profile.otherSellerName) ||
-        Boolean(profile.otherGstin)) && (
+        Boolean(profile.otherActivity) ||
+        Boolean(profile.otherGstin) ||
+        profile.otherIsGst === "Yes") && (
         <div className="p-3.5 rounded-xl bg-[#F8FAF2] border border-[#DDE7CE] space-y-2.5">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#2D8A3E]">
             {customTypes.length > 0

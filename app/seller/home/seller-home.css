@@ -212,7 +212,7 @@
   width: min(100%, 1500px);
   margin: clamp(48px, 5.5vw, 82px) auto 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(18px, 2.2vw, 36px);
 }
 .scale-item {
@@ -997,7 +997,7 @@
 .laptop-screen{position:relative;z-index:2;aspect-ratio:1.62/1;padding:10px 10px 12px;border:7px solid #15191a;border-bottom-width:10px;border-radius:17px 17px 8px 8px;background:#101314;box-shadow:0 8px 18px rgba(0,0,0,.16)}
 .laptop-camera{position:absolute;z-index:4;top:0;left:50%;width:58px;height:8px;transform:translateX(-50%);background:#090b0b;border-radius:0 0 7px 7px}
 .laptop-app{height:100%;display:flex;overflow:hidden;border-radius:2px;background:#f6f8f8}
-.laptop-sidebar{flex:0 0 38px;display:flex;flex-direction:column;align-items:center;gap:14px;padding:11px 5px;background:#fff;border-right:1px solid #e8ece9}
+.laptop-sidebar,.seller-home-page aside.laptop-sidebar{position:static!important;inset:auto!important;width:38px!important;flex:0 0 38px;display:flex;flex-direction:column;align-items:center;gap:14px;padding:11px 5px;background:#fff;border-right:1px solid #e8ece9;color:inherit}
 .mini-brand{width:19px;height:19px;display:grid;place-items:center;border-radius:5px;background:#e8f2d9;color:#277e24;font-size:11px;font-weight:900}
 .laptop-sidebar i{width:11px;height:11px;border-radius:50%;background:#e1e6e3}
 .laptop-sidebar i.selected{background:#d8edcf;outline:3px solid #eff7eb}

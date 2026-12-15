@@ -36,6 +36,7 @@ import {
   fetchCurrentUserProfile,
   fetchLiveMembershipPlans,
   fetchPaymentHistory,
+  filterPaymentsByRole,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
 
@@ -91,7 +92,10 @@ function SellerSubscriptionContent() {
       : [];
     setCategorySubscriptions(subs);
 
-    const histRows = Array.isArray(histRes?.data) ? histRes.data : [];
+    const histRows = filterPaymentsByRole(
+      Array.isArray(histRes?.data) ? histRes.data : [],
+      "SELLER"
+    );
     setPaymentCount(histRows.length);
 
     const sellerObj =
@@ -790,7 +794,7 @@ function SellerSubscriptionContent() {
                   {unlockedCategories.map((catName) => (
                     <Link
                       key={catName}
-                      href={`/seller/products/add?unlocked=${encodeURIComponent(catName)}`}
+                      href="/seller/billing"
                       className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#FAFDF8] hover:bg-[#EBF8E1] border border-[#D6E8CA] text-xs font-bold text-[#0B3C26] transition-colors"
                     >
                       <CheckCircle2 className="w-4 h-4 text-[#1B5E3A] shrink-0" />

@@ -4,6 +4,17 @@ import React, { useRef, useState } from "react";
 import { Plus, FileText, CheckCircle2, Trash2, Upload } from "lucide-react";
 import SellerSelect from "../../ui/SellerSelect";
 
+const getLocalTodayDateString = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const sanitizeDigitsOnly = (value) => String(value ?? "").replace(/[^0-9]/g, "");
+const sanitizeWordsOnly = (value) => String(value ?? "").replace(/[0-9]/g, "");
+
 export default function CertificationsSection({
   certifications = [],
   onAddCertification,
@@ -13,6 +24,7 @@ export default function CertificationsSection({
 }) {
   const fileInputRefs = useRef({});
   const [certErrors, setCertErrors] = useState({});
+  const todayStr = getLocalTodayDateString();
 
   const handleDocumentUpload = (certId, file) => {
     if (!file) return;
@@ -128,10 +140,11 @@ export default function CertificationsSection({
               </label>
               <input
                 type="text"
-                placeholder="Certificate / licence number"
+                inputMode="numeric"
+                placeholder="Certificate / licence number (numbers only)"
                 value={cert.number}
                 onChange={(e) =>
-                  onUpdateCertification(cert.id, "number", e.target.value)
+                  onUpdateCertification(cert.id, "number", sanitizeDigitsOnly(e.target.value))
                 }
                 className="w-full min-w-0 px-3 py-2 bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E]"
               />
@@ -145,10 +158,10 @@ export default function CertificationsSection({
               </label>
               <input
                 type="text"
-                placeholder="Name of the issuing body"
+                placeholder="Name of the issuing body (words only)"
                 value={cert.authority}
                 onChange={(e) =>
-                  onUpdateCertification(cert.id, "authority", e.target.value)
+                  onUpdateCertification(cert.id, "authority", sanitizeWordsOnly(e.target.value))
                 }
                 className="w-full px-3 py-2 bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E]"
               />
@@ -158,26 +171,56 @@ export default function CertificationsSection({
               <label className="block text-xs font-semibold text-[#3C5840] mb-1">
                 Validity (From · Until)
               </label>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <input
-                  type="date"
-                  aria-label="Valid from"
-                  value={cert.validFrom}
-                  onChange={(e) =>
-                    onUpdateCertification(cert.id, "validFrom", e.target.value)
-                  }
-                  className="w-full px-2.5 py-1.5 bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E]"
-                />
-                <span className="hidden sm:inline text-[#54754B] text-xs">·</span>
-                <input
-                  type="date"
-                  aria-label="Valid until"
-                  value={cert.validUntil}
-                  onChange={(e) =>
-                    onUpdateCertification(cert.id, "validUntil", e.target.value)
-                  }
-                  className="w-full px-2.5 py-1.5 bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div>
+                  <span className="block sm:hidden text-[10px] font-semibold text-[#54754B] mb-0.5">
+                    From (past / today)
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="Valid from"
+                    max={todayStr}
+                    value={cert.validFrom}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val > todayStr) {
+                        setCertErrors((prev) => ({
+                          ...prev,
+                          [cert.id]: "Valid From date must be today or in the past.",
+                        }));
+                        return;
+                      }
+                      setCertErrors((prev) => ({ ...prev, [cert.id]: "" }));
+                      onUpdateCertification(cert.id, "validFrom", val);
+                    }}
+                    className="w-full px-2.5 py-2 sm:py-1.5 bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E]"
+                  />
+                </div>
+                <span className="hidden sm:inline text-[#54754B] text-xs text-center">·</span>
+                <div>
+                  <span className="block sm:hidden text-[10px] font-semibold text-[#54754B] mb-0.5">
+                    Until (today / future)
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="Valid until"
+                    min={todayStr}
+                    value={cert.validUntil}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val < todayStr) {
+                        setCertErrors((prev) => ({
+                          ...prev,
+                          [cert.id]: "Valid Until date must be today or in the future.",
+                        }));
+                        return;
+                      }
+                      setCertErrors((prev) => ({ ...prev, [cert.id]: "" }));
+                      onUpdateCertification(cert.id, "validUntil", val);
+                    }}
+                    className="w-full px-2.5 py-2 sm:py-1.5 bg-white border border-[#D2DFC0] rounded-xl text-xs text-[#0B3C26] focus:outline-none focus:border-[#2D8A3E]"
+                  />
+                </div>
               </div>
             </div>
           </div>

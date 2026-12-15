@@ -12,6 +12,31 @@ const subscribeSession = (callback) => {
   };
 };
 
+export function syncAuthCookies(userData) {
+  if (typeof document === "undefined") return;
+  try {
+    const roleVal = String(
+      userData?.activeRole || userData?.role || "unassigned"
+    )
+      .trim()
+      .toLowerCase();
+    document.cookie = "ulavan_session=1; path=/; SameSite=Lax";
+    document.cookie = `ulavan_role=${encodeURIComponent(roleVal)}; path=/; SameSite=Lax`;
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+export function clearAuthCookies() {
+  if (typeof document === "undefined") return;
+  try {
+    document.cookie = "ulavan_session=; path=/; Max-Age=0; SameSite=Lax";
+    document.cookie = "ulavan_role=; path=/; Max-Age=0; SameSite=Lax";
+  } catch {
+    // ignore cookie errors
+  }
+}
+
 export const defaultSessionUser = {
   name: "",
   username: "",

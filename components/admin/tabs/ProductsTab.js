@@ -28,6 +28,7 @@ import {
   Sparkles,
   LayoutGrid,
   Table2,
+  PauseCircle,
 } from "lucide-react";
 import { getSellerCategories } from "@/services/categoryStorage";
 import { DEFAULT_CORE_CATEGORIES } from "@/data/adminPortalData";
@@ -80,6 +81,7 @@ export const PRODUCT_STATUS_TABS = [
   "Under Review",
   "Approved",
   "Published",
+  "Paused",
   "Draft",
   "Rejected",
   "Inactive",
@@ -208,10 +210,11 @@ export default function ProductsTab({
   const paginatedProducts = sortedProducts.slice(startIndex, startIndex + PAGE_SIZE);
 
   const handleUpdateStatus = async (id, newStatus) => {
-    const backendStatus = String(newStatus || "").trim().toUpperCase().replace(/\s+/g, "_");
+    const normalized = String(newStatus || "").trim().toUpperCase().replace(/\s+/g, "_");
+    const backendStatus = normalized === "PAUSED" ? "INACTIVE" : normalized;
     const res = await updateAdminProductStatus(id, { status: backendStatus }).catch(() => null);
-    if (res && res.success === false) {
-      if (onNotify) onNotify(res.error || "Failed to update product status in database.");
+    if (!res || res.success === false) {
+      if (onNotify) onNotify(res?.error || "Failed to update product status in database.");
       return;
     }
 
@@ -574,14 +577,6 @@ export default function ProductsTab({
               <span className="text-xs font-bold text-[#1D7A47] bg-[#EBF4EC] px-2.5 py-1.5 rounded-full border border-[#D5E6D7] shrink-0">
                 {filteredProducts.length} {filteredProducts.length === 1 ? "Listing" : "Listings"}
               </span>
-              <button
-                type="button"
-                onClick={handleOpenAddModal}
-                className="px-3.5 py-2 rounded-xl bg-[#2B8A56] hover:bg-[#237347] text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create Listing</span>
-              </button>
             </div>
           </div>
 
@@ -594,6 +589,8 @@ export default function ProductsTab({
             <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {paginatedProducts.map((prod) => {
                 const isPublished = prod.status === "Published";
+                const isPaused = prod.status === "Paused";
+                const isApproved = isPublished || isPaused || prod.status === "Approved";
                 const isRejected = prod.status === "Rejected";
                 const displayId = prod.productCode || (prod.id ? String(prod.id).slice(0, 8).toUpperCase() : "—");
                 const thumbUrl =
@@ -631,7 +628,7 @@ export default function ProductsTab({
                                 ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
                                 : prod.status === "Approved"
                                   ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
-                                  : prod.status === "Under Review" || prod.status === "Submitted"
+                                  : prod.status === "Paused" || prod.status === "Under Review" || prod.status === "Submitted"
                                     ? "bg-amber-50 text-amber-700 border border-amber-200"
                                     : "bg-rose-50 text-rose-700 border border-rose-200"
                             }`}
@@ -672,17 +669,6 @@ export default function ProductsTab({
                       className="px-4 pb-4 pt-1 space-y-2.5"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {!autoBotEnabled && !isPublished && (
-                        <button
-                          type="button"
-                          title="Approve & Publish Listing"
-                          onClick={() => handleUpdateStatus(prod.id, "Published")}
-                          className="w-full py-2 px-3 rounded-full bg-[#FACC15] hover:bg-[#EAB308] text-[#111827] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
-                        >
-                          <Check className="w-4 h-4" />
-                          <span>Approve &amp; Publish</span>
-                        </button>
-                      )}
                       <div className="w-full rounded-full bg-[#174B35] p-1 flex items-center justify-between gap-0.5 shadow-sm">
                         <button
                           type="button"
@@ -695,32 +681,30 @@ export default function ProductsTab({
                         </button>
                         <button
                           type="button"
-                          title="Edit Specifications"
-                          onClick={() => handleOpenEdit(prod)}
-                          className="flex-1 px-1.5 py-1.5 rounded-full text-white/90 hover:bg-white hover:text-[#174B35] text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                          title={isApproved ? "Approved (One-time)" : "Approve & Publish Listing"}
+                          disabled={isApproved}
+                          onClick={() => handleUpdateStatus(prod.id, "Published")}
+                          className={`flex-1 px-1.5 py-1.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all whitespace-nowrap ${
+                            isApproved
+                              ? "bg-emerald-600/40 text-emerald-100 cursor-default"
+                              : "text-white/95 hover:bg-[#FACC15] hover:text-[#111827] cursor-pointer"
+                          }`}
                         >
-                          <Edit2 className="w-3 h-3 shrink-0" />
-                          <span>Edit</span>
+                          <Check className="w-3 h-3 shrink-0" />
+                          <span>{isApproved ? "Approved" : "Approve"}</span>
                         </button>
-                        {!autoBotEnabled && !isRejected && (
-                          <button
-                            type="button"
-                            title="Reject Listing"
-                            onClick={() => handleUpdateStatus(prod.id, "Rejected")}
-                            className="flex-1 px-1.5 py-1.5 rounded-full text-rose-200 hover:bg-rose-500 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
-                          >
-                            <X className="w-3 h-3 shrink-0" />
-                            <span>Reject</span>
-                          </button>
-                        )}
                         <button
                           type="button"
-                          title="Remove Listing"
-                          onClick={() => handleRemoveProduct(prod.id)}
-                          className="flex-1 px-1.5 py-1.5 rounded-full text-white/85 hover:bg-red-500 hover:text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                          title={isPaused ? "Paused — Click to Unpause & show on Buyer site" : "Pause Listing (Hide from Buyer site)"}
+                          onClick={() => handleUpdateStatus(prod.id, isPaused ? "Published" : "Paused")}
+                          className={`flex-1 px-1.5 py-1.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
+                            isPaused
+                              ? "bg-amber-500 text-white hover:bg-amber-600"
+                              : "text-amber-200 hover:bg-amber-500 hover:text-white"
+                          }`}
                         >
-                          <Trash2 className="w-3 h-3 shrink-0" />
-                          <span>Delete</span>
+                          <PauseCircle className="w-3 h-3 shrink-0" />
+                          <span>{isPaused ? "Paused" : "Pause"}</span>
                         </button>
                       </div>
                     </div>
@@ -747,6 +731,8 @@ export default function ProductsTab({
                 <tbody className="divide-y divide-gray-100">
                   {paginatedProducts.map((prod) => {
                     const isPublished = prod.status === "Published";
+                    const isPaused = prod.status === "Paused";
+                    const isApproved = isPublished || isPaused || prod.status === "Approved";
                     const isRejected = prod.status === "Rejected";
                     const displayId = prod.productCode || (prod.id ? String(prod.id).slice(0, 8).toUpperCase() : "—");
 
@@ -839,7 +825,7 @@ export default function ProductsTab({
                                 ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
                                 : prod.status === "Approved"
                                   ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
-                                  : prod.status === "Under Review" || prod.status === "Submitted"
+                                  : prod.status === "Paused" || prod.status === "Under Review" || prod.status === "Submitted"
                                     ? "bg-amber-50 text-amber-700 border border-amber-200"
                                     : "bg-rose-50 text-rose-700 border border-rose-200"
                             }`}
@@ -866,42 +852,29 @@ export default function ProductsTab({
 
                             <button
                               type="button"
-                              title="Edit Specifications"
-                              onClick={() => handleOpenEdit(prod)}
-                              className="w-8 h-8 rounded-full bg-blue-50 border border-blue-300 text-blue-700 hover:bg-blue-600 hover:text-white hover:border-blue-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
+                              title={isApproved ? "Approved (One-time)" : "Approve & Publish Listing"}
+                              disabled={isApproved}
+                              onClick={() => handleUpdateStatus(prod.id, "Published")}
+                              className={`w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+                                isApproved
+                                  ? "bg-emerald-100 border-emerald-300 text-emerald-600 cursor-default opacity-60"
+                                  : "bg-[#FACC15] border-[#EAB308] text-[#111827] hover:bg-[#EAB308] cursor-pointer"
+                              }`}
                             >
-                              <Edit2 className="w-3.5 h-3.5" />
+                              <Check className="w-3.5 h-3.5" />
                             </button>
-
-                            {!autoBotEnabled && !isPublished && (
-                              <button
-                                type="button"
-                                title="Approve & Publish Listing"
-                                onClick={() => handleUpdateStatus(prod.id, "Published")}
-                                className="w-8 h-8 rounded-full bg-[#FACC15] border border-[#EAB308] text-[#111827] hover:bg-[#EAB308] shadow-xs flex items-center justify-center transition-colors cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            {!autoBotEnabled && !isRejected && (
-                              <button
-                                type="button"
-                                title="Reject Listing"
-                                onClick={() => handleUpdateStatus(prod.id, "Rejected")}
-                                className="w-8 h-8 rounded-full bg-rose-100 border border-rose-300 text-rose-700 hover:bg-rose-600 hover:text-white hover:border-rose-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            )}
 
                             <button
                               type="button"
-                              title="Remove Listing"
-                              onClick={() => handleRemoveProduct(prod.id)}
-                              className="w-8 h-8 rounded-full bg-red-50 border border-red-300 text-red-600 hover:bg-red-600 hover:text-white hover:border-red-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
+                              title={isPaused ? "Paused — Click to Unpause & show on Buyer site" : "Pause Listing (Hide from Buyer site)"}
+                              onClick={() => handleUpdateStatus(prod.id, isPaused ? "Published" : "Paused")}
+                              className={`w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition-colors cursor-pointer ${
+                                isPaused
+                                  ? "bg-amber-500 border-amber-600 text-white hover:bg-amber-600"
+                                  : "bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-500 hover:text-white hover:border-amber-500"
+                              }`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <PauseCircle className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </td>
@@ -1164,65 +1137,45 @@ export default function ProductsTab({
             </div>
 
             {/* Administrative Action Bar inside the Full Card */}
-            <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2">
+            <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-end gap-2 text-xs">
+              {!["Published", "Paused", "Approved"].includes(fullViewProduct.status) && (
                 <button
                   type="button"
                   onClick={() => {
-                    handleRemoveProduct(fullViewProduct.id);
+                    handleUpdateStatus(fullViewProduct.id, "Published");
                   }}
-                  className="px-3 py-2 rounded-xl text-red-600 hover:bg-red-50 font-bold border border-red-200 transition-colors cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Remove Listing</span>
+                  <Check className="w-4 h-4" />
+                  <span>Approve &amp; Publish</span>
                 </button>
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleOpenEdit(fullViewProduct);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit Details</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  handleUpdateStatus(
+                    fullViewProduct.id,
+                    fullViewProduct.status === "Paused" ? "Published" : "Paused"
+                  );
+                }}
+                className={`px-4 py-2 rounded-xl font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  fullViewProduct.status === "Paused"
+                    ? "bg-amber-500 hover:bg-amber-600 text-white border-amber-600"
+                    : "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
+                }`}
+              >
+                <PauseCircle className="w-4 h-4" />
+                <span>{fullViewProduct.status === "Paused" ? "Unpause (Resume)" : "Pause"}</span>
+              </button>
 
-              <div className="flex items-center gap-2">
-                {!autoBotEnabled && fullViewProduct.status !== "Published" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleUpdateStatus(fullViewProduct.id, "Published");
-                    }}
-                    className="flex-1 sm:flex-initial px-5 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Allow &amp; Publish to Buyers</span>
-                  </button>
-                )}
-
-                {!autoBotEnabled && fullViewProduct.status !== "Rejected" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleUpdateStatus(fullViewProduct.id, "Rejected");
-                    }}
-                    className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 transition-colors cursor-pointer"
-                  >
-                    Reject
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setFullViewProduct(null)}
-                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold cursor-pointer"
-                >
-                  Close
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setFullViewProduct(null)}
+                className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold cursor-pointer"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

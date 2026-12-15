@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { clearAuthCookies, syncAuthCookies } from "@/services/sessionAuth";
 import {
   Home,
   LayoutDashboard,
@@ -56,6 +57,7 @@ export default function SellerTopNav({
       localStorage.removeItem("ulavan_auth_token");
       localStorage.removeItem("ulavan_registered_user");
       localStorage.removeItem("token");
+      clearAuthCookies();
     }
     setProfileOpen(false);
     router.push("/login");
@@ -79,6 +81,9 @@ export default function SellerTopNav({
       } catch {
         // ignore
       }
+    }
+    if (isBuyerReady) {
+      syncAuthCookies({ role: "buyer" });
     }
     setProfileOpen(false);
     router.push(isBuyerReady ? "/buyer" : "/onboarding?role=buyer&step=1");
@@ -137,10 +142,11 @@ export default function SellerTopNav({
                   <Link
                     key={item.href}
                     href={item.href}
+                    style={{ color: active ? "#ffffff" : "#3C5840" }}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-bold transition-all whitespace-nowrap ${
                       active
-                        ? "bg-[#11472C] text-white shadow-xs"
-                        : "text-[#3C5840] hover:text-[#11472C] hover:bg-white/80"
+                        ? "bg-[#11472C] !text-white shadow-xs"
+                        : "!text-[#3C5840] hover:!text-[#11472C] hover:bg-white/80"
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -231,9 +237,6 @@ export default function SellerTopNav({
                   <div className="px-3 py-2.5 border-b border-[#EEF5EA] mb-1">
                     <div className="text-sm font-extrabold text-[#0B311E] truncate">
                       {sellerName}
-                    </div>
-                    <div className="text-[11.5px] font-semibold text-[#586B5E] truncate">
-                      {sellerType} Account
                     </div>
                   </div>
 

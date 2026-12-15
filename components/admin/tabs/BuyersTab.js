@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Search, ListFilter, Users, Eye, X, Phone, MapPin, CreditCard, Building2, CheckCircle2, XCircle, ShieldCheck, ChevronRight, ChevronDown } from "lucide-react";
+import { Search, ListFilter, Users, Eye, X, Phone, MapPin, CreditCard, Building2, CheckCircle2, XCircle, AlertCircle, ShieldCheck, ChevronRight, ChevronDown } from "lucide-react";
 import { updateBuyerStatus, resolveBuyerCategoryRequest } from "@/services/adminApi";
 
 export const TAMIL_NADU_DISTRICTS = [
@@ -117,44 +117,106 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
     }
   };
 
-  const handleResolveBuyerOther = async (buyer, action) => {
+  const [resolvingBuyerOtherId, setResolvingBuyerOtherId] = useState(null);
+  const [buyerApprovalPopup, setBuyerApprovalPopup] = useState(null);
+
+  const openBuyerOtherConfirmPopup = (buyer, action) => {
     const reqName =
       buyer.categoryRequest?.requestedName ||
       buyer.otherCategoryRequest?.requestedName ||
       buyer.businessName ||
       "Custom Buyer Classification";
-    const res = await resolveBuyerCategoryRequest(buyer.id, {
+    const reqDesc =
+      buyer.categoryRequest?.description || buyer.otherCategoryRequest?.description || "";
+    setBuyerApprovalPopup({
+      mode: "confirm",
       action,
-      requestId: buyer.categoryRequest?.id,
-      categoryName: reqName,
-      description: buyer.categoryRequest?.description || buyer.otherCategoryRequest?.description || "",
-    }).catch(() => null);
-    if (res?.success) {
-      const nextStatus = action === "REJECT" ? "Rejected" : "Approved";
-      const nextReqStatus = action === "REJECT" ? "REJECTED" : "APPROVED_NEW";
-      setBuyers((prev) =>
-        prev.map((b) =>
-          b.id === buyer.id
-            ? {
-                ...b,
-                status: nextStatus,
-                buyerType: res.data?.category?.name || b.buyerType,
-                categoryRequest: b.categoryRequest ? { ...b.categoryRequest, status: nextReqStatus } : null,
-              }
-            : b
-        )
-      );
-      if (fullViewBuyer?.id === buyer.id) {
-        setFullViewBuyer((p) => ({
-          ...p,
-          status: nextStatus,
-          buyerType: res.data?.category?.name || p.buyerType,
-          categoryRequest: p.categoryRequest ? { ...p.categoryRequest, status: nextReqStatus } : null,
-        }));
+      buyer,
+      reqName,
+      reqDesc,
+      message: "",
+    });
+  };
+
+  const handleResolveBuyerOther = async (buyer, action) => {
+    if (resolvingBuyerOtherId) return;
+    setResolvingBuyerOtherId(buyer.id);
+    try {
+      const reqName =
+        buyer.categoryRequest?.requestedName ||
+        buyer.otherCategoryRequest?.requestedName ||
+        buyer.businessName ||
+        "Custom Buyer Classification";
+      const reqDesc =
+        buyer.categoryRequest?.description || buyer.otherCategoryRequest?.description || "";
+      const res = await resolveBuyerCategoryRequest(buyer.id, {
+        action,
+        requestId: buyer.categoryRequest?.id,
+        categoryName: reqName,
+        description: reqDesc,
+        ...(action === "CREATE_NEW" ? { subcategories: [reqName] } : {}),
+      }).catch((err) => ({ success: false, error: err?.message || "Network error" }));
+      if (res?.success) {
+        const nextStatus = action === "REJECT" ? "Rejected" : "Approved";
+        const nextReqStatus = action === "REJECT" ? "REJECTED" : "APPROVED_NEW";
+        const resolvedCatName = res.data?.category?.name || reqName;
+        setBuyers((prev) =>
+          prev.map((b) =>
+            b.id === buyer.id
+              ? {
+                  ...b,
+                  status: nextStatus,
+                  buyerType: resolvedCatName || b.buyerType,
+                  categoryRequest: b.categoryRequest
+                    ? { ...b.categoryRequest, status: nextReqStatus, resolvedCategoryName: resolvedCatName }
+                    : { requestedName: reqName, description: reqDesc, status: nextReqStatus, resolvedCategoryName: resolvedCatName },
+                }
+              : b
+          )
+        );
+        if (fullViewBuyer?.id === buyer.id) {
+          setFullViewBuyer((p) => ({
+            ...p,
+            status: nextStatus,
+            buyerType: resolvedCatName || p.buyerType,
+            categoryRequest: p.categoryRequest
+              ? { ...p.categoryRequest, status: nextReqStatus, resolvedCategoryName: resolvedCatName }
+              : { requestedName: reqName, description: reqDesc, status: nextReqStatus, resolvedCategoryName: resolvedCatName },
+          }));
+        }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("ulavan_categories_updated"));
+          try {
+            localStorage.setItem("ulavan_categories_sync_ts", String(Date.now()));
+          } catch {}
+        }
+        if (onNotify) onNotify(res.message || `Buyer custom request ${nextStatus.toLowerCase()} and saved to database.`);
+        setBuyerApprovalPopup({
+          mode: "success",
+          action,
+          buyer,
+          reqName: resolvedCatName,
+          reqDesc,
+          message:
+            res.message ||
+            (action === "REJECT"
+              ? `Custom request "${reqName}" declined.`
+              : `Approved! Buyer category "${resolvedCatName}" saved and Buyer can now proceed to payment.`),
+        });
+      } else {
+        const errMsg = res?.error || res?.message || "Failed to resolve buyer classification request.";
+        if (onNotify) onNotify(errMsg);
+        setBuyerApprovalPopup({
+          mode: "error",
+          action,
+          buyer,
+          reqName,
+          reqDesc,
+          message: errMsg,
+        });
       }
-      if (onNotify) onNotify(res.message || `Buyer custom request ${nextStatus.toLowerCase()}.`);
-    } else if (onNotify) {
-      onNotify(res?.error || "Failed to resolve buyer classification request.");
+    } finally {
+      setResolvingBuyerOtherId(null);
     }
   };
 
@@ -735,15 +797,17 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => handleResolveBuyerOther(fullViewBuyer, "CREATE_NEW")}
-                      className="px-3 py-1.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold cursor-pointer"
+                      disabled={resolvingBuyerOtherId === fullViewBuyer.id}
+                      onClick={() => openBuyerOtherConfirmPopup(fullViewBuyer, "CREATE_NEW")}
+                      className="px-3 py-1.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] disabled:opacity-60 text-white font-bold cursor-pointer"
                     >
-                      Approve &amp; Create New Category
+                      {resolvingBuyerOtherId === fullViewBuyer.id ? "Saving..." : "Approve & Create New Category"}
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleResolveBuyerOther(fullViewBuyer, "REJECT")}
-                      className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold cursor-pointer"
+                      disabled={resolvingBuyerOtherId === fullViewBuyer.id}
+                      onClick={() => openBuyerOtherConfirmPopup(fullViewBuyer, "REJECT")}
+                      className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 disabled:opacity-60 text-red-700 border border-red-200 font-bold cursor-pointer"
                     >
                       Decline Request
                     </button>
@@ -797,6 +861,99 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Centered Confirmation / Result Popup for Custom Buyer Classification */}
+      {buyerApprovalPopup && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-gray-200 shadow-2xl p-6 space-y-4 text-center animate-in fade-in zoom-in-95 duration-150">
+            <div
+              className={`w-12 h-12 rounded-full mx-auto flex items-center justify-center ${
+                buyerApprovalPopup.mode === "error"
+                  ? "bg-red-100 text-red-600"
+                  : buyerApprovalPopup.action === "REJECT" && buyerApprovalPopup.mode === "confirm"
+                    ? "bg-amber-100 text-amber-700"
+                    : "bg-emerald-100 text-[#174B35]"
+              }`}
+            >
+              {buyerApprovalPopup.mode === "error" ? (
+                <AlertCircle className="w-6 h-6" />
+              ) : (
+                <CheckCircle2 className="w-6 h-6" />
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-extrabold text-gray-900">
+                {buyerApprovalPopup.mode === "confirm"
+                  ? buyerApprovalPopup.action === "REJECT"
+                    ? "Decline Buyer Classification?"
+                    : "Approve Buyer Classification?"
+                  : buyerApprovalPopup.mode === "success"
+                    ? "Action Completed"
+                    : "Action Failed"}
+              </h3>
+              {buyerApprovalPopup.mode === "confirm" ? (
+                <div className="text-xs sm:text-sm text-gray-600 space-y-1">
+                  <p>
+                    Buyer: <strong className="text-gray-900">{buyerApprovalPopup.buyer?.businessName || buyerApprovalPopup.buyer?.name}</strong>
+                  </p>
+                  <p>
+                    Proposed Category: <strong className="text-[#174B35]">{buyerApprovalPopup.reqName}</strong>
+                  </p>
+                  {buyerApprovalPopup.reqDesc && (
+                    <p className="text-gray-500">Description: {buyerApprovalPopup.reqDesc}</p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                  {buyerApprovalPopup.message}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-center gap-2.5 pt-2">
+              {buyerApprovalPopup.mode === "confirm" ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={Boolean(resolvingBuyerOtherId)}
+                    onClick={() => setBuyerApprovalPopup(null)}
+                    className="px-4 py-2 rounded-xl border border-gray-300 text-gray-700 text-xs sm:text-sm font-bold hover:bg-gray-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(resolvingBuyerOtherId)}
+                    onClick={() =>
+                      handleResolveBuyerOther(buyerApprovalPopup.buyer, buyerApprovalPopup.action)
+                    }
+                    className={`px-5 py-2 rounded-xl text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer disabled:opacity-60 ${
+                      buyerApprovalPopup.action === "REJECT"
+                        ? "bg-red-600 hover:bg-red-700"
+                        : "bg-[#174B35] hover:bg-[#103A29]"
+                    }`}
+                  >
+                    {resolvingBuyerOtherId
+                      ? "Saving..."
+                      : buyerApprovalPopup.action === "REJECT"
+                        ? "Confirm Decline"
+                        : "Confirm & Approve"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setBuyerApprovalPopup(null)}
+                  className="px-6 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  OK
+                </button>
+              )}
             </div>
           </div>
         </div>

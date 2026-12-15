@@ -1,8 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import Link from "next/link";
-import { Plus } from "lucide-react";
 import DashboardMetricCards from "@/components/seller/dashboard/DashboardMetricCards";
 import PerformanceChartCard from "@/components/seller/dashboard/PerformanceChartCard";
 import ProductStatusGrid from "@/components/seller/dashboard/ProductStatusGrid";
@@ -122,14 +120,6 @@ export default function SellerDashboardClient() {
             Here&apos;s what&apos;s happening with your account today
           </p>
         </div>
-
-        <Link
-          href="/seller/products/add"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#11472C] hover:bg-[#0B311E] text-white text-xs sm:text-sm font-bold shadow-xs transition-colors shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4 text-[#D4F54A]" />
-          <span>Add Product</span>
-        </Link>
       </div>
 
       {/* 4 Pastel KPI Metric Cards */}

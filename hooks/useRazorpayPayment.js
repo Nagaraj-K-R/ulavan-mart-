@@ -336,9 +336,9 @@ export function useRazorpayPayment() {
         }
         rzp.open();
       } catch (err) {
-        console.error("[PAYMENT ERROR] Initiation failed:", err);
         const errMsg =
-          err.message || "An unexpected error occurred while preparing payment.";
+          err?.message || "An unexpected error occurred while preparing payment.";
+        console.warn("[PAYMENT] Initiation blocked/failed:", errMsg);
         setError(errMsg);
         setIsProcessing(false);
         if (onFailure) {
