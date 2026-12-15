@@ -221,6 +221,7 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
   const categoryIds = await resolveCategoryIds(rawCategoryInput, activeCategories);
 
   // Common location fields
+  const state = profile.state ? String(profile.state).trim() : null;
   const district = profile.district ? String(profile.district).trim() : null;
   const village = profile.village ? String(profile.village).trim() : null;
   const pinCode = profile.pinCode || profile.pincode ? String(profile.pinCode || profile.pincode).trim() : null;
@@ -325,10 +326,14 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
   if (aadhaarNumber) {
     categoryDetails.aadhaarNumber = aadhaarNumber;
   }
+  if (state) {
+    categoryDetails.state = state;
+  }
 
   return {
     sellerType: categoryIds,
     businessName,
+    state,
     district: district || 'Not specified',
     village,
     pinCode,
@@ -628,11 +633,16 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
   if (aadhaarNumber) {
     categoryDetails.aadhaarNumber = aadhaarNumber;
   }
+  const stateVal = profile.state ? String(profile.state).trim() : null;
+  if (stateVal) {
+    categoryDetails.state = stateVal;
+  }
 
   return {
     buyerCategoryId,
     buyerType,
     businessName: resolvedBusinessName,
+    state: stateVal,
     district: district || 'Not specified',
     city,
     pinCode,

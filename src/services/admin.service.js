@@ -1306,6 +1306,8 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
     });
 
     await syncSellerApplicationCategoryResolution(userId, targetCategory);
+    await applicationRepository.promotePendingApplication(userId, 'SELLER', 'APPROVED').catch(() => {});
+    await userRepository.update(userId, { sellerOnboarded: true, sellerStatus: 'Approved' }).catch(() => {});
     const updatedSeller = await profileRepository.updateSellerById(existingSeller.id, {
       sellerType: mappedSellerTypes,
       status: 'Approved',
@@ -1321,6 +1323,9 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
         },
       },
     });
+
+    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
+    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
 
     return {
       action: 'MAP_EXISTING',
@@ -1369,7 +1374,7 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
         subcategories: parsedSubcategories,
         requiredDocuments: Array.isArray(payload.requiredDocuments) && payload.requiredDocuments.length > 0
           ? payload.requiredDocuments
-          : [{ id: 'ID_PROOF', label: 'Aadhaar / PAN / Identity Proof', required: false }],
+          : [],
         formSchema: Array.isArray(payload.formSchema) ? payload.formSchema : [],
         onboardingSchema: Array.isArray(payload.onboardingSchema) ? payload.onboardingSchema : [],
         isActive: true,
@@ -1397,6 +1402,8 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
     });
 
     await syncSellerApplicationCategoryResolution(userId, createdCategory);
+    await applicationRepository.promotePendingApplication(userId, 'SELLER', 'APPROVED').catch(() => {});
+    await userRepository.update(userId, { sellerOnboarded: true, sellerStatus: 'Approved' }).catch(() => {});
     const updatedSeller = await profileRepository.updateSellerById(existingSeller.id, {
       sellerType: nextSellerTypes,
       status: 'Approved',
@@ -1411,6 +1418,9 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
         },
       },
     });
+
+    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
+    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
 
     return {
       action: 'CREATE_NEW',
@@ -1535,6 +1545,9 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
       },
     });
 
+    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
+    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
+
     return {
       action: 'MAP_EXISTING',
       categoryRequest: resolvedReq,
@@ -1551,23 +1564,32 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
       throw err;
     }
 
-    const createdCategory = await categoryService.createCategoryService(
-      {
-        name: newName,
-        code: newName,
-        description: String(payload.description || catRequest.description || '').trim(),
-        planId: payload.planId || 'BUYER_ANNUAL',
-        isActive: true,
-      },
-      'buyer'
-    );
+    const existingDup = await categoryRepository.findDuplicateCategory({
+      name: newName,
+      role: 'buyer',
+    });
+
+    const createdCategory = existingDup
+      ? existingDup
+      : await categoryService.createCategoryService(
+          {
+            name: newName,
+            code: newName,
+            description: String(payload.description || catRequest.description || '').trim(),
+            planId: payload.planId || 'BUYER_ANNUAL',
+            isActive: true,
+          },
+          'buyer'
+        );
 
     const approvalRemark =
       String(payload.comments || '').trim() ||
-      `New buyer classification "${createdCategory.name}" approved and created. Profile approved for payment.`;
+      (existingDup
+        ? `Custom buyer classification "${catRequest.requestedName}" matched to existing category "${createdCategory.name}". Profile approved for payment.`
+        : `New buyer classification "${createdCategory.name}" approved and created. Profile approved for payment.`);
 
     const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
-      status: 'APPROVED_NEW',
+      status: existingDup ? 'MAPPED_EXISTING' : 'APPROVED_NEW',
       resolvedCategoryId: createdCategory.id,
       resolvedCategoryName: createdCategory.name,
       adminNotes: approvalRemark,
@@ -1589,6 +1611,9 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
         },
       },
     });
+
+    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
+    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
 
     return {
       action: 'CREATE_NEW',

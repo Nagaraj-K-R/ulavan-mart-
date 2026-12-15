@@ -76,10 +76,41 @@ export const getUnlockedCategories = async (req, res) => {
       requireSellerOnboarded: true,
     });
 
-    const [unlocked, subscriptions] = await Promise.all([
+    let [unlocked, subscriptions] = await Promise.all([
       sellerCategoryAccessRepo.findActiveBySellerId(authUser.id),
       sellerCategoryAccessRepo.findAllWithExpiryBySellerId(authUser.id),
     ]);
+
+    // Auto-heal: if seller already paid / is active but seller_category_access is empty (e.g. "Other" mapped category),
+    // backfill from seller_profiles.sellerType and resolvedCategoryMapping.
+    if (unlocked.length === 0 && authUser.sellerPaid) {
+      const sellerProfile = await profileRepository.findSellerByUserId(authUser.id).catch(() => null);
+      const catDetails =
+        sellerProfile?.categoryDetails && typeof sellerProfile.categoryDetails === 'object'
+          ? sellerProfile.categoryDetails
+          : {};
+      const resolvedId = catDetails?.resolvedCategoryMapping?.resolvedCategoryId;
+      const profileTypes = Array.isArray(sellerProfile?.sellerType) ? sellerProfile.sellerType : [];
+      const candidateIds = Array.from(
+        new Set(
+          [resolvedId, ...profileTypes].filter(
+            (v) => typeof v === 'string' && v.trim() && v.trim().toUpperCase() !== 'OTHER'
+          )
+        )
+      ).filter((v) => v.startsWith('cat_'));
+      if (candidateIds.length > 0) {
+        await sellerCategoryAccessRepo.grantCategoryAccess({
+          sellerId: authUser.id,
+          categoryIds: candidateIds,
+          durationDays: 365,
+        }).catch(() => {});
+        [unlocked, subscriptions] = await Promise.all([
+          sellerCategoryAccessRepo.findActiveBySellerId(authUser.id),
+          sellerCategoryAccessRepo.findAllWithExpiryBySellerId(authUser.id),
+        ]);
+      }
+    }
+
     return res.status(200).json({
       success: true,
       data: unlocked,

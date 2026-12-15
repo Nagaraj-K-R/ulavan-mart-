@@ -94,9 +94,32 @@ const activateSellerPlanAccess = async (userId, paymentRecord, confirmedPaymentI
   const breakdownItems = Array.isArray(paymentRecord.metadata?.breakdown)
     ? paymentRecord.metadata.breakdown
     : [];
-  const paidCategoryIds = breakdownItems
+  let paidCategoryIds = breakdownItems
     .map((item) => item.id)
     .filter((id) => typeof id === 'string' && id.startsWith('cat_'));
+
+  if (paidCategoryIds.length === 0) {
+    const metaCats = Array.isArray(paymentRecord.metadata?.categories)
+      ? paymentRecord.metadata.categories
+      : [];
+    const sellerProfile = await profileRepository.findSellerByUserId(userId).catch(() => null);
+    const resolvedId = sellerProfile?.categoryDetails?.resolvedCategoryMapping?.resolvedCategoryId;
+    const profileCats = Array.isArray(sellerProfile?.sellerType) ? sellerProfile.sellerType : [];
+    const candidateTokens = [...metaCats, resolvedId, ...profileCats]
+      .filter((v) => typeof v === 'string' && v.trim() && v.trim().toUpperCase() !== 'OTHER');
+    if (candidateTokens.length > 0) {
+      const allCats = await categoryRepository.findAllActiveWithPlans().catch(() => []);
+      const normSet = new Set(candidateTokens.map((t) => String(t).trim().toLowerCase()));
+      paidCategoryIds = allCats
+        .filter(
+          (c) =>
+            normSet.has(String(c.id || '').toLowerCase()) ||
+            normSet.has(String(c.name || '').toLowerCase()) ||
+            normSet.has(String(c.code || '').toLowerCase())
+        )
+        .map((c) => c.id);
+    }
+  }
 
   if (paidCategoryIds.length > 0) {
     await sellerCategoryAccessRepo.grantCategoryAccess({
@@ -318,8 +341,43 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
         throw error;
       }
 
-      const latestCategoryRequest = await categoryRequestRepository.findLatestByUserId(userId);
+      const [latestCategoryRequest, buyerProfileSnapshot] = await Promise.all([
+        categoryRequestRepository.findLatestByUserId(userId),
+        profileRepository.findBuyerByUserId(userId),
+      ]);
+      let buyerResolvedAlready =
+        Boolean(buyerProfileSnapshot?.categoryDetails?.resolvedCategoryMapping?.resolvedCategoryId) &&
+        String(buyerProfileSnapshot?.buyerType || '').trim().toUpperCase() !== 'OTHER';
+
       if (
+        !buyerResolvedAlready &&
+        String(latestCategoryRequest?.status || '').toUpperCase() === 'PENDING' &&
+        String(latestCategoryRequest?.businessContext?.role || '').toUpperCase() !== 'SELLER' &&
+        buyerState.buyerApproved
+      ) {
+        const reqCatName = String(latestCategoryRequest?.requestedName || '').trim();
+        const existingBuyerCat = reqCatName
+          ? await categoryRepository.findDuplicateCategory({ name: reqCatName, role: 'buyer' }).catch(() => null)
+          : null;
+        if (existingBuyerCat) {
+          await categoryRequestRepository.resolveById(latestCategoryRequest.id, {
+            status: 'APPROVED_NEW',
+            resolvedCategoryId: existingBuyerCat.id,
+            resolvedCategoryName: existingBuyerCat.name,
+            adminNotes: 'Auto-linked to approved buyer category.',
+            resolvedBy: 'system',
+          }).catch(() => {});
+          await profileRepository.updateBuyerById(buyerProfileSnapshot.id, {
+            buyerCategoryId: existingBuyerCat.id,
+            buyerType: existingBuyerCat.name,
+            status: 'Approved',
+          }).catch(() => {});
+          buyerResolvedAlready = true;
+        }
+      }
+
+      if (
+        !buyerResolvedAlready &&
         String(latestCategoryRequest?.status || '').toUpperCase() === 'PENDING' &&
         String(latestCategoryRequest?.businessContext?.role || '').toUpperCase() !== 'SELLER'
       ) {
@@ -339,6 +397,15 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
       throw error;
     }
 
+    const buyerCatSnapshot = await profileRepository.findBuyerByUserId(userId).catch(() => null);
+    const resolvedBuyerCategories = Array.isArray(categories) && categories.length > 0
+      ? categories
+      : [
+          buyerCatSnapshot?.categoryDetails?.resolvedCategoryMapping?.resolvedCategoryName ||
+            buyerCatSnapshot?.buyerType ||
+            'Buyer',
+        ].filter(Boolean);
+
     const receipt = `rcpt_${userId.slice(0, 8)}_${Date.now()}`;
     let order;
     try {
@@ -351,6 +418,7 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
           planId: plan.id,
           planName: plan.name,
           role: plan.role,
+          categories: resolvedBuyerCategories.join(', '),
         },
       });
     } catch (rzpErr) {
@@ -372,6 +440,11 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
       plan: plan.name,
       planId: plan.id,
       status: 'CREATED',
+      metadata: {
+        categories: resolvedBuyerCategories,
+        buyerCategoryId: buyerCatSnapshot?.buyerCategoryId || null,
+        buyerType: buyerCatSnapshot?.buyerType || null,
+      },
     });
 
     return {
@@ -411,18 +484,28 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     throw error;
   }
 
-  // Block checkout if seller still has an unresolved "Other" custom classification request
-  const [sellerProfileSnapshot, latestCategoryRequest] = await Promise.all([
+  // Block checkout only if seller still has an unresolved SELLER "Other" custom classification request
+  const [sellerProfileSnapshot, latestSellerCategoryRequest] = await Promise.all([
     profileRepository.findSellerByUserId(userId),
-    categoryRequestRepository.findLatestByUserId(userId),
+    categoryRequestRepository.findLatestSellerByUserId(userId),
   ]);
+  const latestCatReqStatus = String(latestSellerCategoryRequest?.status || '').toUpperCase();
+  const latestCatReqResolved =
+    (latestCatReqStatus === 'APPROVED_NEW' || latestCatReqStatus === 'MAPPED_EXISTING') &&
+    Boolean(
+      latestSellerCategoryRequest?.resolvedCategoryId ||
+        latestSellerCategoryRequest?.resolvedCategoryName
+    );
+  const sellerResolvedAlready = Boolean(
+    sellerProfileSnapshot?.categoryDetails?.resolvedCategoryMapping?.resolvedCategoryId ||
+      latestCatReqResolved
+  );
   const hasUnresolvedOtherToken =
+    !sellerResolvedAlready &&
     Array.isArray(sellerProfileSnapshot?.sellerType) &&
     sellerProfileSnapshot.sellerType.some((t) => String(t).trim().toUpperCase() === 'OTHER');
-  if (
-    hasUnresolvedOtherToken ||
-    String(latestCategoryRequest?.status || '').toUpperCase() === 'PENDING'
-  ) {
+  const isSellerCatReqPending = !sellerResolvedAlready && latestCatReqStatus === 'PENDING';
+  if (hasUnresolvedOtherToken || isSellerCatReqPending) {
     const error = new Error(
       'Your custom classification request is still awaiting Admin review before payment.'
     );
@@ -455,11 +538,26 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     }
   }
 
-  // Fallback from authoritative resolved seller_profiles.sellerType if request passed raw strings
-  if (targetCategories.length === 0 && Array.isArray(sellerProfileSnapshot?.sellerType)) {
-    targetCategories = sellerProfileSnapshot.sellerType.filter(
-      (t) => String(t).trim().toUpperCase() !== 'OTHER'
-    );
+  // Strip unresolved "OTHER" tokens and fall back to resolved seller_profiles categories
+  targetCategories = targetCategories.filter(
+    (t) => String(t || '').trim() && String(t || '').trim().toUpperCase() !== 'OTHER'
+  );
+  if (targetCategories.length === 0) {
+    const resolvedId =
+      sellerProfileSnapshot?.categoryDetails?.resolvedCategoryMapping?.resolvedCategoryId ||
+      (latestCatReqResolved ? latestSellerCategoryRequest?.resolvedCategoryId : null);
+    const resolvedName =
+      sellerProfileSnapshot?.categoryDetails?.resolvedCategoryMapping?.resolvedCategoryName ||
+      (latestCatReqResolved ? latestSellerCategoryRequest?.resolvedCategoryName : null);
+    if (resolvedId) targetCategories.push(resolvedId);
+    else if (resolvedName) targetCategories.push(resolvedName);
+    if (Array.isArray(sellerProfileSnapshot?.sellerType)) {
+      sellerProfileSnapshot.sellerType.forEach((t) => {
+        if (t && String(t).trim().toUpperCase() !== 'OTHER' && !targetCategories.includes(t)) {
+          targetCategories.push(t);
+        }
+      });
+    }
   }
 
   // 2. Match target categories against unified product_categories table

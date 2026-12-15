@@ -77,6 +77,7 @@ export const buyerProfiles = pgTable('buyer_profiles', {
   businessName: varchar('business_name', { length: 150 }),
 
   // Geographic Location
+  state: varchar('state', { length: 100 }),
   district: varchar('district', { length: 100 }).notNull(),
   city: varchar('city', { length: 100 }),
   pinCode: varchar('pin_code', { length: 20 }),
@@ -119,6 +120,7 @@ export const sellerProfiles = pgTable('seller_profiles', {
   businessName: varchar('business_name', { length: 150 }),
 
   // Common Operating Location
+  state: varchar('state', { length: 100 }),
   district: varchar('district', { length: 100 }),
   village: varchar('village', { length: 100 }),
   pinCode: varchar('pin_code', { length: 20 }),
@@ -256,7 +258,6 @@ export const productCategories = pgTable('product_categories', {
  */
 export const buyerCategories = pgTable('buyer_categories', {
   id: varchar('id', { length: 64 }).primaryKey(),
-  code: varchar('code', { length: 64 }).unique(),
   name: varchar('name', { length: 100 }).notNull().unique(),
   description: text('description'),
   planId: varchar('plan_id', { length: 50 }).references(() => membershipPlans.id, {
@@ -267,6 +268,7 @@ export const buyerCategories = pgTable('buyer_categories', {
   requiredDocuments: jsonb('required_documents').default([]).notNull(),
   onboardingSchema: jsonb('onboarding_schema').default([]).notNull(),
   requiresBusinessName: boolean('requires_business_name').default(true).notNull(),
+  maxKg: integer('max_kg'),
   sortOrder: integer('sort_order').default(0).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -427,7 +429,7 @@ export const categoryRequests = pgTable('category_requests', {
   businessContext: jsonb('business_context').default({}).notNull(),
   // PENDING | MAPPED_EXISTING | APPROVED_NEW | REJECTED
   status: varchar('status', { length: 30 }).default('PENDING').notNull(),
-  resolvedCategoryId: varchar('resolved_category_id', { length: 64 }).references(() => productCategories.id, { onDelete: 'set null' }),
+  resolvedCategoryId: varchar('resolved_category_id', { length: 64 }),
   resolvedCategoryName: varchar('resolved_category_name', { length: 150 }),
   resolvedSubcategoryName: varchar('resolved_subcategory_name', { length: 150 }),
   adminNotes: text('admin_notes'),

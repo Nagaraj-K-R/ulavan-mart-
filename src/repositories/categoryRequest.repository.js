@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { eq, desc, inArray } from 'drizzle-orm';
+import { eq, desc, inArray, sql } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import { categoryRequests } from '../models/schema.js';
 
@@ -73,6 +73,20 @@ export const findLatestByUserId = async (userId) => {
 };
 
 /**
+ * Find the most recent SELLER category request for a specific user (excluding BUYER requests).
+ */
+export const findLatestSellerByUserId = async (userId) => {
+  const rows = await db
+    .select()
+    .from(categoryRequests)
+    .where(eq(categoryRequests.userId, userId))
+    .orderBy(desc(categoryRequests.createdAt));
+  return (
+    rows.find((row) => String(row.businessContext?.role || '').toUpperCase() !== 'BUYER') || null
+  );
+};
+
+/**
  * Find a category request by its primary ID.
  */
 export const findById = async (id) => {
@@ -108,6 +122,20 @@ export const findLatestByUserIds = async (userIds = []) => {
 /**
  * Resolve a category request (MAPPED_EXISTING, APPROVED_NEW, or REJECTED).
  */
+let resolvedCatFkDropped = false;
+const ensureResolvedCategoryFkDropped = async () => {
+  if (resolvedCatFkDropped) return;
+  try {
+    await db.execute(sql`
+      ALTER TABLE public.category_requests
+      DROP CONSTRAINT IF EXISTS category_requests_resolved_category_id_fkey;
+    `);
+    resolvedCatFkDropped = true;
+  } catch {
+    // ignore
+  }
+};
+
 export const resolveById = async (
   id,
   {
@@ -119,6 +147,7 @@ export const resolveById = async (
     resolvedBy = 'admin',
   }
 ) => {
+  await ensureResolvedCategoryFkDropped();
   const now = new Date();
   const [updated] = await db
     .update(categoryRequests)

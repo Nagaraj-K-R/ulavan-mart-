@@ -25,6 +25,8 @@ const ensureAadhaarColumns = async () => {
     await db.execute(sql`
       ALTER TABLE public.buyer_profiles ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20);
       ALTER TABLE public.seller_profiles ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20);
+      ALTER TABLE public.buyer_profiles ADD COLUMN IF NOT EXISTS state VARCHAR(100);
+      ALTER TABLE public.seller_profiles ADD COLUMN IF NOT EXISTS state VARCHAR(100);
     `);
     aadhaarColsEnsured = true;
   } catch {

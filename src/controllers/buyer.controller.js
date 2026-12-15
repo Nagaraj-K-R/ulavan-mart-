@@ -31,6 +31,7 @@ export const getMarketplace = async (req, res) => {
 export const getBuyerAccess = async (req, res) => {
   try {
     const authUser = assertAuthenticated(req);
+    await buyerRepository.ensureBuyerQuantityAccessTable().catch(() => {});
     await reconcilePendingPaymentsForUserService(authUser.id).catch(() => null);
     const accessState = await buyerRepository.getBuyerAccessState(authUser.id);
     return res.status(200).json({
@@ -183,6 +184,26 @@ export const confirmMoqUpgrade = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Failed to confirm product quantity access.',
+    });
+  }
+};
+
+/**
+ * Controller: Record Buyer High-Quantity Access Confirmation ("access" table log)
+ * @route POST /api/v1/buyer/quantity-access
+ */
+export const recordQuantityAccess = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const row = await buyerRepository.recordBuyerQuantityAccessLog(authUser, req.body || {});
+    return res.status(201).json({
+      success: true,
+      data: row,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to record buyer quantity access log.',
     });
   }
 };

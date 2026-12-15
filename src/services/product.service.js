@@ -161,8 +161,13 @@ export const createProductService = async (sellerId, payload = {}) => {
   const size = payload.size || dynamicFields.size ? String(payload.size || dynamicFields.size).trim() : null;
   const description = String(payload.description || payload.productDescription || '').trim();
 
-  // Section 2: Product Images Gallery
+  // Section 2: Product Images Gallery (Max 3 images enforced in backend)
   const images = Array.isArray(payload.images) ? payload.images : [];
+  if (images.length > 3) {
+    const error = new Error('Maximum 3 product images allowed per product.');
+    error.statusCode = 400;
+    throw error;
+  }
 
   // Section 3: Origin and Location (strip null/empty keys)
   const originLocation = compactObj(
@@ -543,6 +548,23 @@ export const getPublicMarketplaceProductByIdService = async (productId) => {
 export const uploadProductImageService = async ({ file, sellerId } = {}) => {
   if (!file) {
     const error = new Error('No image file attached. Please select an image.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const allowedMimeTypes = new Set(['image/jpeg', 'image/jpg', 'image/png']);
+  const mime = String(file.mimetype || '').toLowerCase();
+  const extMatch = /\.(png|jpe?g)$/i.test(String(file.originalname || ''));
+  if (!allowedMimeTypes.has(mime) || !extMatch) {
+    const error = new Error(
+      'Only PNG and JPG/JPEG image formats are allowed. Document, Word, PDF, or other files cannot be uploaded.'
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (Number(file.size || 0) > 5 * 1024 * 1024) {
+    const error = new Error('Image size must be 5 MB or less.');
     error.statusCode = 400;
     throw error;
   }

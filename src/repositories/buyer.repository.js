@@ -519,3 +519,57 @@ export const confirmPendingMoqUpgrade = async (buyerId) => {
 
   return buildMoqAccessState(updated || { ...profile, categoryDetails: nextDetails });
 };
+
+let quantityAccessTableEnsured = false;
+export const ensureBuyerQuantityAccessTable = async () => {
+  if (quantityAccessTableEnsured) return;
+  await queryClient.unsafe(`
+    CREATE TABLE IF NOT EXISTS public.buyer_quantity_access (
+      id VARCHAR(64) PRIMARY KEY,
+      user_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      buyer_name VARCHAR(200),
+      buyer_email VARCHAR(200),
+      from_category VARCHAR(120),
+      from_max_kg INTEGER,
+      to_category VARCHAR(120),
+      requested_kg NUMERIC,
+      product_id VARCHAR(120),
+      product_title VARCHAR(255),
+      source VARCHAR(64),
+      created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+    );
+  `);
+  quantityAccessTableEnsured = true;
+};
+
+export const recordBuyerQuantityAccessLog = async (user, payload = {}) => {
+  await ensureBuyerQuantityAccessTable();
+  const [userRow] = await db
+    .select({ name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .limit(1);
+  const buyerName = userRow?.name || user.name || null;
+  const buyerEmail = userRow?.email || user.email || null;
+  const id = `BQA_${Date.now()}_${crypto.randomInt(1000, 9999)}`;
+  const rows = await queryClient`
+    INSERT INTO public.buyer_quantity_access (
+      id, user_id, buyer_name, buyer_email, from_category, from_max_kg,
+      to_category, requested_kg, product_id, product_title, source
+    ) VALUES (
+      ${id},
+      ${user.id},
+      ${buyerName},
+      ${buyerEmail},
+      ${payload.fromCategory ? String(payload.fromCategory).slice(0, 120) : null},
+      ${payload.fromMaxKg != null && Number(payload.fromMaxKg) > 0 ? Math.round(Number(payload.fromMaxKg)) : null},
+      ${payload.toCategory ? String(payload.toCategory).slice(0, 120) : null},
+      ${payload.requestedKg != null && !Number.isNaN(Number(payload.requestedKg)) ? Number(payload.requestedKg) : null},
+      ${payload.productId ? String(payload.productId).slice(0, 120) : null},
+      ${payload.productTitle ? String(payload.productTitle).slice(0, 255) : null},
+      ${payload.source ? String(payload.source).slice(0, 64) : 'CONNECT_CHAT'}
+    )
+    RETURNING *;
+  `;
+  return rows[0] || { id };
+};

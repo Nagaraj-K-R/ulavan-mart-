@@ -8,6 +8,7 @@ import {
   getBuyerProfile,
   updateBuyerProfile,
   confirmMoqUpgrade,
+  recordQuantityAccess,
 } from '../controllers/buyer.controller.js';
 import { getBuyerEnquiries } from '../controllers/enquiry.controller.js';
 import { getAllBuyers } from '../controllers/admin.controller.js';
@@ -20,6 +21,7 @@ router.get('/marketplace', verifyToken, getMarketplace);
 // Buyer Access & Seller Slots
 router.get('/access', verifyToken, getBuyerAccess);
 router.post('/moq-tier/confirm', verifyToken, confirmMoqUpgrade);
+router.post('/quantity-access', verifyToken, recordQuantityAccess);
 
 // Buyer Saved Products
 router.get('/saved', verifyToken, getSavedProducts);

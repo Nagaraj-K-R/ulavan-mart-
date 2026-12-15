@@ -9,7 +9,7 @@ import {
   buyerProfiles,
 } from '../models/schema.js';
 
-const isBuyerRole = (role = 'seller') => String(role || 'seller').trim().toLowerCase() === 'buyer';
+export const isBuyerRole = (role = 'seller') => String(role || 'seller').trim().toLowerCase() === 'buyer';
 
 const resolveCategoryTable = (role = 'seller') =>
   isBuyerRole(role) ? buyerCategories : productCategories;
@@ -21,10 +21,26 @@ const ensureBuyerHomeColumn = async () => {
     await db.execute(sql`
       ALTER TABLE public.product_categories
       ADD COLUMN IF NOT EXISTS show_on_buyer_home BOOLEAN DEFAULT FALSE NOT NULL;
+      ALTER TABLE public.product_categories
+      ADD COLUMN IF NOT EXISTS image_url TEXT DEFAULT '' NOT NULL;
     `);
     buyerHomeColEnsured = true;
   } catch {
     // ignore if already exists or insufficient DDL privileges
+  }
+};
+
+let buyerMaxKgColEnsured = false;
+const ensureBuyerMaxKgColumn = async () => {
+  if (buyerMaxKgColEnsured) return;
+  try {
+    await db.execute(sql`
+      ALTER TABLE public.buyer_categories
+      ADD COLUMN IF NOT EXISTS max_kg INTEGER;
+    `);
+    buyerMaxKgColEnsured = true;
+  } catch {
+    // ignore if already exists
   }
 };
 
@@ -87,10 +103,10 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
 
     // 3. Normalize code to UPPER(TRIM(code)) and add case-insensitive unique indexes
     await db.execute(sql`
-      UPDATE public.buyer_categories SET code = UPPER(TRIM(code)) WHERE code IS NOT NULL AND code <> UPPER(TRIM(code));
+      DROP INDEX IF EXISTS uq_buyer_categories_code_ci;
+      ALTER TABLE public.buyer_categories DROP COLUMN IF EXISTS code;
       UPDATE public.product_categories SET code = UPPER(TRIM(code)) WHERE code IS NOT NULL AND code <> UPPER(TRIM(code));
       CREATE UNIQUE INDEX IF NOT EXISTS uq_buyer_categories_name_ci ON public.buyer_categories (LOWER(TRIM(name)));
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_buyer_categories_code_ci ON public.buyer_categories (LOWER(TRIM(code))) WHERE code IS NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS uq_product_categories_name_ci ON public.product_categories (LOWER(TRIM(name)));
       CREATE UNIQUE INDEX IF NOT EXISTS uq_product_categories_code_ci ON public.product_categories (LOWER(TRIM(code))) WHERE code IS NOT NULL;
     `);
@@ -101,7 +117,7 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
 
 const buildPlanJoinSelect = (table, includeTimestamps = false) => ({
   id: table.id,
-  code: table.code,
+  ...(table === productCategories ? { code: productCategories.code } : {}),
   name: table.name,
   description: table.description,
   planId: table.planId,
@@ -116,7 +132,10 @@ const buildPlanJoinSelect = (table, includeTimestamps = false) => ({
     : {}),
   onboardingSchema: table.onboardingSchema,
   ...(table === buyerCategories
-    ? { requiresBusinessName: buyerCategories.requiresBusinessName }
+    ? {
+        requiresBusinessName: buyerCategories.requiresBusinessName,
+        maxKg: buyerCategories.maxKg,
+      }
     : {}),
   sortOrder: table.sortOrder,
   isActive: table.isActive,
@@ -137,6 +156,7 @@ const buildPlanJoinSelect = (table, includeTimestamps = false) => ({
  */
 export const findAllActiveWithPlans = async (role = 'seller') => {
   if (!isBuyerRole(role)) await ensureBuyerHomeColumn();
+  else await ensureBuyerMaxKgColumn();
   await ensureCategoryDeduplicationAndIndexes();
   const table = resolveCategoryTable(role);
   return await db
@@ -152,6 +172,7 @@ export const findAllActiveWithPlans = async (role = 'seller') => {
  */
 export const findAllWithPlans = async (role = 'seller') => {
   if (!isBuyerRole(role)) await ensureBuyerHomeColumn();
+  else await ensureBuyerMaxKgColumn();
   await ensureCategoryDeduplicationAndIndexes();
   const table = resolveCategoryTable(role);
   return await db
@@ -186,7 +207,6 @@ export const findBuyerByIdentifier = async (identifier) => {
     .where(
       or(
         eq(buyerCategories.id, raw),
-        eq(sql`UPPER(${buyerCategories.code})`, raw.toUpperCase()),
         eq(sql`LOWER(${buyerCategories.name})`, raw.toLowerCase())
       )
     )
@@ -203,7 +223,7 @@ export const findDuplicateCategory = async ({ name, code, excludeId = null, role
   const cleanCode = String(code || '').trim().toLowerCase();
   const conditions = [];
   if (cleanName) conditions.push(eq(sql`LOWER(TRIM(${table.name}))`, cleanName));
-  if (cleanCode) conditions.push(eq(sql`LOWER(TRIM(${table.code}))`, cleanCode));
+  if (cleanCode && !isBuyerRole(role)) conditions.push(eq(sql`LOWER(TRIM(${table.code}))`, cleanCode));
   if (conditions.length === 0) return null;
 
   const whereClause = excludeId
@@ -222,6 +242,7 @@ export const findDuplicateCategory = async ({ name, code, excludeId = null, role
  * Create a new Admin-defined category
  */
 export const createCategory = async (data, role = 'seller') => {
+  if (isBuyerRole(role)) await ensureBuyerMaxKgColumn();
   const table = resolveCategoryTable(role);
   const rows = await db
     .insert(table)
@@ -234,6 +255,7 @@ export const createCategory = async (data, role = 'seller') => {
  * Update an existing category (name, subcategories, required_documents, form_schema, plan_id, etc.)
  */
 export const updateCategory = async (id, data, role = 'seller') => {
+  if (isBuyerRole(role)) await ensureBuyerMaxKgColumn();
   const table = resolveCategoryTable(role);
   const rows = await db
     .update(table)

@@ -129,7 +129,7 @@ export const createCategoryService = async (payload = {}, roleInput) => {
 
   const prefix = role === 'buyer' ? 'cat_buyer_' : 'cat_';
   const id = `${prefix}${slug}_${crypto.randomInt(100, 999)}`;
-  const code = String(payload.code || slug.toUpperCase()).trim().toUpperCase();
+  const code = categoryRepository.isBuyerRole(role) ? '' : String(payload.code || slug.toUpperCase()).trim().toUpperCase();
 
   const dup = await categoryRepository.findDuplicateCategory({ name, code, role });
   if (dup) {
@@ -164,6 +164,9 @@ export const createCategoryService = async (payload = {}, roleInput) => {
       : {
           requiresBusinessName:
             payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
+          ...(payload.maxKg !== undefined
+            ? { maxKg: Number(payload.maxKg) > 0 ? Math.round(Number(payload.maxKg)) : null }
+            : {}),
         }),
     onboardingSchema,
     sortOrder: Number.isFinite(Number(payload.sortOrder)) ? Number(payload.sortOrder) : 0,
@@ -186,7 +189,7 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
 
   const updates = {};
   if (payload.name !== undefined) updates.name = String(payload.name).trim();
-  if (payload.code !== undefined) updates.code = String(payload.code).trim().toUpperCase();
+  if (payload.code !== undefined && !categoryRepository.isBuyerRole(role)) updates.code = String(payload.code).trim().toUpperCase();
   if (updates.name || updates.code) {
     const dup = await categoryRepository.findDuplicateCategory({
       name: updates.name,
@@ -224,6 +227,9 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
   }
   if (role === 'buyer' && payload.requiresBusinessName !== undefined) {
     updates.requiresBusinessName = Boolean(payload.requiresBusinessName);
+  }
+  if (role === 'buyer' && payload.maxKg !== undefined) {
+    updates.maxKg = Number(payload.maxKg) > 0 ? Math.round(Number(payload.maxKg)) : null;
   }
   if (Array.isArray(payload.onboardingSchema)) {
     updates.onboardingSchema = normalizeFormSchema(payload.onboardingSchema);

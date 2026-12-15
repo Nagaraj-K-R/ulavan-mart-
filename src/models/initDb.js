@@ -730,7 +730,6 @@ export const initAllTables = async () => {
       -- 8. Dynamic Buyer Classifications Table (BRD 5.6)
       CREATE TABLE IF NOT EXISTS public.buyer_categories (
         id VARCHAR(64) PRIMARY KEY,
-        code VARCHAR(64) UNIQUE,
         name VARCHAR(100) NOT NULL UNIQUE,
         description TEXT,
         plan_id VARCHAR(50) NOT NULL DEFAULT 'BUYER_ANNUAL',
@@ -775,12 +774,13 @@ export const initAllTables = async () => {
         END IF;
       END $$;
 
+      ALTER TABLE public.buyer_categories DROP COLUMN IF EXISTS code;
+
       INSERT INTO public.buyer_categories (
-        id, code, name, description, plan_id, subcategories, required_documents, onboarding_schema, requires_business_name, sort_order, is_active
+        id, name, description, plan_id, subcategories, required_documents, onboarding_schema, requires_business_name, sort_order, is_active
       ) VALUES
         (
           'cat_buyer_individual',
-          'Individual',
           'Individual Buyer / Consumer',
           'Direct household and personal consumers buying fresh farm produce.',
           'BUYER_ANNUAL',
@@ -793,7 +793,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_buyer_business',
-          'Business',
           'Business / Mandi Trader',
           'Commercial wholesalers, traders, and distribution networks.',
           'BUYER_ANNUAL',
@@ -806,7 +805,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_buyer_manufacturer',
-          'Manufacturer',
           'Industrial Manufacturer',
           'Food, textile, starch, cattle feed, and bio-product manufacturers sourcing agri raw materials.',
           'BUYER_ANNUAL',
@@ -819,7 +817,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_buyer_food_processor',
-          'Food Processor',
           'Food Processor & Commercial Kitchen',
           'Food processing units, rice/oil mills, hotels, and catering operations.',
           'BUYER_ANNUAL',
@@ -833,7 +830,6 @@ export const initAllTables = async () => {
         (
           'cat_buyer_bakery',
           'Bakery or Food Business',
-          'Bakery or Food Business',
           'Commercial bakeries, confectionery, and specialty food makers.',
           'BUYER_ANNUAL',
           '["Commercial Bakery", "Millet & Organic Snacks", "Confectionery & Sweets", "Ready-to-Eat Food Makers"]'::jsonb,
@@ -845,7 +841,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_buyer_reseller',
-          'Reseller',
           'Reseller / Grocery Shop',
           'Supermarkets, retail fruit & vegetable outlets, and local grocery merchants.',
           'BUYER_ANNUAL',
@@ -858,7 +853,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_buyer_other',
-          'Other',
           'Other Institutional Buyers',
           'Hostels, educational trusts, corporate canteens, NGOs, and government buyers.',
           'BUYER_ANNUAL',

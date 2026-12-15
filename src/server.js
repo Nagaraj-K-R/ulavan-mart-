@@ -5,6 +5,7 @@ import os from 'node:os';
 import { corsOptions } from './config/cors.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { verifyMailConnection } from './config/mail.js';
+import { ensureBuyerQuantityAccessTable } from './repositories/buyer.repository.js';
 import apiRoutes from './routes/index.js';
 import authRoutes from './routes/auth.routes.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
@@ -101,6 +102,7 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`=============================================================\n`);
 
     await verifyMailConnection();
+    await ensureBuyerQuantityAccessTable().catch(() => {});
   });
 
   server.on('error', (err) => {
