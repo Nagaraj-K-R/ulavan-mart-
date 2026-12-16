@@ -90,7 +90,7 @@ app.use(errorHandler);
 
 // 8. Start Server on all interfaces (0.0.0.0)
 let server = null;
-if (process.env.NODE_ENV !== 'test') {
+if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
   server = app.listen(PORT, HOST, async () => {
     const activeIp = getActiveLocalIp();
 

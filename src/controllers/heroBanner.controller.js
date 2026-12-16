@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
@@ -15,15 +14,8 @@ import {
   resetBuyerPageTheme,
 } from '../repositories/heroBanner.repository.js';
 
-const HERO_BANNER_BUCKET = 'hero_banners';
-
-const BANNER_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'banners');
-
-const ensureUploadDir = () => {
-  if (!fs.existsSync(BANNER_UPLOAD_DIR)) {
-    fs.mkdirSync(BANNER_UPLOAD_DIR, { recursive: true });
-  }
-};
+const HERO_BANNER_BUCKET = 'banner';
+const LEGACY_HERO_BANNER_BUCKET = 'hero_banners';
 
 const ALLOWED_BANNER_MIMES = new Set([
   'image/jpeg',
@@ -36,20 +28,9 @@ const ALLOWED_BANNER_MIMES = new Set([
   'video/quicktime',
 ]);
 
-const bannerStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    ensureUploadDir();
-    cb(null, BANNER_UPLOAD_DIR);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.bin';
-    const safeExt = ext.replace(/[^a-z0-9.]/g, '') || '.bin';
-    cb(null, `banner_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`);
-  },
-});
-
+// Use memory storage so banner media uploads directly to Supabase Storage (no local disk writes)
 export const bannerMediaUpload = multer({
-  storage: bannerStorage,
+  storage: multer.memoryStorage(),
   limits: {
     fileSize: 25 * 1024 * 1024, // 25 MB for images, GIFs, and videos
   },
@@ -65,6 +46,16 @@ export const bannerMediaUpload = multer({
   },
 });
 
+const ensureBannerBucket = async () => {
+  const { data: bucketInfo } = await supabase.storage.getBucket(HERO_BANNER_BUCKET);
+  if (bucketInfo) return;
+
+  const { error: createErr } = await supabase.storage.createBucket(HERO_BANNER_BUCKET, { public: true });
+  if (createErr && !String(createErr.message || '').toLowerCase().includes('already exists')) {
+    throw new Error(`Failed to initialize '${HERO_BANNER_BUCKET}' bucket: ${createErr.message}`);
+  }
+};
+
 export const uploadBannerMedia = async (req, res, next) => {
   try {
     if (!req.file) {
@@ -77,32 +68,32 @@ export const uploadBannerMedia = async (req, res, next) => {
         ? 'gif'
         : 'image';
 
-    let finalUrl = `/api/v1/hero-banners/media/${req.file.filename}`;
-    try {
-      const { data: bucketInfo } = await supabase.storage.getBucket(HERO_BANNER_BUCKET);
-      if (!bucketInfo) {
-        await supabase.storage.createBucket(HERO_BANNER_BUCKET, { public: true });
-      }
-      const fileBuffer = fs.readFileSync(req.file.path);
-      const { error: uploadErr } = await supabase.storage
-        .from(HERO_BANNER_BUCKET)
-        .upload(req.file.filename, fileBuffer, { contentType: mime, upsert: true });
-      if (!uploadErr) {
-        const { data: pub } = supabase.storage
-          .from(HERO_BANNER_BUCKET)
-          .getPublicUrl(req.file.filename);
-        if (pub?.publicUrl) {
-          finalUrl = pub.publicUrl;
-        }
-      }
-    } catch (storageErr) {
-      console.warn('[HERO_BANNER_STORAGE] Falling back to local media serve:', storageErr.message);
+    const ext = path.extname(req.file.originalname || '').toLowerCase() || '.bin';
+    const safeExt = ext.replace(/[^a-z0-9.]/g, '') || '.bin';
+    const fileName = `banner_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`;
+
+    await ensureBannerBucket();
+
+    const { error: uploadErr } = await supabase.storage
+      .from(HERO_BANNER_BUCKET)
+      .upload(fileName, req.file.buffer, { contentType: mime, upsert: true });
+
+    if (uploadErr) {
+      return res.status(500).json({
+        success: false,
+        message: `Failed to upload banner media to Supabase '${HERO_BANNER_BUCKET}' bucket: ${uploadErr.message}`,
+      });
     }
+
+    const { data: pub } = supabase.storage
+      .from(HERO_BANNER_BUCKET)
+      .getPublicUrl(fileName);
 
     return res.status(201).json({
       success: true,
-      url: finalUrl,
-      filename: req.file.filename,
+      url: pub?.publicUrl || '',
+      filename: fileName,
+      bucketName: HERO_BANNER_BUCKET,
       mediaType,
       mimeType: mime,
     });
@@ -114,11 +105,21 @@ export const uploadBannerMedia = async (req, res, next) => {
 export const serveBannerMedia = async (req, res, next) => {
   try {
     const safeName = path.basename(String(req.params.filename || ''));
-    const fullPath = path.join(BANNER_UPLOAD_DIR, safeName);
-    if (!safeName || !fs.existsSync(fullPath)) {
+    if (!safeName) {
       return res.status(404).json({ success: false, message: 'Media file not found.' });
     }
-    return res.sendFile(fullPath);
+
+    for (const bucket of [HERO_BANNER_BUCKET, LEGACY_HERO_BANNER_BUCKET]) {
+      const { data: blob, error } = await supabase.storage.from(bucket).download(safeName);
+      if (!error && blob) {
+        const buffer = Buffer.from(await blob.arrayBuffer());
+        res.setHeader('Content-Type', blob.type || 'application/octet-stream');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        return res.send(buffer);
+      }
+    }
+
+    return res.status(404).json({ success: false, message: 'Media file not found.' });
   } catch (err) {
     next(err);
   }
