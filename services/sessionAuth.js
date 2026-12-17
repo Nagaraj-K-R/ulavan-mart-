@@ -158,7 +158,9 @@ export function getSellerVerificationState(user) {
     user?.sellerApproved === true ||
     user?.isSellerApproved === true ||
     norm === "approved" ||
-    norm === "verified";
+    norm === "verified" ||
+    norm === "active" ||
+    norm === "published";
 
   const hasCompletedPayment = Boolean(user?.sellerPaid);
   const isRejected =
@@ -201,7 +203,7 @@ export function getSellerVerificationState(user) {
     };
   }
 
-  if (isExplicitlyApproved) {
+  if (isExplicitlyApproved || hasCompletedPayment) {
     return {
       isOnboarded: true,
       isApproved: true,

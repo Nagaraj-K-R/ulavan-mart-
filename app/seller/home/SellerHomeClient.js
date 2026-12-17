@@ -1,13 +1,70 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSessionUser, getSellerVerificationState } from "@/services/sessionAuth";
 import "./seller-home.css";
 import { SELLER_HOME_HTML } from "./sellerHomeHtml";
 
 export default function SellerHomeClient() {
   const containerRef = useRef(null);
   const router = useRouter();
+  const sessionUser = useSessionUser();
+  const [liveUser, setLiveUser] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const token =
+      (typeof window !== "undefined" &&
+        (sessionStorage.getItem("ulavan_auth_token") ||
+          localStorage.getItem("ulavan_auth_token"))) ||
+      "";
+    if (!token) return;
+
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      "Cache-Control": "no-cache, no-store, must-revalidate",
+    };
+
+    Promise.all([
+      fetch("/api/user/me", { headers, cache: "no-store" }).catch(() => null),
+      fetch("/api/v1/seller/profile", { headers, cache: "no-store" }).catch(() => null),
+    ]).then(async ([userRes, sellerRes]) => {
+      if (!active) return;
+      const uJson = userRes && userRes.ok ? await userRes.json().catch(() => null) : null;
+      const sJson = sellerRes && sellerRes.ok ? await sellerRes.json().catch(() => null) : null;
+      const userData = uJson?.data || uJson?.user || uJson || null;
+      const sellerObj =
+        sJson?.data?.seller ||
+        sJson?.data?.profile ||
+        sJson?.data ||
+        sJson?.seller ||
+        sJson?.profile ||
+        null;
+
+      if (userData || sellerObj) {
+        setLiveUser((prev) => ({
+          ...(prev || sessionUser || {}),
+          ...(userData || {}),
+          sellerStatus:
+            sellerObj?.status ||
+            sellerObj?.verificationStatus ||
+            userData?.sellerStatus ||
+            prev?.sellerStatus,
+          sellerData: {
+            ...(userData?.sellerData || {}),
+            ...(sellerObj || {}),
+          },
+        }));
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [sessionUser]);
+
+  const verification = getSellerVerificationState(liveUser || sessionUser);
 
   useEffect(() => {
     const root = containerRef.current;
@@ -287,14 +344,31 @@ export default function SellerHomeClient() {
       cleanups.push(() => nav.removeEventListener("click", onNavClick));
     });
 
-    // 6. Wire Seller CTAs to live Next.js routes
+    const getStartSellingRoute = () => {
+      if (verification.isActiveSeller) return "/seller/dashboard";
+      if (verification.isPaymentRequested) return "/onboarding?role=seller&step=5";
+      if (verification.isOnboarded) return "/onboarding?role=seller&step=4";
+      return "/onboarding?role=seller&step=1";
+    };
+
+    // 6. Wire Seller CTAs to live Next.js routes (new sellers -> 5-step onboarding, active/paid sellers -> dashboard)
     const routeBindings = [
-      ['a[aria-label*="List Your Products"]', "/seller/products/add"],
-      ['a[aria-label*="Add Product Details"]', "/seller/products/add"],
-      ['a[aria-label*="Get Buyer Inquiries"]', "/seller/enquiries"],
-      ['a[aria-label*="Start Selling Today"]', "/seller/products/add"],
-      [".closing-button", "/seller/products/add"],
-      [".footer-start-button", "/seller/products/add"],
+      ['[data-start-selling="true"]', getStartSellingRoute()],
+      [".closing-button", getStartSellingRoute()],
+      [".footer-start-button", getStartSellingRoute()],
+      ['a[aria-label*="Start Selling Today"]', getStartSellingRoute()],
+      [
+        'a[aria-label*="List Your Products"]',
+        verification.isActiveSeller ? "/seller/products/add" : getStartSellingRoute(),
+      ],
+      [
+        'a[aria-label*="Add Product Details"]',
+        verification.isActiveSeller ? "/seller/products/add" : getStartSellingRoute(),
+      ],
+      [
+        'a[aria-label*="Get Buyer Inquiries"]',
+        verification.isActiveSeller ? "/seller/enquiries" : getStartSellingRoute(),
+      ],
     ];
     routeBindings.forEach(([sel, route]) => {
       root.querySelectorAll(sel).forEach((el) => {
@@ -319,7 +393,12 @@ export default function SellerHomeClient() {
     return () => {
       cleanups.forEach((fn) => fn());
     };
-  }, [router]);
+  }, [
+    router,
+    verification.isActiveSeller,
+    verification.isPaymentRequested,
+    verification.isOnboarded,
+  ]);
 
   return (
     <div className="w-full overflow-x-hidden bg-[#fbfaef]">

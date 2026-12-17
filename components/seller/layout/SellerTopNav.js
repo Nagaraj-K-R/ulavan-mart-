@@ -6,7 +6,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { clearAuthCookies, syncAuthCookies } from "@/services/sessionAuth";
 import {
-  Home,
   LayoutDashboard,
   Package,
   Mail,
@@ -90,7 +89,6 @@ export default function SellerTopNav({
   };
 
   const mainNav = [
-    { name: "Home", href: "/seller/home", icon: Home },
     { name: "Dashboard", href: "/seller/dashboard", icon: LayoutDashboard },
     { name: "My Products", href: "/seller/products", icon: Package },
     { name: "Buyer Enquiries", href: "/seller/enquiries", icon: Mail, badge: enquiryCount },
@@ -114,7 +112,7 @@ export default function SellerTopNav({
         <div className="max-w-[1600px] mx-auto px-2.5 sm:px-6 lg:px-8 h-14 sm:h-15 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Brand Logo + SELLER badge + Primary Nav Links */}
           <div className="flex items-center gap-2 lg:gap-5 min-w-0">
-            <Link href="/seller/home" className="flex items-center gap-1.5 sm:gap-2 shrink-0 group cursor-pointer">
+            <Link href="/seller/dashboard" className="flex items-center gap-1.5 sm:gap-2 shrink-0 group cursor-pointer">
               <Image
                 src="/images/ulavan-mart-animated.gif"
                 alt="Ulavan Mart"
@@ -294,7 +292,6 @@ export default function SellerTopNav({
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#D5E8C8] shadow-[0_-6px_24px_rgba(17,71,44,0.08)] flex items-center justify-around px-1.5 py-1.5"
       >
         {[
-          { name: "Home", href: "/seller/home", icon: Home },
           { name: "Dashboard", href: "/seller/dashboard", icon: LayoutDashboard },
         ].map((item) => {
           const Icon = item.icon;

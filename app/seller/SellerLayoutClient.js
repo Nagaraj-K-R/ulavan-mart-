@@ -15,7 +15,6 @@ function SellerLayoutShell({ children }) {
   const profile = getDynamicSellerProfile(sessionUser);
 
   const [liveUser, setLiveUser] = useState(null);
-  const [isCheckingVerification, setIsCheckingVerification] = useState(true);
   const [enquiryCount, setEnquiryCount] = useState(0);
   const [notificationCount, setNotificationCount] = useState(0);
 
@@ -104,6 +103,22 @@ function SellerLayoutShell({ children }) {
         const merged = {
           ...existingSession,
           ...(userData || {}),
+          sellerPaid: Boolean(
+            existingSession?.sellerPaid ||
+              userData?.sellerPaid ||
+              sellerObj?.paymentConfirmed ||
+              sellerObj?.sellerPaid
+          ),
+          sellerApproved: Boolean(
+            existingSession?.sellerApproved ||
+              userData?.sellerApproved ||
+              sellerObj?.sellerApproved
+          ),
+          sellerOnboarded: Boolean(
+            existingSession?.sellerOnboarded ||
+              userData?.sellerOnboarded ||
+              sellerObj
+          ),
           ...(resolvedSellerStatus ? { sellerStatus: resolvedSellerStatus } : {}),
           ...(sellerObj && typeof sellerObj === "object"
             ? {
@@ -122,18 +137,8 @@ function SellerLayoutShell({ children }) {
       }
     } catch {
       // ignore
-    } finally {
-      const hasTokenNow =
-        typeof window !== "undefined" &&
-        Boolean(sessionStorage.getItem("ulavan_auth_token") || localStorage.getItem("ulavan_auth_token"));
-      if (hasTokenNow) setIsCheckingVerification(false);
     }
   }, [router]);
-
-  const checkVerification = useCallback(async () => {
-    setIsCheckingVerification(true);
-    await fetchVerification();
-  }, [fetchVerification]);
 
   useEffect(() => {
     let active = true;
@@ -150,92 +155,16 @@ function SellerLayoutShell({ children }) {
 
   const verification = getSellerVerificationState(liveUser || sessionUser);
 
-  if (isCheckingVerification && !verification.isActiveSeller) {
+  useEffect(() => {
+    if (isSellerHome && verification.isActiveSeller) {
+      router.replace("/seller/dashboard");
+    }
+  }, [isSellerHome, verification.isActiveSeller, router]);
+
+  if (isSellerHome && !verification.isActiveSeller) {
     return (
-      <div className="min-h-screen bg-[#F5F5EB] flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-sm border border-[#DDE7CE]">
-          <div className="w-10 h-10 border-4 border-[#174B35] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-sm font-bold text-[#0B3C26]">Verifying seller approval status...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!verification.isActiveSeller) {
-    return (
-      <div className="min-h-screen bg-[#F5F5EB] flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full text-center shadow-lg border border-[#DDE7CE] space-y-4">
-          <div
-            className={`w-14 h-14 rounded-full mx-auto flex items-center justify-center ${
-              verification.isRejected
-                ? "bg-red-100 text-red-600"
-                : verification.isPaymentRequested
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-amber-100 text-amber-600"
-            }`}
-          >
-            {verification.isRejected ? (
-              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            ) : verification.isPaymentRequested ? (
-              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            ) : (
-              <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            )}
-          </div>
-
-          <h2 className="text-xl font-black text-gray-900">
-            {!verification.isOnboarded
-              ? "Seller Onboarding Required"
-              : verification.isRejected
-                ? "Seller Verification Declined"
-                : verification.isPaymentRequested
-                  ? "Profile Verified! Complete Activation Payment"
-                  : "Your Profile is Under Verification by Admin"}
-          </h2>
-
-          <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-            {!verification.isOnboarded
-              ? "Please complete and submit your seller onboarding profile and documents first for Admin verification."
-              : verification.isRejected
-                ? "Your seller verification was declined or suspended by Admin. Please review your details and resubmit, or contact support."
-                : verification.isPaymentRequested
-                  ? "Admin has approved your seller application! Complete your ₹365/category activation payment now to unlock Seller Dashboard and start adding products."
-                  : "Your seller onboarding details have been submitted. Once Admin approves your profile, you can complete payment to unlock your Seller Dashboard."}
-          </p>
-
-          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-            {verification.isPaymentRequested ? (
-              <button
-                type="button"
-                onClick={() => router.push("/onboarding?role=seller&step=5")}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer transition-colors"
-              >
-                Proceed to Payment &rarr;
-              </button>
-            ) : verification.isOnboarded && !verification.isRejected ? (
-              <button
-                type="button"
-                onClick={checkVerification}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer transition-colors"
-              >
-                Refresh Status
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => router.push("/get-started")}
-              className="flex-1 py-2.5 px-4 rounded-xl border border-[#174B35]/30 text-[#174B35] hover:bg-[#E8F0E3] text-xs sm:text-sm font-bold cursor-pointer transition-colors"
-            >
-              Back to Role Selection
-            </button>
-          </div>
-        </div>
+      <div className="seller-portal-root min-h-screen text-[#152B1E] flex flex-col overflow-x-clip bg-[#fbfaef]">
+        <main className="flex-1 w-full min-w-0">{children}</main>
       </div>
     );
   }

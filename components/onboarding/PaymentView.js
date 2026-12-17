@@ -511,11 +511,11 @@ export default function PaymentView({
                   {isUnlockMode ? (
                     <>
                       <Link
-                        href="/seller/home"
+                        href="/seller/dashboard"
                         style={{ color: "#204732" }}
                         className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center whitespace-nowrap px-5 py-2.5 rounded-xl border border-[#204732]/30 bg-white !text-[#204732] hover:bg-[#E8F0E3] text-xs font-bold transition-colors text-center"
                       >
-                        Seller Home
+                        Seller Dashboard
                       </Link>
                       <Link
                         href={`/seller/products/add?unlocked=${encodeURIComponent(
@@ -537,11 +537,11 @@ export default function PaymentView({
                         Role Switcher (Buyer / Seller)
                       </Link>
                       <Link
-                        href={isBuyer ? "/buyer" : "/seller/home"}
+                        href={isBuyer ? "/buyer" : "/seller/dashboard"}
                         style={{ color: "#ffffff" }}
                         className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center whitespace-nowrap px-6 py-2.5 rounded-xl bg-[#204732] hover:bg-[#153423] !text-white text-xs font-bold shadow-md transition-colors text-center"
                       >
-                        {isBuyer ? "Go to Buyer Dashboard" : "Go to Seller Home"} &rarr;
+                        {isBuyer ? "Go to Buyer Dashboard" : "Go to Seller Dashboard"} &rarr;
                       </Link>
                     </>
                   )}
@@ -608,10 +608,10 @@ export default function PaymentView({
                   </div>
                   {!isUnlockMode && isAlreadyActive && (
                     <Link
-                      href={isBuyer ? "/buyer" : "/seller/home"}
+                      href={isBuyer ? "/buyer" : "/seller/dashboard"}
                       className="shrink-0 px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-[11px] transition"
                     >
-                      {isBuyer ? "Go to Dashboard" : "Go to Seller Home"} &rarr;
+                      {isBuyer ? "Go to Dashboard" : "Go to Seller Dashboard"} &rarr;
                     </Link>
                   )}
                 </div>

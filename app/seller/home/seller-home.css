@@ -2872,3 +2872,95 @@
   transform-origin: center;
   animation: ulavanHandshakeRingPulse 2.2s ease-in-out infinite;
 }
+
+.seller-home-page .hero-cta-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  margin: 22px 0 26px;
+}
+
+@keyframes startSellingPulse {
+  0%, 100% {
+    box-shadow: 0 8px 22px rgba(22, 91, 28, 0.24), 0 0 0 0 rgba(120, 169, 28, 0.42);
+  }
+  50% {
+    box-shadow: 0 10px 26px rgba(22, 91, 28, 0.30), 0 0 0 8px rgba(120, 169, 28, 0);
+  }
+}
+
+@keyframes startSellingShine {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  35%, 100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+@keyframes startSellingArrowNudge {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+}
+
+.seller-home-page .hero-start-selling-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 13px 30px;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(180deg, #277527 0%, #1c621f 100%);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: clamp(15px, 1.25vw, 19px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  cursor: pointer;
+  animation: startSellingPulse 2.4s ease-in-out infinite;
+  transition: transform 0.22s ease, filter 0.22s ease, box-shadow 0.22s ease;
+}
+
+.seller-home-page .hero-start-selling-btn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.24), transparent);
+  animation: startSellingShine 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.seller-home-page .hero-start-selling-btn .hero-btn-arrow {
+  display: inline-block;
+  color: #d4f54a;
+  font-size: 18px;
+  line-height: 1;
+  animation: startSellingArrowNudge 1.6s ease-in-out infinite;
+  transition: transform 0.2s ease;
+}
+
+.seller-home-page .hero-start-selling-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 14px 28px rgba(22, 91, 28, 0.34), 0 0 0 4px rgba(212, 245, 74, 0.35);
+}
+
+.seller-home-page .hero-start-selling-btn:hover .hero-btn-arrow {
+  transform: translateX(5px);
+}
+
+.seller-home-page .hero-start-selling-btn:active {
+  transform: translateY(0) scale(0.99);
+}

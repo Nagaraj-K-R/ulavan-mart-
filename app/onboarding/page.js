@@ -1150,6 +1150,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const needBankPassbook = false;
   const needFssaiCert = activeDocRulesMap.has("FSSAI_LICENSE");
   const needGstCert = activeDocRulesMap.has("GST_CERTIFICATE");
+  const hasRequiredDocuments = activeDocRulesMap.size > 0 || (role === "seller" && needBankPassbook);
+  const effectiveCurrentStep =
+    currentStep === 2 && !isUnlockMode && !hasRequiredDocuments ? 3 : currentStep;
 
   // Any custom document types configured by Admin beyond the built-in ones
   const customRequiredDocs = useMemo(() => {
@@ -1264,6 +1267,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     },
   ];
 
+  const rawRoleSteps = role === "seller" ? sellerSteps : buyerSteps;
   const activeSteps = isUnlockMode
     ? [
       {
@@ -1277,9 +1281,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         subtitle: `₹${(Math.max(1, selectedSellerTypes.length) * 365).toLocaleString("en-IN")} Fee`,
       },
     ]
-    : role === "seller"
-      ? sellerSteps
-      : buyerSteps;
+    : hasRequiredDocuments
+      ? rawRoleSteps
+      : rawRoleSteps.filter((st) => st.id !== 2);
 
   // Step 1 Validation
   const handleNextFromStep1 = () => {
@@ -1449,7 +1453,12 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       }
     }
 
-    setCurrentStep(2);
+    if (hasRequiredDocuments) {
+      setCurrentStep(2);
+    } else {
+      setCurrentStep(3);
+      setReviewSubStep(1);
+    }
     scrollToTop();
   };
 
@@ -2466,10 +2475,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     // Enforce mandatory validation before advancing forward via stepper clicks
     if (s > currentStep) {
       if (currentStep === 1) {
-        if (s === 2) {
+        if (s === 2 || (!hasRequiredDocuments && s === 3)) {
           handleNextFromStep1();
         } else {
-          setFormError("Please complete Step 1 (Profile Details) and Step 2 (Document Upload) first.");
+          setFormError(
+            hasRequiredDocuments
+              ? "Please complete Step 1 (Profile Details) and Step 2 (Document Upload) first."
+              : "Please complete Step 1 (Profile Details) first."
+          );
         }
         return;
       }
@@ -2490,9 +2503,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       className="relative min-h-screen lg:h-screen w-full flex flex-col lg:flex-row font-sans selection:bg-[#174B35] selection:text-white bg-[#F5F8EC] lg:overflow-hidden"
     >
       <MobileRegistrationHeader
-        currentStep={currentStep}
+        currentStep={effectiveCurrentStep}
         role={role}
         isUnlockMode={isUnlockMode}
+        hasDocuments={hasRequiredDocuments}
         onStepClick={handleStepClick}
         onLogout={handleLogout}
       />
@@ -2528,10 +2542,28 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {/* Vertical Stepper with single line titles only */}
           <div className="shrink-0 z-20 pr-2">
             <Stepper
-              currentStep={isUnlockMode ? (currentStep === 4 ? 2 : 1) : currentStep}
+              currentStep={
+                isUnlockMode
+                  ? effectiveCurrentStep === 4
+                    ? 2
+                    : 1
+                  : !hasRequiredDocuments && effectiveCurrentStep >= 3
+                    ? effectiveCurrentStep - 1
+                    : effectiveCurrentStep
+              }
               steps={activeSteps}
               orientation="vertical"
-              onStepClick={(s) => handleStepClick(isUnlockMode ? (s === 1 ? 2 : 4) : s)}
+              onStepClick={(s) =>
+                handleStepClick(
+                  isUnlockMode
+                    ? s === 1
+                      ? 2
+                      : 4
+                    : !hasRequiredDocuments && s >= 2
+                      ? s + 1
+                      : s
+                )
+              }
             />
           </div>
 
@@ -3607,8 +3639,12 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                   onClick={handleNextFromStep1}
                   className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#174B35] px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#103A29] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#174B35] sm:w-auto sm:px-6"
                 >
-                  <span className="sm:hidden">Continue to documents</span>
-                  <span className="hidden sm:inline">Continue to Document Upload</span>
+                  <span className="sm:hidden">
+                    {hasRequiredDocuments ? "Continue to documents" : "Continue to review"}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {hasRequiredDocuments ? "Continue to Document Upload" : "Continue to Review & Submit"}
+                  </span>
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                   </svg>
@@ -3629,7 +3665,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {/* ======================================================== */}
           {/* STEP 2: DYNAMIC DOCUMENT VERIFICATION                    */}
           {/* ======================================================== */}
-          {currentStep === 2 && (
+          {effectiveCurrentStep === 2 && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Header with Document Badge */}
               <div className="flex items-start gap-3.5">
@@ -3893,7 +3929,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {/* ======================================================== */}
           {/* STEP 3: REVIEW & SUBMIT                                  */}
           {/* ======================================================== */}
-          {currentStep === 3 && (
+          {effectiveCurrentStep === 3 && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Header with Profile Icon Badge */}
               <div className="flex items-start gap-3.5">
@@ -4215,54 +4251,56 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                   )}
                 </div>
 
-                {/* Uploaded Documents Card */}
-                <div className="p-5 sm:p-6 rounded-3xl bg-white border border-gray-200/80 shadow-2xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                    <span className="text-sm sm:text-base font-bold text-gray-900">
-                      Verification documents uploaded
-                    </span>
-                    <span className="text-xs text-gray-400 font-medium">
-                      {Object.keys(uploadedDocs).length} file{Object.keys(uploadedDocs).length === 1 ? "" : "s"}
-                    </span>
-                  </div>
+                {/* Uploaded Documents Card (only shown when category requires documents) */}
+                {hasRequiredDocuments && (
+                  <div className="p-5 sm:p-6 rounded-3xl bg-white border border-gray-200/80 shadow-2xs space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                      <span className="text-sm sm:text-base font-bold text-gray-900">
+                        Verification documents uploaded
+                      </span>
+                      <span className="text-xs text-gray-400 font-medium">
+                        {Object.keys(uploadedDocs).length} file{Object.keys(uploadedDocs).length === 1 ? "" : "s"}
+                      </span>
+                    </div>
 
-                  <div className="space-y-2.5 pt-1">
-                    {Object.entries(uploadedDocs).map(([key, doc]) => (
-                      <div
-                        key={key}
-                        className="bg-[#EDF7EE] border border-[#CDE5D0] rounded-2xl p-3 sm:p-3.5 flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-white border border-emerald-100 flex items-center justify-center text-[#174B35] shadow-2xs shrink-0">
-                            <svg className="w-5 h-5 text-[#174B35]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                            </svg>
+                    <div className="space-y-2.5 pt-1">
+                      {Object.entries(uploadedDocs).map(([key, doc]) => (
+                        <div
+                          key={key}
+                          className="bg-[#EDF7EE] border border-[#CDE5D0] rounded-2xl p-3 sm:p-3.5 flex items-center justify-between"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-xl bg-white border border-emerald-100 flex items-center justify-center text-[#174B35] shadow-2xs shrink-0">
+                              <svg className="w-5 h-5 text-[#174B35]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                              </svg>
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-xs sm:text-sm text-gray-900 truncate">
+                                {doc.fileName || key}
+                              </p>
+                              <p className="text-[11px] text-[#174B35] font-medium mt-0.5">
+                                Uploaded
+                              </p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <p className="font-semibold text-xs sm:text-sm text-gray-900 truncate">
-                              {doc.fileName || key}
-                            </p>
-                            <p className="text-[11px] text-[#174B35] font-medium mt-0.5">
-                              Uploaded
-                            </p>
+                          <div className="flex items-center gap-2 shrink-0 ml-3">
+                            <div className="w-6 h-6 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-xs" title="Document verified">
+                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                              </svg>
+                            </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0 ml-3">
-                          <div className="w-6 h-6 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-xs" title="Document verified">
-                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                            </svg>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                    {Object.keys(uploadedDocs).length === 0 && (
-                      <p className="text-xs text-gray-400 italic py-2">
-                        No verification documents attached
-                      </p>
-                    )}
+                      ))}
+                      {Object.keys(uploadedDocs).length === 0 && (
+                        <p className="text-xs text-gray-400 italic py-2">
+                          No verification documents attached
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Declaration Checkbox */}
@@ -4314,13 +4352,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleStepClick(2)}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] sm:border sm:border-gray-200 sm:bg-white"
+                  onClick={() => handleStepClick(hasRequiredDocuments ? 2 : 1)}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] sm:border sm:border-gray-200 sm:bg-white cursor-pointer"
                 >
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10 5-7 7 7 7M3 12h18" />
                   </svg>
-                  <span>Back to Documents</span>
+                  <span>{hasRequiredDocuments ? "Back to Documents" : "Back to Profile Details"}</span>
                 </button>
               </div>
             </div>

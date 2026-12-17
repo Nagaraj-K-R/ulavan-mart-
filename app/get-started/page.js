@@ -133,16 +133,12 @@ export default function GetStartedPage() {
       sessionStorage.setItem("ulavan_user", JSON.stringify(updatedUser));
 
       if (role === "seller") {
-        if (isSellerOnboarded && !forceEdit) {
-          if (isSellerActive) {
-            router.push("/seller/home");
-          } else if (isSellerPaymentRequested) {
-            router.push("/onboarding?role=seller&step=5");
-          } else {
-            router.push("/onboarding?role=seller&step=4");
-          }
-        } else {
+        if (forceEdit) {
           router.push("/onboarding?role=seller&step=1");
+        } else if (isSellerActive) {
+          router.push("/seller/dashboard");
+        } else {
+          router.push("/seller/home");
         }
         return;
       }
