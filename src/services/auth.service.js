@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import * as userRepository from '../repositories/user.repository.js';
 import * as otpRepository from '../repositories/otp.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
-import { sendVerificationEmail } from './email.service.js';
+import { sendVerificationEmail, sendPasswordResetEmail } from './email.service.js';
 
 // Configuration constants
 const BCRYPT_ROUNDS = 10;
@@ -665,5 +665,279 @@ export const changePasswordService = async ({
   return {
     success: true,
     message: 'Password updated successfully.',
+  };
+};
+
+/**
+ * Helper: Validates an active OTP record against lockout, expiry, and SHA-256 hash.
+ * Increments verificationAttempts on mismatch.
+ */
+const validateOtpChallenge = async (activeOtp, cleanOtp) => {
+  const now = Date.now();
+  const lastAttemptTime = new Date(activeOtp.lastAttemptAt || activeOtp.createdAt).getTime();
+  const timeSinceLastAttempt = now - lastAttemptTime;
+
+  if (activeOtp.verificationAttempts >= MAX_VERIFICATION_ATTEMPTS) {
+    if (timeSinceLastAttempt < VERIFICATION_LOCKOUT_MS) {
+      const remainingMinutes = Math.ceil((VERIFICATION_LOCKOUT_MS - timeSinceLastAttempt) / (60 * 1000));
+      const remainingHours = Math.ceil(remainingMinutes / 60);
+      const timeText = remainingMinutes > 60 ? `${remainingHours} hour(s)` : `${remainingMinutes} minute(s)`;
+      const error = new Error(`Maximum verification attempts (${MAX_VERIFICATION_ATTEMPTS}) reached. Please try again after ${timeText}.`);
+      error.statusCode = 429;
+      error.code = 'VERIFICATION_LOCKOUT';
+      error.remainingMinutes = remainingMinutes;
+      error.remainingHours = remainingHours;
+      error.locked = true;
+      throw error;
+    }
+
+    await otpRepository.resetVerificationAttempts(activeOtp.id);
+    activeOtp.verificationAttempts = 0;
+  }
+
+  if (now > new Date(activeOtp.expiresAt).getTime()) {
+    const error = new Error('Reset code has expired. Please request a new code.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const hashedInput = hashOtp(cleanOtp);
+  if (activeOtp.otpHash !== hashedInput) {
+    const nextAttempts = (activeOtp.verificationAttempts || 0) + 1;
+    await otpRepository.updateVerificationAttempt(activeOtp.id, nextAttempts);
+
+    if (nextAttempts >= MAX_VERIFICATION_ATTEMPTS) {
+      const error = new Error(`Maximum verification attempts (${MAX_VERIFICATION_ATTEMPTS}) reached. Please try again after 24 hour(s).`);
+      error.statusCode = 429;
+      error.code = 'VERIFICATION_LOCKOUT';
+      error.remainingMinutes = 24 * 60;
+      error.remainingHours = 24;
+      error.locked = true;
+      throw error;
+    }
+
+    const remaining = MAX_VERIFICATION_ATTEMPTS - nextAttempts;
+    const error = new Error(`Invalid reset code. You have ${remaining} attempt(s) remaining.`);
+    error.statusCode = 400;
+    error.remainingAttempts = remaining;
+    throw error;
+  }
+};
+
+/**
+ * Service: Forgot Password - Send 6-Digit Reset Code to Registered Email
+ * @param {object} input
+ * @param {string} [input.email]
+ * @param {string} [input.identifier]
+ * @returns {Promise<{ success: boolean, message: string, email: string }>}
+ */
+export const forgotPasswordService = async ({ email, identifier } = {}) => {
+  const cleanEmail = normalizeEmail(email || identifier);
+
+  if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+    const error = new Error('Please provide a valid registered email address.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await userRepository.findByEmail(cleanEmail);
+  if (!user) {
+    const error = new Error('No account found with this email address.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (!user.isVerified) {
+    const error = new Error('Account is not verified yet. Please complete email verification first.');
+    error.statusCode = 403;
+    error.code = 'EMAIL_NOT_VERIFIED';
+    throw error;
+  }
+
+  const rawOtp = generateOtp();
+  const otpHash = hashOtp(rawOtp);
+  const now = new Date();
+  const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
+
+  const activeOtp = await otpRepository.findActiveByUserId(user.id, 'PASSWORD_RESET');
+
+  if (activeOtp) {
+    const lastAttemptTime = new Date(activeOtp.lastAttemptAt || activeOtp.createdAt).getTime();
+    const timeSinceLastAttempt = Date.now() - lastAttemptTime;
+    if (activeOtp.verificationAttempts >= MAX_VERIFICATION_ATTEMPTS && timeSinceLastAttempt < VERIFICATION_LOCKOUT_MS) {
+      const remainingMinutes = Math.ceil((VERIFICATION_LOCKOUT_MS - timeSinceLastAttempt) / (60 * 1000));
+      const remainingHours = Math.ceil(remainingMinutes / 60);
+      const timeText = remainingMinutes > 60 ? `${remainingHours} hour(s)` : `${remainingMinutes} minute(s)`;
+      const error = new Error(`Verification limit exceeded (${MAX_VERIFICATION_ATTEMPTS}/${MAX_VERIFICATION_ATTEMPTS}). Please wait ${timeText} before trying again.`);
+      error.statusCode = 429;
+      error.code = 'VERIFICATION_LOCKOUT';
+      error.remainingMinutes = remainingMinutes;
+      error.remainingHours = remainingHours;
+      error.locked = true;
+      throw error;
+    }
+
+    const lastResentTime = new Date(activeOtp.lastResentAt).getTime();
+    const timeSinceLast = Date.now() - lastResentTime;
+
+    if (timeSinceLast < RESEND_INTERVAL_MS) {
+      const waitSeconds = Math.ceil((RESEND_INTERVAL_MS - timeSinceLast) / 1000);
+      const error = new Error(`Please wait ${waitSeconds} second(s) before requesting another reset code.`);
+      error.statusCode = 429;
+      throw error;
+    }
+
+    if (activeOtp.resendAttempts >= MAX_RESEND_ATTEMPTS && timeSinceLast < RATE_LIMIT_LOCKOUT_MS) {
+      const remainingMinutes = Math.ceil((RATE_LIMIT_LOCKOUT_MS - timeSinceLast) / (60 * 1000));
+      const remainingHours = Math.ceil(remainingMinutes / 60);
+      const timeText = remainingMinutes > 60 ? `${remainingHours} hour(s)` : `${remainingMinutes} minute(s)`;
+      const error = new Error(`Maximum reset code requests (${MAX_RESEND_ATTEMPTS}) reached. Please wait ${timeText} before trying again.`);
+      error.statusCode = 429;
+      error.remainingMinutes = remainingMinutes;
+      error.remainingHours = remainingHours;
+      throw error;
+    }
+
+    const nextAttempts = timeSinceLast >= RATE_LIMIT_LOCKOUT_MS ? 0 : activeOtp.resendAttempts + 1;
+    await otpRepository.updateResendAttempt(activeOtp.id, otpHash, expiresAt, nextAttempts);
+  } else {
+    await otpRepository.markPreviousPendingAsExpired(user.id, 'PASSWORD_RESET');
+    const otpId = `otp_${crypto.randomBytes(8).toString('hex')}`;
+    await otpRepository.create({
+      id: otpId,
+      userId: user.id,
+      email: cleanEmail,
+      otpHash,
+      otpType: 'PASSWORD_RESET',
+      resendAttempts: 0,
+      status: 'PENDING',
+      expiresAt,
+      lastResentAt: now,
+    });
+  }
+
+  try {
+    await sendPasswordResetEmail({
+      to: cleanEmail,
+      name: user.name,
+      otp: rawOtp,
+      expiresInMinutes: 10,
+    });
+  } catch (mailError) {
+    console.error(`[EMAIL DISPATCH FAILED] Password reset email failed for ${cleanEmail}: ${mailError.message}`);
+    const error = new Error('Failed to send password reset email. Please try again later.');
+    error.statusCode = 500;
+    throw error;
+  }
+
+  console.log(`[AUTH] Password reset OTP sent to ${cleanEmail} (UserId: ${user.id})`);
+
+  return {
+    success: true,
+    message: 'Password reset code sent to your registered email.',
+    email: cleanEmail,
+  };
+};
+
+/**
+ * Service: Verify 6-Digit Password Reset Code (Pre-check before resetting password)
+ * @param {object} input
+ * @param {string} input.email
+ * @param {string} [input.otp]
+ * @param {string} [input.code]
+ * @returns {Promise<{ success: boolean, message: string, email: string }>}
+ */
+export const verifyResetCodeService = async ({ email, otp, code } = {}) => {
+  const cleanEmail = normalizeEmail(email);
+  const cleanOtp = String(otp || code || '').trim();
+
+  if (!cleanEmail || !cleanOtp) {
+    const error = new Error('Email and 6-digit reset code are required.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await userRepository.findByEmail(cleanEmail);
+  if (!user) {
+    const error = new Error('No account found with this email address.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const activeOtp = await otpRepository.findActiveByUserId(user.id, 'PASSWORD_RESET');
+  if (!activeOtp) {
+    const error = new Error('No active password reset code found. Please request a new code.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  await validateOtpChallenge(activeOtp, cleanOtp);
+
+  return {
+    success: true,
+    message: 'Reset code verified. You can now set a new password.',
+    email: cleanEmail,
+  };
+};
+
+/**
+ * Service: Reset Password using 6-Digit Email Code
+ * @param {object} input
+ * @param {string} input.email
+ * @param {string} [input.otp]
+ * @param {string} [input.code]
+ * @param {string} input.newPassword
+ * @param {string} [input.confirmPassword]
+ * @returns {Promise<{ success: boolean, message: string }>}
+ */
+export const resetPasswordService = async ({ email, otp, code, newPassword, confirmPassword } = {}) => {
+  const cleanEmail = normalizeEmail(email);
+  const cleanOtp = String(otp || code || '').trim();
+  const next = String(newPassword || '');
+  const conf = confirmPassword !== undefined ? String(confirmPassword) : next;
+
+  if (!cleanEmail || !cleanOtp || !next) {
+    const error = new Error('Email, 6-digit reset code, and new password are required.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (next.length < 8) {
+    const error = new Error('New password must be at least 8 characters long.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (next !== conf) {
+    const error = new Error('New password and confirmation do not match.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const user = await userRepository.findByEmail(cleanEmail);
+  if (!user) {
+    const error = new Error('No account found with this email address.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const activeOtp = await otpRepository.findActiveByUserId(user.id, 'PASSWORD_RESET');
+  if (!activeOtp) {
+    const error = new Error('No active password reset code found. Please request a new code.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  await validateOtpChallenge(activeOtp, cleanOtp);
+
+  await otpRepository.markAsVerified(activeOtp.id);
+  const hashedPassword = await bcrypt.hash(next, BCRYPT_ROUNDS);
+  await userRepository.update(user.id, { password: hashedPassword });
+
+  console.log(`[AUTH] Password reset completed for ${cleanEmail} (UserId: ${user.id})`);
+
+  return {
+    success: true,
+    message: 'Password has been reset successfully. You can now log in with your new password.',
   };
 };

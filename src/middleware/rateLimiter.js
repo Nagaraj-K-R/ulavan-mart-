@@ -62,3 +62,24 @@ export const adminLoginRateLimiter = rateLimit({
     return res.status(options.statusCode || 429).json(options.message);
   },
 });
+
+/**
+ * Rate Limiter for Forgot Password Endpoint (POST /api/auth/forgot-password)
+ * Defends against email enumeration and SMTP quota flooding.
+ * Limit: 10 requests per 15 minutes per IP
+ */
+export const forgotPasswordRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes window
+  max: 10,                  // 10 requests per window per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
+  skip: (req) => process.env.NODE_ENV === 'test' && !req.headers['x-test-rate-limit'],
+  message: {
+    success: false,
+    message: 'Too many password reset requests. Please try again after 15 minutes.',
+  },
+  handler: (req, res, next, options) => {
+    return res.status(options.statusCode || 429).json(options.message);
+  },
+});

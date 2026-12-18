@@ -5,11 +5,15 @@ import {
   resendEmailOtp,
   login,
   changePassword,
+  forgotPassword,
+  verifyResetCode,
+  resetPassword,
 } from '../controllers/auth.controller.js';
 import { verifyToken } from '../middleware/auth.middleware.js';
 import {
   loginRateLimiter,
   registerRateLimiter,
+  forgotPasswordRateLimiter,
 } from '../middleware/rateLimiter.js';
 
 const router = Router();
@@ -35,5 +39,17 @@ router.post('/login', loginRateLimiter, login);
 // Route 5: Change Password (Authenticated)
 router.post('/change-password', verifyToken, changePassword);
 router.put('/change-password', verifyToken, changePassword);
+
+// Route 6: Forgot Password - Send 6-Digit Reset Code to Email
+// Endpoints: POST /api/auth/forgot-password & POST /api/v1/auth/forgot-password
+router.post('/forgot-password', forgotPasswordRateLimiter, forgotPassword);
+
+// Route 7: Verify 6-Digit Password Reset Code
+// Endpoints: POST /api/auth/verify-reset-code & POST /api/v1/auth/verify-reset-code
+router.post('/verify-reset-code', verifyResetCode);
+
+// Route 8: Reset Password using 6-Digit Email Code
+// Endpoints: POST /api/auth/reset-password & POST /api/v1/auth/reset-password
+router.post('/reset-password', resetPassword);
 
 export default router;

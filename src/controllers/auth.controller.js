@@ -115,3 +115,65 @@ export const changePassword = async (req, res) => {
     });
   }
 };
+
+/**
+ * Controller: Forgot Password - Send 6-Digit Reset Code to Email
+ * @route   POST /api/auth/forgot-password
+ */
+export const forgotPassword = async (req, res) => {
+  try {
+    const result = await authService.forgotPasswordService(req.body);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: formatAuthErrorMessage(err, 'Failed to send password reset code.'),
+      ...(err.code && { code: err.code }),
+      ...(err.locked !== undefined && { locked: err.locked }),
+      ...(err.remainingHours !== undefined && { remainingHours: err.remainingHours }),
+      ...(err.remainingMinutes !== undefined && { remainingMinutes: err.remainingMinutes }),
+    });
+  }
+};
+
+/**
+ * Controller: Verify 6-Digit Password Reset Code
+ * @route   POST /api/auth/verify-reset-code
+ */
+export const verifyResetCode = async (req, res) => {
+  try {
+    const result = await authService.verifyResetCodeService(req.body);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: formatAuthErrorMessage(err, 'Failed to verify reset code.'),
+      ...(err.code && { code: err.code }),
+      ...(err.locked !== undefined && { locked: err.locked }),
+      ...(err.remainingHours !== undefined && { remainingHours: err.remainingHours }),
+      ...(err.remainingMinutes !== undefined && { remainingMinutes: err.remainingMinutes }),
+      ...(err.remainingAttempts !== undefined && { remainingAttempts: err.remainingAttempts }),
+    });
+  }
+};
+
+/**
+ * Controller: Reset Password with 6-Digit Email Code
+ * @route   POST /api/auth/reset-password
+ */
+export const resetPassword = async (req, res) => {
+  try {
+    const result = await authService.resetPasswordService(req.body);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: formatAuthErrorMessage(err, 'Failed to reset password.'),
+      ...(err.code && { code: err.code }),
+      ...(err.locked !== undefined && { locked: err.locked }),
+      ...(err.remainingHours !== undefined && { remainingHours: err.remainingHours }),
+      ...(err.remainingMinutes !== undefined && { remainingMinutes: err.remainingMinutes }),
+      ...(err.remainingAttempts !== undefined && { remainingAttempts: err.remainingAttempts }),
+    });
+  }
+};
