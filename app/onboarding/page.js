@@ -1140,6 +1140,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         cat.requiredDocuments.forEach(addEntry);
       }
     }
+    // Aadhaar / Government ID Proof is always mandatory for Sellers (including "Other" category)
+    map.set("ID_PROOF", true);
     return map;
   }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes]);
 
@@ -2940,9 +2942,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       <FormInput
                         label="PIN Code"
                         placeholder="e.g. 642001"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
                         maxLength={6}
                         value={buyerData.pinCode}
-                        onChange={(e) => setBuyerData((p) => ({ ...p, pinCode: e.target.value }))}
+                        onChange={(e) => {
+                          const digitsOnly = String(e.target.value || "").replace(/\D/g, "").slice(0, 6);
+                          setBuyerData((p) => ({ ...p, pinCode: digitsOnly }));
+                        }}
                       />
                     </div>
                   </div>
@@ -3623,9 +3630,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       <FormInput
                         label="PIN Code"
                         placeholder="e.g. 642001"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
                         maxLength={6}
                         value={resolvedSellerData.pinCode}
-                        onChange={(e) => handleSellerLocationChange("pinCode", e.target.value)}
+                        onChange={(e) => {
+                          const digitsOnly = String(e.target.value || "").replace(/\D/g, "").slice(0, 6);
+                          handleSellerLocationChange("pinCode", digitsOnly);
+                        }}
                       />
                     </div>
                   </div>
