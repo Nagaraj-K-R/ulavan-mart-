@@ -33,6 +33,26 @@ export async function updateSellerProfile(updatedFields) {
 }
 
 /**
+ * Send 6-digit SMS OTP to seller mobile number via 2Factor.in
+ */
+export async function sendSellerPhoneOtp(phone) {
+  return apiFetch("/api/v1/seller/mobile/send-otp", {
+    method: "POST",
+    body: JSON.stringify({ phone }),
+  });
+}
+
+/**
+ * Verify 6-digit SMS OTP for seller mobile number
+ */
+export async function verifySellerPhoneOtp(phone, otp) {
+  return apiFetch("/api/v1/seller/mobile/verify-otp", {
+    method: "POST",
+    body: JSON.stringify({ phone, otp }),
+  });
+}
+
+/**
  * Helper to retrieve stored session user if needed for display
  */
 export function getLocalSellerProfile() {

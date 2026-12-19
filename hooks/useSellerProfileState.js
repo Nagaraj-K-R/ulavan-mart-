@@ -503,6 +503,13 @@ function deriveRichSellerProfile(userObj) {
     sellerTypes: resolvedTypes,
     email: userObj.email || sellerData.email || base.email,
     phone: formattedPhone,
+    phoneVerified: Boolean(
+      sellerData.phoneVerified ||
+        sellerData.mobileVerified ||
+        userObj.phoneVerified ||
+        userObj.mobileVerified ||
+        sellerData.categoryDetails?.phoneVerified
+    ),
     address: sellerData.farmAddress || base.address,
     farmAddress: sellerData.farmAddress || base.address,
     district: sellerData.district || "",

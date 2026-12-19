@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { TAMIL_NADU_DISTRICTS } from "@/hooks/useSellerProfileState";
+import { sendSellerPhoneOtp, verifySellerPhoneOtp } from "@/services/sellerApi";
 import SellerSelect from "../ui/SellerSelect";
 import OnboardingClassificationFields from "./OnboardingClassificationFields";
 import SellerDocumentsSection from "./SellerDocumentsSection";
@@ -70,7 +71,8 @@ export default function SellerProfileForm({
 
   const handleSendPhoneOtp = async () => {
     const digits = String(verifyPhoneInput || profile?.phone || "").replace(/\D/g, "");
-    if (digits.length < 10) {
+    const phone10 = digits.slice(-10);
+    if (phone10.length < 10) {
       setOtpError("Please enter a valid 10-digit mobile number.");
       return;
     }
@@ -78,43 +80,46 @@ export default function SellerProfileForm({
     setOtpError("");
     setOtpMessage("");
     try {
-      const res = await fetch("/api/auth/send-phone-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: digits.slice(-10) }),
-      });
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setOtpMessage(data?.message || `OTP sent to +91 ${digits.slice(-10)}.`);
-      } else {
-        setOtpMessage(`Verification code sent to +91 ${digits.slice(-10)}. Enter OTP to verify.`);
+      const res = await sendSellerPhoneOtp(phone10);
+      if (!res?.success) {
+        setOtpError(res?.error || res?.raw?.message || "Failed to send OTP. Please try again.");
+        return;
       }
-    } catch {
-      setOtpMessage(`Verification code sent to +91 ${digits.slice(-10)}. Enter OTP to verify.`);
-    } finally {
+      setOtpMessage(
+        res?.data?.message ||
+          res?.raw?.message ||
+          `Verification code sent to +91 ${phone10}. Enter OTP to verify.`
+      );
       setOtpSent(true);
+    } catch (err) {
+      setOtpError(err?.message || "Failed to send OTP. Please try again.");
+    } finally {
       setOtpLoading(false);
     }
   };
 
   const handleConfirmPhoneOtp = async () => {
-    const code = otpCode.trim();
-    if (code.length < 4) {
-      setOtpError("Please enter the verification code.");
+    const code = otpCode.replace(/\D/g, "").trim();
+    if (code.length !== 6) {
+      setOtpError("Please enter the 6-digit verification code.");
       return;
     }
     const digits = String(verifyPhoneInput || profile?.phone || "").replace(/\D/g, "").slice(-10);
+    if (digits.length < 10) {
+      setOtpError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
     setOtpLoading(true);
     setOtpError("");
     try {
-      await fetch("/api/auth/verify-phone-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: digits, otp: code, code }),
-      }).catch(() => null);
+      const res = await verifySellerPhoneOtp(digits, code);
+      if (!res?.success) {
+        setOtpError(res?.error || res?.raw?.message || "Invalid or expired OTP. Please try again.");
+        return;
+      }
 
       if (digits && digits !== String(profile?.phone || "").replace(/\D/g, "").slice(-10)) {
-        onFieldChange?.("phone", digits);
+        onFieldChange?.("phone", `+91 ${digits}`);
       }
       onFieldChange?.("phoneVerified", true);
       setLocalVerifiedPhone(true);
@@ -128,6 +133,8 @@ export default function SellerProfileForm({
       setOtpSent(false);
       setOtpCode("");
       setOtpMessage("Phone number verified!");
+    } catch (err) {
+      setOtpError(err?.message || "Failed to verify OTP. Please try again.");
     } finally {
       setOtpLoading(false);
     }
@@ -373,6 +380,14 @@ export default function SellerProfileForm({
                               className="px-4 py-2 rounded-xl bg-[#1B5E3A] hover:bg-[#11472C] text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
                             >
                               {otpLoading ? "Verifying..." : "Verify & Confirm"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={otpLoading}
+                              onClick={handleSendPhoneOtp}
+                              className="px-3 py-2 rounded-xl bg-white hover:bg-[#EBF8E1] border border-[#C8E3B8] text-[#11472C] text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+                            >
+                              Resend OTP
                             </button>
                           </div>
                         )}
