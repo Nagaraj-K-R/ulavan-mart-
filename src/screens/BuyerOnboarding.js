@@ -13,7 +13,9 @@ import {
   DEFAULT_BUYER_CLASSIFICATIONS,
   DEFAULT_SELLER_CLASSIFICATIONS,
   fetchLiveClassifications,
+  findClassificationObject,
   getSelectedComplianceQuestions,
+  resolveBuyerVerificationDocuments,
   resolveSellerVerificationDocuments,
 } from '../services/categorySyncService';
 import { sellerPlan } from '../services/sellerOnboarding';
@@ -56,9 +58,9 @@ const benefits = [
 const titles = ['Buyer profile', 'Verification Documents', 'Review & Submit', 'Admin Approval', 'Buyer Verified Plan'];
 const subtitles = [
   'Choose your type, then enter your details.',
-  'Upload verification documents for your selected classification. Allowed formats: PDF, JPG, PNG up to 5 MB.',
+  'Upload required verification documents (PDF, JPG, PNG up to 5 MB).',
   'Verify your tailored profile details before submitting for Admin verification.',
-  'Your onboarding details are reviewed by Admin before payment opens.',
+  'Your onboarding details are under Admin verification. Once approved, Stage 5 Payment will unlock.',
   'Full 1-year verified access to connect directly with certified agricultural producers.'
 ];
 const green = '#174B35';
@@ -217,42 +219,19 @@ function getClassificationReviewRows({
   const rows = [];
 
   if (!isSeller) {
-    const bt = profile.buyerType;
-    if (bt === 'Individual') {
-      rows.push({ label: 'Account Category', value: 'Individual Direct Consumer', icon: 'user' });
-    } else if (bt === 'Business') {
-      rows.push({ label: 'Enterprise Name', value: fieldValues.businessName || '—', icon: 'building' });
-      rows.push({
-        label: 'GST Status',
-        value:
-          fieldValues.businessIsGst === 'Yes' && fieldValues.businessGstin
-            ? fieldValues.businessGstin
-            : 'Unregistered',
-        icon: 'shield',
-      });
-    } else if (bt === 'Manufacturer') {
-      rows.push({
-        label: 'Company & Sector',
-        value: [fieldValues.mfgCompanyName, fieldValues.mfgCategory].filter(Boolean).join(' • ') || '—',
-        icon: 'building',
-      });
-    } else if (bt === 'Reseller') {
-      rows.push({
-        label: 'Mandi Shop / Stall',
-        value: [fieldValues.resellerShopName, fieldValues.resellerType].filter(Boolean).join(' • ') || '—',
-        icon: 'building',
-      });
-    } else {
-      rows.push({
-        label: 'Organization',
-        value: [fieldValues.otherOrgName, fieldValues.otherCategory].filter(Boolean).join(' • ') || '—',
-        icon: 'building',
-      });
-      rows.push({
-        label: 'Buying Purpose',
-        value: fieldValues.otherPurpose || '—',
-        icon: 'doc',
-      });
+    if (businessName) {
+      rows.push({ label: 'Business / Organization / Shop Name', value: businessName, icon: 'building' });
+    }
+    for (const q of complianceQuestions) {
+      const val = String(answers[q.answerKey] || '').trim();
+      const followUp = String(answers[`${q.answerKey}_followUp`] || '').trim();
+      if (val) {
+        rows.push({
+          label: q.question,
+          value: val === 'Yes' && followUp ? `${val} (${followUp})` : val,
+          icon: 'doc',
+        });
+      }
     }
   } else {
     const activeRoles = sellerTypes.length > 0 ? sellerTypes : (profile.sellerType ? [profile.sellerType] : []);
@@ -297,7 +276,8 @@ export default function BuyerOnboarding({
   onLogout,
   onComplete,
 }) {
-  const [step, setStep] = useState(0);
+  const initialOnboarded = !isUnlockMode && Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded);
+  const [step, setStep] = useState(initialOnboarded ? 3 : 0);
   const [approvalInfo, setApprovalInfo] = useState({
     onboarded: Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded),
     approved: Boolean(isSeller ? user?.sellerApproved : user?.buyerApproved),
@@ -353,7 +333,6 @@ export default function BuyerOnboarding({
   const [receipt, setReceipt] = useState(null);
   const [verifiedLiveUser, setVerifiedLiveUser] = useState(null);
   const [hydratingDraft, setHydratingDraft] = useState(true);
-  const [resumeNotice, setResumeNotice] = useState('');
   const draftHydratedRef = useRef(false);
   const lock = useRef(false);
   const scroller = useRef(null);
@@ -387,6 +366,14 @@ export default function BuyerOnboarding({
           }
         } else {
           setLiveBuyerCategories(result.allCategories);
+          if (Array.isArray(result.activeCategories) && result.activeCategories.length > 0) {
+            setProfile((prev) => {
+              const match = findClassificationObject(prev.buyerType, result.activeCategories);
+              if (match) return prev;
+              const first = result.activeCategories[0];
+              return { ...prev, buyerType: first.code || first.name || 'Individual' };
+            });
+          }
         }
         setCategorySyncSource(result.source || 'default');
       }
@@ -523,16 +510,36 @@ export default function BuyerOnboarding({
             setCertified(Boolean(localDraft.certified));
           }
 
+          const remoteOnboarded = Boolean(isSeller ? remoteUser?.sellerOnboarded : remoteUser?.buyerOnboarded);
+          const remoteApproved = Boolean(isSeller ? remoteUser?.sellerApproved : remoteUser?.buyerApproved);
+          const remoteStatus = (isSeller ? remoteUser?.sellerStatus : remoteUser?.buyerStatus) || '';
+          const draftApproval = localDraft?.approvalInfo && typeof localDraft.approvalInfo === 'object'
+            ? localDraft.approvalInfo
+            : null;
+          const isOnboarded = !isUnlockMode && Boolean(draftApproval?.onboarded || remoteOnboarded || (isSeller ? user?.sellerOnboarded : user?.buyerOnboarded));
+
+          if (draftApproval || remoteOnboarded) {
+            setApprovalInfo((prev) => ({
+              ...prev,
+              ...(draftApproval || {}),
+              onboarded: isOnboarded || prev.onboarded,
+              approved: Boolean(remoteApproved || draftApproval?.approved || prev.approved),
+              status: remoteStatus || draftApproval?.status || prev.status || 'Pending Review',
+              refreshing: false,
+            }));
+          }
+
           const savedStep = Number(localDraft?.step || 0);
-          if (savedStep >= 2) {
-            // Land on Review (Step 3) so user verifies all filled data before Payment
+          if (isOnboarded || savedStep >= 3) {
+            if (savedStep === 4 && (remoteApproved || draftApproval?.approved)) {
+              setStep(4);
+            } else {
+              setStep(3);
+            }
+          } else if (savedStep === 2) {
             setStep(2);
-            setResumeNotice('Saved details restored from server. Please review before paying.');
           } else if (savedStep === 1) {
             setStep(1);
-            setResumeNotice('Saved details restored. Continue your document upload.');
-          } else if (hasRemoteData || restoredBiz) {
-            setResumeNotice('Previous details loaded from server. Please verify.');
           }
         }
       } finally {
@@ -560,18 +567,27 @@ export default function BuyerOnboarding({
       answers,
       files,
       certified,
+      approvalInfo,
       updatedAt: Date.now(),
     };
     AsyncStorage.setItem(draftStorageKey, JSON.stringify(payload)).catch(() => {});
-  }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, receipt]);
+  }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, approvalInfo, receipt]);
 
   const isUploadingAny = Object.keys(uploadingDocs).length > 0;
-  const activeBuyerCategoryNames = liveBuyerCategories
-    .filter((c) => c.status !== 'Inactive')
-    .map((c) => c.code || c.name);
-  const dynamicBuyerOptions =
-    activeBuyerCategoryNames.length > 0 ? activeBuyerCategoryNames : types;
-  const selectedRoles = isSeller ? sellerTypes : [profile.buyerType];
+  const activeBuyerCategories = liveBuyerCategories.filter((c) => c && c.status !== 'Inactive');
+  const selectedBuyerCategoryObj = !isSeller
+    ? findClassificationObject(profile.buyerType, activeBuyerCategories) || activeBuyerCategories[0] || null
+    : null;
+  const selectedBuyerDisplayLabel = selectedBuyerCategoryObj
+    ? selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code
+    : profile.buyerType;
+  const showBuyerBusinessNameField =
+    !isSeller &&
+    Boolean(selectedBuyerCategoryObj && selectedBuyerCategoryObj.requiresBusinessName !== false);
+  const dynamicBuyerOptions = activeBuyerCategories.length > 0
+    ? activeBuyerCategories.map((c) => c.code || c.name)
+    : types;
+  const selectedRoles = isSeller ? sellerTypes : [selectedBuyerDisplayLabel || profile.buyerType];
   const roleOptions = isSeller
     ? liveSellerCategories
         .filter((c) => c.status !== 'Inactive')
@@ -579,37 +595,29 @@ export default function BuyerOnboarding({
     : dynamicBuyerOptions;
   const complianceQuestions = isSeller
     ? getSelectedComplianceQuestions(sellerTypes, liveSellerCategories)
-    : [];
-  const activeRoleForms = !isSeller
-    ? selectedRoles
-        .map(role => ({ role, config: buyerClassifications[role] }))
-        .filter(entry => entry.config)
-    : [];
-  const activeFormsList = activeRoleForms.map(entry => entry.config);
-  const visibleFields = activeFormsList.flatMap(f =>
-    (f.fields || []).filter(field => !field.when || answers[field.when] === 'Yes')
-  );
-  const fieldValues = Object.fromEntries(visibleFields.map(field => [
-    field.key, answers[field.key]?.trim() || (field.radio ? 'No' : ''),
-  ]));
-  const selectedField = visibleFields.find(field => field.key === selector);
+    : selectedBuyerCategoryObj
+      ? getSelectedComplianceQuestions(
+          [selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code],
+          activeBuyerCategories
+        )
+      : [];
+  const activeRoleForms = [];
+  const activeFormsList = [];
+  const visibleFields = [];
+  const fieldValues = {};
+  const selectedComplianceSelect = !isSeller
+    ? complianceQuestions.find((q) => q.answerKey === selector)
+    : null;
+  const selectedField = selectedComplianceSelect
+    ? { label: selectedComplianceSelect.question, options: selectedComplianceSelect.options }
+    : null;
   const options = selectedField?.options || (selector === 'district' ? districts : roleOptions);
-  const isIndividualBuyer = !isSeller && profile.buyerType === 'Individual';
-  const hasBuyerGst =
-    !isSeller &&
-    (answers.businessIsGst === 'Yes' || answers.mfgIsGst === 'Yes');
-  const buyerProofs = isIndividualBuyer
-    ? individualBuyerProofs
-    : hasBuyerGst
-      ? [
-          ...proofs,
-          [
-            'GST Registration Certificate (Form REG-06)',
-            'Upload valid GST registration certificate for your business.',
-            'GST_CERTIFICATE',
-          ],
-        ]
-      : proofs;
+  const buyerProofs = !isSeller
+    ? resolveBuyerVerificationDocuments({
+        buyerType: selectedBuyerCategoryObj?.name || selectedBuyerCategoryObj?.code || profile.buyerType,
+        categories: liveBuyerCategories,
+      })
+    : [];
 
   const activeProofs = isSeller
     ? resolveSellerVerificationDocuments({
@@ -618,6 +626,7 @@ export default function BuyerOnboarding({
         answers,
       })
     : buyerProofs;
+  const hasAnyRequiredDoc = activeProofs.some(([, , , isDocReq = true]) => isDocReq !== false);
   const existingUnlockedCategories = isUnlockMode
     ? (Array.isArray(user?.unlockedCategories)
         ? user.unlockedCategories
@@ -644,14 +653,28 @@ export default function BuyerOnboarding({
   const totalAmount = roleCount * 365;
   const planName = isSeller ? sellerPlan.name : titles[4];
   const classification = isSeller ? 'Seller Classification' : 'Buyer Classification';
-  const heading = isSeller ? ['Seller profile', 'Required Verification Documents', titles[2], 'Admin Approval', planName] : titles;
-  const descriptions = isSeller ? [
-    subtitles[0],
-    `Upload verification proofs required for your selected classification${sellerTypes.length > 1 ? 's' : ''} (${sellerTypes.length > 0 ? sellerTypes.join(', ') : 'Selected Category'}). Allowed formats: PDF, JPG, PNG up to 5 MB.`,
-    subtitles[2],
-    subtitles[3],
-    'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
-  ] : subtitles;
+  const buyerDocHeading =
+    activeProofs.length === 0
+      ? 'Verification Documents (Not Required)'
+      : hasAnyRequiredDoc
+        ? 'Required Verification Documents'
+        : 'Verification Documents (Optional)';
+  const buyerDocDesc =
+    activeProofs.length === 0
+      ? `No verification documents are required for ${selectedBuyerDisplayLabel || profile.buyerType}. You can review and continue.`
+      : `Upload verification proofs configured for your selected classification (${selectedBuyerDisplayLabel || profile.buyerType}). Allowed formats: PDF, JPG, PNG up to 5MB.`;
+  const heading = isSeller
+    ? ['Seller profile', 'Required Verification Documents', titles[2], 'Admin Approval', planName]
+    : [titles[0], buyerDocHeading, titles[2], titles[3], titles[4]];
+  const descriptions = isSeller
+    ? [
+        subtitles[0],
+        'Upload required verification proofs (PDF, JPG, PNG up to 5 MB).',
+        subtitles[2],
+        subtitles[3],
+        'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
+      ]
+    : [subtitles[0], buyerDocDesc, subtitles[2], subtitles[3], subtitles[4]];
 
   function go(next) {
     setError('');
@@ -760,7 +783,28 @@ export default function BuyerOnboarding({
         }
       }
     } else {
-      if (String(profile.buyerType || '').trim().toLowerCase() === 'other') {
+      if (!selectedBuyerCategoryObj && !profile.buyerType) {
+        return setError('Please select an active Buyer Classification.');
+      }
+      if (showBuyerBusinessNameField && !String(answers.businessName || '').trim()) {
+        return setError('Please enter your Business / Organization / Shop Name.');
+      }
+      for (const q of complianceQuestions) {
+        const val = String(answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '')).trim();
+        if (q.required && !val) {
+          return setError(`Please fill in required field: ${q.question}.`);
+        }
+        if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
+          const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
+          if (q.required && !followVal) {
+            return setError(`Please provide ${q.followUpLabel || 'the follow-up detail'}.`);
+          }
+        }
+      }
+      if (
+        String(profile.buyerType || '').trim().toLowerCase() === 'other' &&
+        complianceQuestions.length === 0
+      ) {
         if (!String(answers.otherCategoryName || answers.otherCategory || '').trim()) {
           return setError("Please enter your Proposed Buyer Classification Name for 'Other'.");
         }
@@ -771,26 +815,30 @@ export default function BuyerOnboarding({
           return setError('Please enter a valid 15-character GSTIN.');
         }
       }
-      for (const roleForm of activeFormsList) {
-        const roleFields = (roleForm.fields || []).filter(field => !field.when || answers[field.when] === 'Yes');
-        for (const field of roleFields) {
-          const value = fieldValues[field.key];
-          if ((field === roleForm.fields[0] || field.when) && !value) return setError('Enter your ' + field.label + '.');
-          if (field.key.endsWith('Gstin') && !/^[0-9A-Z]{15}$/i.test(value)) return setError('Enter a 15-character GSTIN.');
-          if (field.key.endsWith('FssaiNumber') && !/^\d{14}$/.test(value)) return setError('Enter a 14-digit FSSAI license number.');
-        }
-      }
     }
     if (!profile.district) return setError('Select your operating district.');
     if (profile.pinCode && !/^[1-9][0-9]{5}$/.test(profile.pinCode)) return setError('Enter a valid six-digit PIN code.');
     if (activeToken) {
+      const buyerOnboardingDetails = { ...answers };
+      for (const q of complianceQuestions) {
+        if (q.key && answers[q.answerKey] !== undefined) {
+          buyerOnboardingDetails[q.key] = answers[q.answerKey];
+        }
+        if (q.followUpKey && answers[`${q.answerKey}_followUp`] !== undefined) {
+          buyerOnboardingDetails[q.followUpKey] = answers[`${q.answerKey}_followUp`];
+        }
+      }
       const draftPayload = isSeller
         ? buildSellerDataPayload()
         : {
             ...profile,
-            ...fieldValues,
             ...answers,
+            businessName: showBuyerBusinessNameField
+              ? String(answers.businessName || '').trim() || profile.name
+              : profile.name,
             buyerTypes: [profile.buyerType || 'Individual'],
+            ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+            onboardingDetails: buyerOnboardingDetails,
             complianceAnswers: answers,
           };
       post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => {});
@@ -835,11 +883,24 @@ export default function BuyerOnboarding({
         });
       } else {
         const { sellerType, ...buyerProfile } = profile;
+        const buyerOnboardingDetails = { ...answers };
+        for (const q of complianceQuestions) {
+          if (q.key && answers[q.answerKey] !== undefined) {
+            buyerOnboardingDetails[q.key] = answers[q.answerKey];
+          }
+          if (q.followUpKey && answers[`${q.answerKey}_followUp`] !== undefined) {
+            buyerOnboardingDetails[q.followUpKey] = answers[`${q.answerKey}_followUp`];
+          }
+        }
         const buyerPayload = {
           ...buyerProfile,
-          ...fieldValues,
           ...answers,
+          businessName: showBuyerBusinessNameField
+            ? String(answers.businessName || '').trim() || user?.name || profile.name
+            : user?.name || profile.name,
           buyerTypes: [profile.buyerType || 'Individual'],
+          ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+          onboardingDetails: buyerOnboardingDetails,
           complianceAnswers: answers,
           userName: user?.name || profile.name,
           documents: uploadedDocsList,
@@ -861,7 +922,7 @@ export default function BuyerOnboarding({
         ? sellerTypes.some((t) => String(t).trim().toLowerCase() === 'other')
         : String(profile.buyerType || '').trim().toLowerCase() === 'other';
 
-      setApprovalInfo({
+      const nextApprovalInfo = {
         onboarded: true,
         approved: false,
         status: 'Pending Review',
@@ -877,7 +938,33 @@ export default function BuyerOnboarding({
             }
           : null,
         refreshing: false,
-      });
+      };
+      setApprovalInfo(nextApprovalInfo);
+
+      const cache = getSessionCache();
+      if (cache?.user) {
+        cache.user = {
+          ...cache.user,
+          ...(isSeller
+            ? { sellerOnboarded: true, sellerApproved: false, sellerStatus: 'Pending Review' }
+            : { buyerOnboarded: true, buyerApproved: false, buyerStatus: 'Pending Review' }),
+        };
+      }
+      AsyncStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          step: 3,
+          profile,
+          sellerBusinessName,
+          sellerTypes,
+          answers,
+          files,
+          certified,
+          approvalInfo: nextApprovalInfo,
+          updatedAt: Date.now(),
+        })
+      ).catch(() => {});
+
       go(3);
     });
   }
@@ -1101,103 +1188,105 @@ export default function BuyerOnboarding({
 
   return (
     <View style={s.screen}>
-      <ScrollView
-        ref={scroller}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 88 }}
-      >
-        {/* Top Header */}
-        <View style={s.header}>
-          <View style={s.row}>
-            <BrandLogo style={{ width: 148, height: 46 }} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {onChangeRole && (
-                <Pressable
-                  accessibilityRole="button"
-                  style={s.headerPillBtn}
-                  onPress={onChangeRole}
-                >
-                  <Text style={s.headerPillText}>⌂ Home</Text>
-                </Pressable>
-              )}
-              {onLogout && (
-                <Pressable
-                  accessibilityRole="button"
-                  style={s.headerPillBtn}
-                  onPress={onLogout}
-                >
-                  <Text style={s.headerPillText}>↪ Logout</Text>
-                </Pressable>
-              )}
-            </View>
-          </View>
-          <View style={s.row}>
-            <Text style={s.headerTitle}>Create your account</Text>
-            <Text style={s.muted}>Step {step + 1} of 5</Text>
-          </View>
-          {/* 5 Step Navigation Tabs (clickable with validation guard) */}
-          <View style={s.tabs}>
-            {steps.map((name, i) => (
+      {/* Sticky Top Header */}
+      <View style={s.header}>
+        <View style={s.row}>
+          <BrandLogo style={{ width: 148, height: 46 }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {onChangeRole && (
               <Pressable
-                key={name}
-                style={s.tab}
-                onPress={() => {
-                  if (busy || receipt || i === step) return;
-                  const normStatus = String(approvalInfo.status || '').trim().toLowerCase();
-                  const isDeclined = normStatus === 'rejected' || normStatus === 'suspended';
-                  if (i === 4) {
-                    if (approvalInfo.approved) go(4);
-                    return;
-                  }
-                  if (i === 3) {
-                    if (approvalInfo.onboarded) go(3);
-                    return;
-                  }
-                  if (approvalInfo.onboarded && !isDeclined && i < 3) {
-                    return;
-                  }
-                  if (i < step) {
-                    go(i);
-                  } else if (step === 0) {
-                    if (i === 1) continueProfile();
-                    else setError('Please complete Profile Details and Document Upload first.');
-                  } else if (step === 1 && i === 2) {
-                    continueDocuments();
-                  } else if (step === 2 && i === 3) {
-                    proceed();
-                  }
-                }}
+                accessibilityRole="button"
+                style={s.headerPillBtn}
+                onPress={onChangeRole}
               >
-                <View style={[s.track, i <= step && { backgroundColor: green }]} />
-                <Text style={[s.tabText, i === step && s.selected]}>{name}</Text>
+                <Text style={s.headerPillText}>⌂ Home</Text>
               </Pressable>
-            ))}
+            )}
+            {onLogout && (
+              <Pressable
+                accessibilityRole="button"
+                style={s.headerPillBtn}
+                onPress={onLogout}
+              >
+                <Text style={s.headerPillText}>↪ Logout</Text>
+              </Pressable>
+            )}
           </View>
         </View>
+        <View style={s.row}>
+          <Text style={s.headerTitle}>Create your account</Text>
+          <Text style={s.muted}>Step {step + 1} of 5</Text>
+        </View>
+        {/* 5 Step Navigation Tabs (clickable with validation guard) */}
+        <View style={s.tabs}>
+          {steps.map((name, i) => (
+            <Pressable
+              key={name}
+              style={s.tab}
+              onPress={() => {
+                if (busy || receipt || i === step) return;
+                const normStatus = String(approvalInfo.status || '').trim().toLowerCase();
+                const isDeclined = normStatus === 'rejected' || normStatus === 'suspended';
+                if (i === 4) {
+                  if (approvalInfo.approved) go(4);
+                  return;
+                }
+                if (i === 3) {
+                  if (approvalInfo.onboarded) go(3);
+                  return;
+                }
+                if (approvalInfo.onboarded && !isDeclined && i < 3) {
+                  return;
+                }
+                if (i < step) {
+                  go(i);
+                } else if (step === 0) {
+                  if (i === 1) continueProfile();
+                  else setError('Please complete Profile Details and Document Upload first.');
+                } else if (step === 1 && i === 2) {
+                  continueDocuments();
+                } else if (step === 2 && i === 3) {
+                  proceed();
+                }
+              }}
+            >
+              <View style={[s.track, i <= step && { backgroundColor: green }]} />
+              <Text style={[s.tabText, i === step && s.selected]}>{name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
 
+      <ScrollView
+        ref={scroller}
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 104 }}
+      >
         {/* Content Body */}
         <View style={s.content} key={step}>
-          {hydratingDraft && (
-            <View style={s.syncBanner}>
-              <ActivityIndicator size="small" color={green} />
-              <Text style={s.syncBannerText}>
-                Loading your saved details from server before payment...
-              </Text>
-            </View>
-          )}
-          {!hydratingDraft && !!resumeNotice && !receipt && (
-            <View style={s.syncBanner}>
-              <Text style={s.syncBannerText}>✓ {resumeNotice}</Text>
-            </View>
-          )}
           {/* Heading Section */}
           <View style={s.intro}>
             <View style={s.icon}>
-              <Image source={STEP_ICONS[step]} style={s.stepHeaderIcon} resizeMode="contain" />
+              {step === 3 ? (
+                <View style={{ transform: [{ scale: 1.35 }] }}>
+                  <ReviewIcon name="shield" color="#FFFFFF" />
+                </View>
+              ) : (
+                <Image source={STEP_ICONS[step]} style={s.stepHeaderIcon} resizeMode="contain" />
+              )}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{heading[step]}</Text>
-              <Text style={s.subtitle}>{descriptions[step]}</Text>
+              <Text style={s.subtitle}>
+                {step === 3
+                  ? (approvalInfo.approved || ['approved', 'verified'].includes(String(approvalInfo.status || '').trim().toLowerCase()))
+                    ? `Your ${isSeller ? 'Seller' : 'Buyer'} profile and documents have been verified. Proceed to Stage 5 Payment to activate.`
+                    : ['rejected', 'suspended'].includes(String(approvalInfo.status || '').trim().toLowerCase())
+                      ? 'Your submission was not approved by Admin. Edit and resubmit your details.'
+                      : descriptions[step]
+                  : descriptions[step]}
+              </Text>
             </View>
           </View>
 
@@ -1266,44 +1355,128 @@ export default function BuyerOnboarding({
                 />
               ) : (
                 <>
-                  <Field
-                    label={classification}
-                    value={profile.buyerType}
-                    required
-                    select={() => setSelector('buyerType')}
-                  />
-
-                  {activeRoleForms.map(({ role, config }) => {
-                    const panelFields = (config.fields || []).filter(field => !field.when || answers[field.when] === 'Yes');
-                    return (
-                      <View key={role} style={s.farmPanel}>
-                        <Text style={s.farmHeading}>{config.heading}</Text>
-                        {panelFields.map(field => field.radio ? (
-                          <View style={s.field} key={field.key}>
-                            <Text style={s.label}>{field.label}</Text>
-                            <View style={s.radioRow}>
-                              {['Yes', 'No'].map(option => (
-                                <Pressable key={option} accessibilityRole="radio"
-                                  accessibilityLabel={field.label + ' ' + option}
-                                  accessibilityState={{ checked: fieldValues[field.key] === option }}
-                                  style={s.radioOption} onPress={() => editAnswer(field.key, option)}>
-                                  <Text style={s.radioMark}>{fieldValues[field.key] === option ? '◉' : '○'}</Text>
-                                  <Text style={s.value}>{option}</Text>
-                                </Pressable>
-                              ))}
-                            </View>
-                          </View>
-                        ) : (
-                          <Field key={field.key} label={field.label} value={answers[field.key] || ''}
-                            required={field === config.fields[0] || !!field.when} placeholder={field.placeholder}
-                            select={field.options ? () => setSelector(field.key) : undefined}
-                            onChangeText={value => editAnswer(field.key, value)} />
-                        ))}
+                  <View style={s.field}>
+                    <View style={s.buyerClassHeaderRow}>
+                      <Text style={[s.label, { marginBottom: 0 }]}>
+                        {classification}
+                        <Text style={{ color: '#dc2838' }}> *</Text>
+                      </Text>
+                      <View style={s.buyerTypesBadge}>
+                        <Text style={s.buyerTypesBadgeText}>
+                          {activeBuyerCategories.length} types available
+                        </Text>
                       </View>
-                    );
-                  })}
+                    </View>
+                    <Pressable
+                      style={[s.input, s.row]}
+                      accessibilityRole="button"
+                      accessibilityLabel={classification}
+                      onPress={() => {
+                        syncAdminCategories();
+                        setSelector('buyerType');
+                      }}
+                    >
+                      <Text style={s.value} numberOfLines={1}>
+                        {selectedBuyerDisplayLabel || 'Select Buyer Classification'}
+                      </Text>
+                      <Text style={s.chevron}>⌄</Text>
+                    </Pressable>
+                    {Boolean(selectedBuyerDisplayLabel) && (
+                      <View style={s.buyerActiveMetaRow}>
+                        <View style={s.buyerSelectedChip}>
+                          <Text style={s.buyerSelectedChipText}>✓ {selectedBuyerDisplayLabel}</Text>
+                        </View>
+                        {Boolean(selectedBuyerCategoryObj?.description) && (
+                          <Text style={s.buyerDescText}>{selectedBuyerCategoryObj.description}</Text>
+                        )}
+                      </View>
+                    )}
+                  </View>
 
-                  {String(profile.buyerType || '').trim().toLowerCase() === 'other' && (
+                  {showBuyerBusinessNameField && (
+                    <Field
+                      label="Business / Organization / Shop Name"
+                      required
+                      value={answers.businessName || ''}
+                      placeholder={`e.g. Kongu ${selectedBuyerDisplayLabel} / Sri Murugan Traders`}
+                      onChangeText={(v) => editAnswer('businessName', v)}
+                    />
+                  )}
+
+                  {complianceQuestions.length > 0 && (
+                    <View style={s.farmPanel}>
+                      <View style={[s.row, { alignItems: 'flex-start', marginBottom: 12 }]}>
+                        <Text style={[s.farmHeading, { flex: 1, flexShrink: 1, marginBottom: 0 }]}>
+                          {selectedBuyerDisplayLabel} Details
+                        </Text>
+                        <Text style={[s.pill, { fontSize: 10.5, flexShrink: 0 }]}>Category Requirements</Text>
+                      </View>
+                      {complianceQuestions.map((q) => {
+                        const val = answers[q.answerKey] ?? (q.type === 'Yes / No' ? 'No' : '');
+                        const followUpVal = answers[`${q.answerKey}_followUp`] || '';
+                        if (q.type === 'Yes / No') {
+                          return (
+                            <View key={q.answerKey} style={s.field}>
+                              <Text style={s.label}>
+                                {q.question}
+                                {q.required && <Text style={{ color: '#dc2838' }}> *</Text>}
+                              </Text>
+                              <View style={s.radioRow}>
+                                {['Yes', 'No'].map((option) => (
+                                  <Pressable
+                                    key={option}
+                                    accessibilityRole="radio"
+                                    accessibilityLabel={`${q.question} ${option}`}
+                                    accessibilityState={{ checked: val === option }}
+                                    style={s.radioOption}
+                                    onPress={() => editAnswer(q.answerKey, option)}
+                                  >
+                                    <Text style={s.radioMark}>{val === option ? '◉' : '○'}</Text>
+                                    <Text style={s.value}>{option}</Text>
+                                  </Pressable>
+                                ))}
+                              </View>
+                              {val === 'Yes' && Boolean(q.followUpKey || q.followUpLabel) && (
+                                <View style={{ marginTop: 8 }}>
+                                  <Field
+                                    label={q.followUpLabel || 'License / Registration Number'}
+                                    required={q.required}
+                                    placeholder={`Enter ${q.followUpLabel || 'number'}`}
+                                    value={followUpVal}
+                                    onChangeText={(v) => editAnswer(`${q.answerKey}_followUp`, v)}
+                                  />
+                                </View>
+                              )}
+                            </View>
+                          );
+                        }
+                        if (q.type === 'Select') {
+                          return (
+                            <Field
+                              key={q.answerKey}
+                              label={q.question}
+                              required={q.required}
+                              value={val}
+                              select={() => setSelector(q.answerKey)}
+                            />
+                          );
+                        }
+                        return (
+                          <Field
+                            key={q.answerKey}
+                            label={q.question}
+                            required={q.required}
+                            placeholder={`Enter ${q.question}`}
+                            value={val}
+                            onChangeText={(v) => editAnswer(q.answerKey, v)}
+                          />
+                        );
+                      })}
+                    </View>
+                  )}
+
+                  {String(profile.buyerType || '').trim().toLowerCase() === 'other' &&
+                    complianceQuestions.length === 0 && (
                     <View style={s.farmPanel}>
                       <View style={s.row}>
                         <Text style={s.farmHeading}>Custom Buyer Classification Request</Text>
@@ -1481,7 +1654,11 @@ export default function BuyerOnboarding({
                   profile,
                   sellerTypes,
                   fieldValues,
-                  businessName: sellerBusinessName,
+                  businessName: isSeller
+                    ? sellerBusinessName
+                    : showBuyerBusinessNameField
+                      ? answers.businessName || ''
+                      : '',
                   complianceQuestions,
                   answers,
                 }).map((row, index) => (
@@ -1491,7 +1668,7 @@ export default function BuyerOnboarding({
 
               <View style={s.card}>
                 <Text style={s.cardTitle}>
-                  Verification Documents {isSeller ? '· Required' : '· Optional'}
+                  Verification Documents {isSeller || hasAnyRequiredDoc ? '· Required' : '· Optional'}
                 </Text>
                 {Object.keys(files).length ? (
                   Object.entries(files).map(([key, file]) => (
@@ -1528,45 +1705,100 @@ export default function BuyerOnboarding({
             const normSt = String(approvalInfo.status || '').trim().toLowerCase();
             const isApproved = Boolean(approvalInfo.approved || normSt === 'approved' || normSt === 'verified');
             const isDeclined = normSt === 'rejected' || normSt === 'suspended';
+            const businessDisplayName = isSeller
+              ? (sellerBusinessName || fieldValues.otherSellerName || fieldValues.farmerFarmName || user?.sellerData?.businessName || profile.name || '—')
+              : (fieldValues.businessName || profile.name || user?.name || '—');
+            const classificationDisplay = isSeller
+              ? (sellerTypes.join(', ') || 'Seller')
+              : (profile.buyerType || 'Buyer');
+            const remarksText = approvalInfo.comments || 'Application submitted. Waiting for Admin verification before payment request.';
+
             return (
-              <View style={s.card}>
-                <View style={s.row}>
-                  <Text style={s.cardTitle}>
-                    {isApproved ? 'Admin Approval Complete!' : isDeclined ? 'Verification Declined' : 'Pending Admin Review'}
-                  </Text>
-                  <Text style={s.pill}>
-                    {isApproved ? 'Approved' : isDeclined ? approvalInfo.status : 'Pending'}
-                  </Text>
+              <>
+                <View style={s.card}>
+                  <Text style={s.approvalSectionLabel}>VERIFICATION DECISION</Text>
+                  <View
+                    style={[
+                      s.approvalStatusPill,
+                      isApproved
+                        ? s.approvalStatusPillApproved
+                        : isDeclined
+                          ? s.approvalStatusPillDeclined
+                          : s.approvalStatusPillPending,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        s.approvalStatusDot,
+                        {
+                          backgroundColor: isApproved
+                            ? '#16A34A'
+                            : isDeclined
+                              ? '#DC2626'
+                              : '#D97706',
+                        },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        s.approvalStatusText,
+                        isApproved
+                          ? s.approvalStatusTextApproved
+                          : isDeclined
+                            ? s.approvalStatusTextDeclined
+                            : s.approvalStatusTextPending,
+                      ]}
+                    >
+                      {isApproved
+                        ? 'Admin Approved'
+                        : isDeclined
+                          ? (approvalInfo.status || 'Verification Declined')
+                          : 'Pending Admin Review'}
+                    </Text>
+                  </View>
+
+                  <Detail label="Business / Enterprise" value={businessDisplayName} />
+
+                  <View style={s.detail}>
+                    <View style={s.detailTextCol}>
+                      <Text style={s.detailLabel}>Selected Classification(s)</Text>
+                      <Text style={[s.detailValue, { color: green }]}>{classificationDisplay}</Text>
+                    </View>
+                  </View>
+
+                  {approvalInfo.applicationId ? (
+                    <Detail label="Application Reference" value={approvalInfo.applicationId} />
+                  ) : null}
+
+                  <View style={s.detail}>
+                    <View style={s.detailTextCol}>
+                      <Text style={s.detailLabel}>Membership Fee (Stage 5)</Text>
+                      <Text style={s.detailValue}>
+                        ₹{totalAmount}{' '}
+                        <Text style={s.approvalFeeSub}>(After Approval)</Text>
+                      </Text>
+                    </View>
+                  </View>
+
+                  {approvalInfo.categoryRequest && (
+                    <Detail
+                      label="Custom Request"
+                      value={`${approvalInfo.categoryRequest.requestedName} (${approvalInfo.categoryRequest.status || 'PENDING'})`}
+                    />
+                  )}
+
+                  <View style={s.detail}>
+                    <View style={s.detailTextCol}>
+                      <Text style={s.approvalRemarksLabel}>ADMIN VERIFICATION REMARKS</Text>
+                      <Text style={s.approvalRemarksValue}>{remarksText}</Text>
+                    </View>
+                  </View>
                 </View>
-                <Text style={s.subtitle}>
-                  {isApproved
-                    ? `Your ${isSeller ? 'Seller' : 'Buyer'} profile and documents have been verified. Proceed to Step 5 Payment to activate.`
-                    : isDeclined
-                      ? 'Your submission was not approved by Admin. Edit and resubmit your details.'
-                      : 'Your onboarding details are under Admin verification. Once approved, Step 5 Payment will unlock.'}
-                </Text>
 
-                <Detail
-                  label="Classification"
-                  value={isSeller ? (sellerTypes.join(', ') || 'Seller') : (profile.buyerType || 'Buyer')}
-                />
-                {approvalInfo.applicationId ? (
-                  <Detail label="Application Reference" value={approvalInfo.applicationId} />
-                ) : null}
-                {approvalInfo.categoryRequest && (
-                  <Detail
-                    label="Custom Request"
-                    value={`${approvalInfo.categoryRequest.requestedName} (${approvalInfo.categoryRequest.status || 'PENDING'})`}
-                  />
-                )}
-                {approvalInfo.comments ? (
-                  <Detail label="Admin Remarks" value={approvalInfo.comments} />
-                ) : null}
-
-                <View style={{ marginTop: 18, gap: 10 }}>
+                <View style={s.approvalFooter}>
                   {isApproved ? (
                     <Action onPress={() => go(4)}>
-                      Proceed to Payment (Step 5)  →
+                      Proceed to Payment (Stage 5)  →
                     </Action>
                   ) : isDeclined ? (
                     <Action onPress={() => go(0)}>
@@ -1574,11 +1806,17 @@ export default function BuyerOnboarding({
                     </Action>
                   ) : (
                     <Action disabled={approvalInfo.refreshing} onPress={refreshApprovalStatus}>
-                      {approvalInfo.refreshing ? 'Checking Status…' : 'Refresh Approval Status'}
+                      {approvalInfo.refreshing ? 'Checking Status…' : '↻  Refresh Approval Status'}
                     </Action>
                   )}
+
+                  {onChangeRole ? (
+                    <Action secondary disabled={approvalInfo.refreshing} onPress={onChangeRole}>
+                      ←  Back to Role Switcher
+                    </Action>
+                  ) : null}
                 </View>
-              </View>
+              </>
             );
           })()}
 
@@ -1746,19 +1984,52 @@ export default function BuyerOnboarding({
               {selectedField?.label || (selector === 'district' ? 'Select Operating District' : classification)}
             </Text>
             <ScrollView style={{ maxHeight: 350 }}>
-              {options.map(option => (
-                <Pressable
-                  key={option}
-                  style={s.option}
-                  onPress={() => {
-                    if (selectedField) editAnswer(selector, option);
-                    else edit(selector, option);
-                    setSelector(null);
-                  }}
-                >
-                  <Text style={s.value}>{option}</Text>
-                </Pressable>
-              ))}
+              {selector === 'buyerType' ? (
+                activeBuyerCategories.map((cat, idx) => {
+                  const optLabel = cat.name || cat.code;
+                  const optVal = cat.name || cat.code;
+                  const isSel = selectedBuyerCategoryObj
+                    ? (selectedBuyerCategoryObj.id && cat.id
+                        ? String(selectedBuyerCategoryObj.id) === String(cat.id)
+                        : String(selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code || '').trim().toLowerCase() ===
+                          String(optLabel || '').trim().toLowerCase())
+                    : String(profile.buyerType || '').trim().toLowerCase() ===
+                      String(optVal || '').trim().toLowerCase();
+                  return (
+                    <Pressable
+                      key={cat.id || `${optLabel}_${idx}`}
+                      style={[s.option, isSel && { backgroundColor: '#ECFDF5', borderRadius: 10, paddingHorizontal: 10 }]}
+                      onPress={() => {
+                        edit('buyerType', optVal);
+                        setSelector(null);
+                      }}
+                    >
+                      <Text style={[s.value, isSel && { color: green, fontWeight: '700' }]}>
+                        {optLabel}
+                      </Text>
+                      {Boolean(cat.description) && (
+                        <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                          {cat.description}
+                        </Text>
+                      )}
+                    </Pressable>
+                  );
+                })
+              ) : (
+                options.map(option => (
+                  <Pressable
+                    key={option}
+                    style={s.option}
+                    onPress={() => {
+                      if (selectedField) editAnswer(selector, option);
+                      else edit(selector, option);
+                      setSelector(null);
+                    }}
+                  >
+                    <Text style={s.value}>{option}</Text>
+                  </Pressable>
+                ))
+              )}
             </ScrollView>
             <Action secondary onPress={() => setSelector(null)}>Cancel</Action>
           </View>
@@ -1873,8 +2144,9 @@ const s = StyleSheet.create({
   },
   header: {
     backgroundColor: '#FBFCF8',
-    padding: 16,
-    gap: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
     borderBottomWidth: 1,
     borderColor: '#dbe2d3',
   },
@@ -1890,7 +2162,7 @@ const s = StyleSheet.create({
     gap: 10,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
     color: green,
   },
@@ -1925,6 +2197,7 @@ const s = StyleSheet.create({
     fontSize: 12,
     color: '#475569',
     fontWeight: '500',
+    textAlign: 'center',
   },
   selected: {
     color: green,
@@ -1935,63 +2208,65 @@ const s = StyleSheet.create({
     maxWidth: 580,
     alignSelf: 'center',
     padding: 18,
-    paddingTop: 24,
+    paddingTop: 20,
   },
   intro: {
     flexDirection: 'row',
-    gap: 14,
-    marginBottom: 24,
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 20,
   },
   icon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: green,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 2,
   },
   stepHeaderIcon: {
-    width: 24,
-    height: 24,
+    width: 22,
+    height: 22,
   },
   iconText: {
     color: 'white',
-    fontSize: 22,
+    fontSize: 20,
   },
   title: {
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 21,
+    lineHeight: 26,
     fontWeight: '900',
     color: green,
   },
   subtitle: {
     color: '#526077',
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 4,
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginTop: 2,
   },
   section: {
     borderTopWidth: 1,
     borderColor: '#dce2db',
-    paddingTop: 18,
-    marginVertical: 12,
+    paddingTop: 14,
+    marginVertical: 10,
     color: green,
-    fontSize: 17,
+    fontSize: 15.5,
     fontWeight: '800',
   },
   field: {
-    marginBottom: 16,
+    marginBottom: 14,
     gap: 6,
   },
   label: {
-    fontSize: 15,
-    color: '#202c3e',
+    fontSize: 13.5,
+    color: '#1F2937',
     fontWeight: '700',
   },
   value: {
-    color: '#202c3e',
-    fontSize: 15,
-    lineHeight: 21,
+    color: '#1F2937',
+    fontSize: 14,
+    lineHeight: 20,
   },
   chevron: {
     fontSize: 16,
@@ -1999,25 +2274,25 @@ const s = StyleSheet.create({
     fontWeight: '700',
   },
   input: {
-    paddingHorizontal: 16,
-    minHeight: 50,
-    borderRadius: 14,
+    paddingHorizontal: 14,
+    minHeight: 46,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#cbd3dc',
+    borderColor: '#D1D5DB',
     backgroundColor: 'white',
-    fontSize: 16,
-    color: '#172438',
+    fontSize: 14,
+    color: '#111827',
   },
   button: {
     backgroundColor: green,
-    minHeight: 54,
-    borderRadius: 14,
+    minHeight: 48,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 14,
   },
   buttonText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: 'white',
   },
@@ -2028,7 +2303,7 @@ const s = StyleSheet.create({
   linkText: {
     fontWeight: '700',
     color: green,
-    fontSize: 15,
+    fontSize: 14,
   },
   footer: {
     borderTopWidth: 1,
@@ -2041,12 +2316,12 @@ const s = StyleSheet.create({
     backgroundColor: 'white',
     borderWidth: 1,
     borderColor: '#e0e5ec',
-    borderRadius: 20,
-    padding: 20,
-    marginBottom: 18,
+    borderRadius: 16,
+    padding: 18,
+    marginBottom: 14,
   },
   cardTitle: {
-    fontSize: 18,
+    fontSize: 16.5,
     color: '#182237',
     fontWeight: '800',
   },
@@ -2076,31 +2351,31 @@ const s = StyleSheet.create({
     fontSize: 28,
   },
   center: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 18,
     textAlign: 'center',
     color: '#626e82',
     marginTop: 4,
   },
   muted: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: '#546176',
   },
   detail: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 13,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    borderRadius: 16,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     marginTop: 10,
   },
   detailIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     backgroundColor: '#ECFDF5',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2111,14 +2386,85 @@ const s = StyleSheet.create({
     gap: 2,
   },
   detailLabel: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: '#9CA3AF',
     fontWeight: '500',
   },
   detailValue: {
-    fontSize: 15,
+    fontSize: 14,
     color: '#111827',
     fontWeight: '700',
+  },
+  approvalSectionLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  approvalStatusPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    marginBottom: 6,
+  },
+  approvalStatusPillPending: {
+    backgroundColor: '#FEF3C7',
+  },
+  approvalStatusPillApproved: {
+    backgroundColor: '#DCFCE7',
+  },
+  approvalStatusPillDeclined: {
+    backgroundColor: '#FEE2E2',
+  },
+  approvalStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  approvalStatusText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  approvalStatusTextPending: {
+    color: '#92400E',
+  },
+  approvalStatusTextApproved: {
+    color: '#166534',
+  },
+  approvalStatusTextDeclined: {
+    color: '#991B1B',
+  },
+  approvalFeeSub: {
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: '#6B7280',
+  },
+  approvalRemarksLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#6B7280',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  approvalRemarksValue: {
+    fontSize: 13.5,
+    color: '#374151',
+    fontWeight: '500',
+    lineHeight: 19,
+  },
+  approvalFooter: {
+    borderTopWidth: 1,
+    borderColor: '#E5E7EB',
+    paddingTop: 18,
+    marginTop: 4,
+    gap: 8,
   },
   pill: {
     color: 'white',
@@ -2130,14 +2476,14 @@ const s = StyleSheet.create({
     fontWeight: '700',
   },
   price: {
-    fontSize: 28,
+    fontSize: 24,
     fontWeight: '900',
     color: green,
   },
   planTitle: {
-    fontSize: 20,
+    fontSize: 17.5,
     fontWeight: '800',
-    marginTop: 16,
+    marginTop: 14,
     color: '#182237',
   },
   benefit: {
@@ -2192,20 +2538,20 @@ const s = StyleSheet.create({
     gap: 8,
   },
   classificationTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '700',
     color: '#111827',
     flexShrink: 1,
   },
   classificationPill: {
     backgroundColor: '#D1FAE5',
-    paddingHorizontal: 13,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   classificationPillText: {
     color: '#065F46',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   classificationPillsWrap: {
@@ -2352,6 +2698,46 @@ const s = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
+  },
+  buyerClassHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  buyerTypesBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  buyerTypesBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  buyerActiveMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
+  buyerSelectedChip: {
+    backgroundColor: green,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  buyerSelectedChipText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  buyerDescText: {
+    fontSize: 12,
+    color: '#64748B',
+    flexShrink: 1,
   },
 });
 

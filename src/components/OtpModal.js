@@ -179,16 +179,6 @@ export default function OtpModal({
             )}
           </TouchableOpacity>
 
-          {/* Quick Dev/Test OTP Fill (Backend accepts 123456 in non-production) */}
-          <TouchableOpacity
-            style={styles.testBadge}
-            onPress={() => {
-              setDigits(['1', '2', '3', '4', '5', '6']);
-            }}
-          >
-            <Text style={styles.testBadgeText}>⚡ Dev/Test Auto-Fill: 123456</Text>
-          </TouchableOpacity>
-
           {/* Resend OTP Section */}
           <View style={styles.resendRow}>
             {cooldown > 0 ? (

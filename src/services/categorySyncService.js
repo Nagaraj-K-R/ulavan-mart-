@@ -485,6 +485,7 @@ export function normalizeClassificationItem(raw, defaultRole = 'seller') {
     description: raw.description ? String(raw.description) : '',
     subcategories: sanitizeList(raw.subcategories),
     requiredDocuments: Array.isArray(raw.requiredDocuments) ? raw.requiredDocuments : [],
+    requiresBusinessName: raw.requiresBusinessName !== false && raw.requires_business_name !== false,
     complianceFields,
     productFields,
     status: isInactive ? 'Inactive' : 'Active',
@@ -695,11 +696,14 @@ export async function fetchLiveClassifications({ role = 'seller', token } = {}) 
   }
 
   // 1. Primary: Shared Express + Supabase PostgreSQL endpoints
-  const backendEndpoints = [
-    `/api/v1/categories?role=${cleanRole}`,
-    `/api/v1/classifications?role=${cleanRole}`,
-    `/api/v1/seller/products/categories`,
-  ];
+  const backendEndpoints =
+    cleanRole === 'buyer'
+      ? [`/api/v1/categories?role=buyer`, `/api/v1/classifications?role=buyer`]
+      : [
+          `/api/v1/categories?role=${cleanRole}`,
+          `/api/v1/classifications?role=${cleanRole}`,
+          `/api/v1/seller/products/categories`,
+        ];
 
   for (const path of backendEndpoints) {
     const json = await fetchJsonWithTimeout(`${baseUrl}${path}`, headers);
@@ -801,12 +805,10 @@ export function findClassificationObject(key, categories = DEFAULT_SELLER_CLASSI
   const norm = String(key || '').trim().toLowerCase();
   if (!norm) return null;
   return (
-    categories.find(
-      (c) =>
-        String(c.code || '').trim().toLowerCase() === norm ||
-        String(c.name || '').trim().toLowerCase() === norm ||
-        String(c.id || '').trim().toLowerCase() === norm
-    ) || null
+    categories.find((c) => String(c.id || '').trim().toLowerCase() === norm) ||
+    categories.find((c) => String(c.name || '').trim().toLowerCase() === norm) ||
+    categories.find((c) => String(c.code || '').trim().toLowerCase() === norm) ||
+    null
   );
 }
 
@@ -854,8 +856,8 @@ function mapAdminDocEntry(docEntry) {
       ? docEntry.trim()
       : String(docEntry.title || docEntry.name || docEntry.label || '').trim();
   const rawCode =
-    typeof docEntry === 'object' && docEntry.code
-      ? String(docEntry.code).trim().toUpperCase()
+    typeof docEntry === 'object'
+      ? String(docEntry.type || docEntry.documentType || docEntry.code || '').trim().toUpperCase()
       : '';
   if (!rawTitle && !rawCode) return null;
 
@@ -885,10 +887,17 @@ function mapAdminDocEntry(docEntry) {
       .slice(0, 48) ||
     'CUSTOM_DOCUMENT';
 
+  const readableTitle =
+    rawTitle ||
+    normalizedCode
+      .replace(/_/g, ' ')
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
   return [
-    rawTitle || normalizedCode,
+    readableTitle,
     (typeof docEntry === 'object' && docEntry.description) ||
-      `Upload valid ${rawTitle || 'verification'} proof document.`,
+      `Upload valid ${readableTitle} for verification.`,
     normalizedCode,
     typeof docEntry === 'object' && docEntry.required !== undefined ? Boolean(docEntry.required) : true,
   ];
@@ -997,6 +1006,36 @@ export function resolveSellerVerificationDocuments({
     }
   }
 
+  return Array.from(docsMap.values());
+}
+
+/**
+ * Resolves deduplicated verification documents for the selected Buyer Classification,
+ * strictly matching Admin-configured `requiredDocuments` (no hardcoded fallbacks when Admin sets them).
+ */
+export function resolveBuyerVerificationDocuments({
+  buyerType = '',
+  categories = DEFAULT_BUYER_CLASSIFICATIONS,
+} = {}) {
+  const cat = findClassificationObject(buyerType, categories);
+  if (!cat || !Array.isArray(cat.requiredDocuments)) {
+    return [];
+  }
+
+  const docsMap = new Map();
+  for (const rawDoc of cat.requiredDocuments) {
+    const tuple = mapAdminDocEntry(rawDoc);
+    if (!tuple) continue;
+    const key = tuple[2] || tuple[0];
+    if (!docsMap.has(key)) {
+      docsMap.set(key, tuple);
+    } else {
+      const prev = docsMap.get(key);
+      if (tuple[3] && !prev[3]) {
+        docsMap.set(key, [prev[0], prev[1], prev[2], true]);
+      }
+    }
+  }
   return Array.from(docsMap.values());
 }
 
