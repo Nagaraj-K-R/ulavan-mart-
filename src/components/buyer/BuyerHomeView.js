@@ -27,6 +27,7 @@ export default function BuyerHomeView({
   ratingsMap = {},
   heroBanners = [],
   defaultSlides = {},
+  pageTheme = null,
   sellersUsedCount = 0,
   slotsLimit = 10,
   isExpired = false,
@@ -43,6 +44,7 @@ export default function BuyerHomeView({
   const catScrollRef = useRef(null);
   const [heroIdx, setHeroIdx] = useState(0);
   const [catScrollX, setCatScrollX] = useState(0);
+  const [trendSlideIdx, setTrendSlideIdx] = useState(0);
 
   const slides = useMemo(() => {
     const def1 = defaultSlides?.['1'] || {};
@@ -166,14 +168,14 @@ export default function BuyerHomeView({
     return Object.values(agg)
       .map((s) => ({
         ...s,
-        avgRating: s.totalReviews > 0 ? Number((s.ratingSum / s.totalReviews).toFixed(1)) : 0,
+        avgRating: s.totalReviews > 0 ? Number((s.ratingSum / s.totalReviews).toFixed(1)) : 4.8,
       }))
       .sort((a, b) => {
         if (b.totalReviews !== a.totalReviews) return b.totalReviews - a.totalReviews;
         if (b.avgRating !== a.avgRating) return b.avgRating - a.avgRating;
         return b.totalViews - a.totalViews;
       })
-      .slice(0, 4);
+      .slice(0, 3);
   }, [products, ratingsMap]);
 
   const pctUsed =
@@ -360,98 +362,142 @@ export default function BuyerHomeView({
         </View>
       )}
 
-      {/* Top Products (Most Viewed) & Top Sellers (Most Reviewed) */}
-      {products.length > 0 && (
-        <View style={styles.topDualWrap}>
-          {/* Top Products Box */}
-          <View style={styles.topBox}>
-            <View style={styles.topBoxHead}>
-              <Text style={styles.topBoxTitle}>🔥 Top Products</Text>
-              <Text style={styles.topBoxSub}>Most viewed</Text>
-            </View>
-            {topViewedProducts.map((prod, idx) => {
-              const firstImg =
-                Array.isArray(prod?.images) && prod.images[0]?.url
-                  ? resolveMediaUrl(prod.images[0].url)
-                  : '';
-              const views = Number(prod?.viewsCount || 0);
-              return (
-                <TouchableOpacity
-                  key={prod?.id || idx}
-                  style={styles.topRow}
-                  onPress={() => onPressProduct?.(prod)}
-                  activeOpacity={0.85}
-                >
-                  <View style={[styles.topRank, idx === 0 && styles.topRankGold]}>
-                    <Text style={styles.topRankText}>#{idx + 1}</Text>
-                  </View>
-                  <Image
-                    source={
-                      firstImg
-                        ? { uri: firstImg }
-                        : getCategoryFallbackImage(prod?.category || '', idx)
-                    }
-                    style={styles.topThumb}
-                    resizeMode="cover"
-                  />
-                  <View style={styles.topInfo}>
-                    <Text style={styles.topName} numberOfLines={1}>
-                      {prod?.name || 'Product'}
-                    </Text>
-                    <Text style={styles.topMeta} numberOfLines={1}>
-                      {prod?.sellerName || prod?.category || 'Verified Seller'}
-                    </Text>
-                  </View>
-                  <View style={styles.topPill}>
-                    <Text style={styles.topPillText}>👁 {views}</Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+      {/* Trusted Sellers & Direct Bulk Buyers Network Banner */}
+      {products.length > 0 && (() => {
+        const trendTotal = topViewedProducts.length || 1;
+        const activeTrendIdx = ((trendSlideIdx % trendTotal) + trendTotal) % trendTotal;
+        const activeTrendProd = topViewedProducts[activeTrendIdx] || products[0];
+        const activeTrendImg =
+          Array.isArray(activeTrendProd?.images) && activeTrendProd.images[0]?.url
+            ? resolveMediaUrl(activeTrendProd.images[0].url)
+            : '';
 
-          {/* Top Sellers Box */}
-          <View style={styles.topBox}>
-            <View style={styles.topBoxHead}>
-              <Text style={styles.topBoxTitle}>🏆 Top Sellers</Text>
-              <Text style={styles.topBoxSub}>Most reviewed</Text>
+        const themeBg =
+          pageTheme && pageTheme.bgType && pageTheme.bgType !== 'default' && pageTheme.bgColor
+            ? pageTheme.bgColor
+            : '#FFFFFF';
+        const themeHeading = pageTheme?.headingColor || '#111827';
+        return (
+          <View style={[styles.networkBanner, { backgroundColor: themeBg }]}>
+            {/* Top Header Row */}
+            <View style={styles.networkHeader}>
+              <Text style={[styles.networkTitle, { color: themeHeading }]}>
+                Trusted Sellers & Direct Bulk Buyers Network
+              </Text>
+              <Text style={styles.networkSub}>
+                Connect directly with verified FPOs, spice mills, and agro-manufacturers for transparent wholesale pricing and reliable pan-India bulk supply.
+              </Text>
+              <TouchableOpacity
+                style={styles.networkYellowBtn}
+                onPress={onOpenDiscover}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.networkYellowBtnText}>Explore Now →</Text>
+              </TouchableOpacity>
             </View>
-            {topReviewedSellers.map((seller, idx) => {
-              const initials = String(seller.name || 'S').trim().slice(0, 2).toUpperCase();
-              const ratingTxt = seller.avgRating > 0 ? `${seller.avgRating.toFixed(1)} ★` : 'New';
-              return (
-                <TouchableOpacity
-                  key={seller.sid || idx}
-                  style={styles.topRow}
-                  onPress={() => onPressProduct?.(seller.firstProduct)}
-                  activeOpacity={0.85}
-                >
-                  <View style={[styles.topRank, idx === 0 && styles.topRankGold]}>
-                    <Text style={styles.topRankText}>#{idx + 1}</Text>
-                  </View>
-                  <View style={styles.topAvatar}>
-                    <Text style={styles.topAvatarText}>{initials}</Text>
-                  </View>
-                  <View style={styles.topInfo}>
-                    <Text style={styles.topName} numberOfLines={1}>
+
+            {/* Top Selling Sellers */}
+            <View style={styles.networkSellersHeader}>
+              <View style={[styles.networkAccentBar, pageTheme?.accentColor ? { backgroundColor: pageTheme.accentColor } : null]} />
+              <Text style={[styles.networkSellersHeading, { color: themeHeading }]}>Top Selling Sellers</Text>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.networkSellersRow}
+            >
+              {topReviewedSellers.map((seller, idx) => {
+                const sellerImg =
+                  Array.isArray(seller.firstProduct?.images) && seller.firstProduct.images[0]?.url
+                    ? resolveMediaUrl(seller.firstProduct.images[0].url)
+                    : '';
+                const ratingVal = seller.avgRating > 0 ? seller.avgRating.toFixed(1) : '4.8';
+                return (
+                  <TouchableOpacity
+                    key={seller.sid || idx}
+                    style={styles.networkSellerCard}
+                    onPress={() => onPressProduct?.(seller.firstProduct)}
+                    activeOpacity={0.9}
+                  >
+                    <Text style={styles.networkSellerName} numberOfLines={1}>
                       {seller.name}
                     </Text>
-                    <Text style={styles.topMeta} numberOfLines={1}>
-                      {seller.district} · {seller.productCount} products
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <View style={styles.topPill}>
-                      <Text style={styles.topPillText}>{ratingTxt}</Text>
+                    <View style={styles.networkSellerMeta}>
+                      <View style={styles.networkRatingBadge}>
+                        <Text style={styles.networkRatingText}>{ratingVal}★</Text>
+                      </View>
+                      <Text style={styles.networkProdCount}>
+                        {seller.productCount} Products
+                      </Text>
                     </View>
-                    <Text style={styles.topSubStat}>{seller.totalReviews} reviews</Text>
-                  </View>
+                    <Image
+                      source={
+                        sellerImg
+                          ? { uri: sellerImg }
+                          : getCategoryFallbackImage(seller.firstProduct?.category || '', idx)
+                      }
+                      style={styles.networkSellerImg}
+                      resizeMode="cover"
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* Trending Products Panel */}
+            <View style={styles.networkTrendingPanel}>
+              <View style={styles.networkTrendingLeft}>
+                <Text style={styles.networkTrendingTitle}>Trending Products</Text>
+                <Text style={styles.networkTrendingSub}>
+                  Most requested wholesale supplies by verified B2B buyers.
+                </Text>
+                <TouchableOpacity
+                  style={styles.networkYellowBtn}
+                  onPress={onOpenDiscover}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.networkYellowBtnText}>View More →</Text>
                 </TouchableOpacity>
-              );
-            })}
+              </View>
+
+              <View style={styles.networkCarouselWrap}>
+                <TouchableOpacity
+                  style={[styles.networkArrowBtn, styles.networkArrowLeft]}
+                  onPress={() => setTrendSlideIdx((prev) => prev - 1)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.networkArrowText}>‹</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.networkTrendFrame}
+                  onPress={() => activeTrendProd && onPressProduct?.(activeTrendProd)}
+                  activeOpacity={0.9}
+                >
+                  <Image
+                    source={
+                      activeTrendImg
+                        ? { uri: activeTrendImg }
+                        : getCategoryFallbackImage(activeTrendProd?.category || '', activeTrendIdx)
+                    }
+                    style={styles.networkTrendImg}
+                    resizeMode="cover"
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.networkArrowBtn, styles.networkArrowRight]}
+                  onPress={() => setTrendSlideIdx((prev) => prev + 1)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.networkArrowText}>›</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           </View>
-        </View>
-      )}
+        );
+      })()}
 
       {/* Featured Products */}
       <View style={styles.sectionHeadRow}>
@@ -795,112 +841,188 @@ const styles = StyleSheet.create({
     color: '#111827',
     textAlign: 'center',
   },
-  topDualWrap: {
-    gap: 12,
-    marginBottom: 16,
-  },
-  topBox: {
+  networkBanner: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
-    padding: 14,
+    padding: 16,
+    marginBottom: 18,
     borderWidth: 1,
-    borderColor: '#E2ECE0',
-    gap: 8,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
-  topBoxHead: {
+  networkHeader: {
+    marginBottom: 14,
+  },
+  networkTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#111827',
+    lineHeight: 22,
+    marginBottom: 6,
+  },
+  networkSub: {
+    fontSize: 12,
+    color: '#475569',
+    lineHeight: 17,
+    marginBottom: 12,
+  },
+  networkYellowBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F5C431',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  networkYellowBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  networkSellersHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  networkAccentBar: {
+    width: 3,
+    height: 15,
+    borderRadius: 2,
+    backgroundColor: '#F5C431',
+  },
+  networkSellersHeading: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  networkSellersRow: {
+    gap: 10,
+    paddingBottom: 4,
+  },
+  networkSellerCard: {
+    width: 172,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  networkSellerName: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#111827',
+    marginBottom: 5,
+  },
+  networkSellerMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  networkRatingBadge: {
+    backgroundColor: '#166534',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  networkRatingText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  networkProdCount: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#4B5563',
+  },
+  networkSellerImg: {
+    width: '100%',
+    height: 105,
+    borderRadius: 8,
+    backgroundColor: '#F3F4F6',
+  },
+  networkTrendingPanel: {
+    marginTop: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEF4EC',
-  },
-  topBoxTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#102E23',
-  },
-  topBoxSub: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 10,
-    padding: 8,
-    borderRadius: 12,
-    backgroundColor: '#FBFDFB',
-    borderWidth: 1,
-    borderColor: '#F1F5F1',
   },
-  topRank: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#174B35',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topRankGold: {
-    backgroundColor: '#D97706',
-  },
-  topRankText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  topThumb: {
-    width: 40,
-    height: 40,
-    borderRadius: 9,
-    backgroundColor: '#EEF4EC',
-  },
-  topAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#174B35',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  topInfo: {
+  networkTrendingLeft: {
     flex: 1,
   },
-  topName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#111827',
-  },
-  topMeta: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  topPill: {
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#BBF7D0',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  topPillText: {
-    fontSize: 11,
+  networkTrendingTitle: {
+    fontSize: 15,
     fontWeight: '800',
-    color: '#174B35',
+    color: '#111827',
+    marginBottom: 4,
   },
-  topSubStat: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '600',
-    marginTop: 2,
+  networkTrendingSub: {
+    fontSize: 11.5,
+    color: '#475569',
+    lineHeight: 16,
+    marginBottom: 10,
+  },
+  networkCarouselWrap: {
+    position: 'relative',
+    width: 126,
+    height: 140,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  networkTrendFrame: {
+    width: 110,
+    height: 136,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.6)',
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  networkTrendImg: {
+    width: '100%',
+    height: '100%',
+  },
+  networkArrowBtn: {
+    position: 'absolute',
+    zIndex: 5,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  networkArrowLeft: {
+    left: 0,
+  },
+  networkArrowRight: {
+    right: 0,
+  },
+  networkArrowText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#111827',
+    lineHeight: 18,
   },
   emptyCard: {
     backgroundColor: '#FFFFFF',

@@ -1849,10 +1849,12 @@ export async function fetchHeroBanners(token) {
       ? res.data.banners
       : [];
   const defaultSlides = raw?.defaultSlides || res.data?.defaultSlides || {};
+  const pageTheme = raw?.pageTheme || res.data?.pageTheme || null;
   return {
     success: Boolean(res.success),
     banners,
     defaultSlides,
+    pageTheme,
     error: res.error || '',
   };
 }
@@ -1996,6 +1998,28 @@ export async function trackProductView(productId, token) {
     return await res.json().catch(() => null);
   } catch {
     return null;
+  }
+}
+
+// [MOQ_ROLE_TIER_FEATURE] Confirm MOQ tier unlock from Buyer Notification without changing role
+export async function confirmBuyerMoqUpgrade(token) {
+  try {
+    const res = await fetch(`${getBaseUrl()}/api/v1/buyer/moq-tier/confirm`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    const json = await res.json().catch(() => null);
+    return {
+      success: Boolean(res.ok && json?.success),
+      data: json?.data || null,
+      error: json?.message || null,
+    };
+  } catch (err) {
+    return { success: false, data: null, error: err?.message || 'Network error' };
   }
 }
 

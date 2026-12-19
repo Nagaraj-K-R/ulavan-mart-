@@ -16,6 +16,7 @@ export default function BuyerNotificationsModal({
   onClose,
   onMarkAllRead,
   onOpenNotification,
+  onConfirmMoqUpgrade,
 }) {
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -44,29 +45,58 @@ export default function BuyerNotificationsModal({
               </Text>
             </View>
           ) : (
-            notifications.map((n) => (
-              <TouchableOpacity
-                key={n.id}
-                style={[styles.notifCard, n.unread && styles.notifCardUnread]}
-                onPress={() => onOpenNotification?.(n)}
-                activeOpacity={0.85}
-              >
-                <View style={[styles.dot, n.unread && styles.dotUnread]} />
-                <View style={{ flex: 1 }}>
-                  <View style={styles.notifHead}>
-                    <Text style={styles.notifTitle}>{n.title}</Text>
-                    <View style={n.unread ? styles.newPill : styles.seenPill}>
-                      <Text style={n.unread ? styles.newPillText : styles.seenPillText}>
-                        {n.unread ? 'New' : 'Seen'}
-                      </Text>
+            notifications.map((n) => {
+              if (n.isMoqUpgrade) {
+                return (
+                  <View
+                    key={n.id}
+                    style={[styles.notifCard, styles.notifCardUpgrade]}
+                  >
+                    <View style={[styles.dot, styles.dotUnread]} />
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.notifHead}>
+                        <Text style={styles.notifTitle}>{n.title}</Text>
+                        <View style={styles.newPill}>
+                          <Text style={styles.newPillText}>Action Required</Text>
+                        </View>
+                        <Text style={styles.notifDate}>{n.dateStr}</Text>
+                      </View>
+                      <Text style={styles.notifBody}>{n.body}</Text>
+                      <TouchableOpacity
+                        style={styles.doneBtn}
+                        onPress={() => onConfirmMoqUpgrade?.()}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={styles.doneBtnText}>Done ✓</Text>
+                      </TouchableOpacity>
                     </View>
-                    <Text style={styles.notifDate}>{n.dateStr}</Text>
                   </View>
-                  <Text style={styles.notifBody}>{n.body}</Text>
-                </View>
-                <Text style={styles.openArrow}>→</Text>
-              </TouchableOpacity>
-            ))
+                );
+              }
+              return (
+                <TouchableOpacity
+                  key={n.id}
+                  style={[styles.notifCard, n.unread && styles.notifCardUnread]}
+                  onPress={() => onOpenNotification?.(n)}
+                  activeOpacity={0.85}
+                >
+                  <View style={[styles.dot, n.unread && styles.dotUnread]} />
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.notifHead}>
+                      <Text style={styles.notifTitle}>{n.title}</Text>
+                      <View style={n.unread ? styles.newPill : styles.seenPill}>
+                        <Text style={n.unread ? styles.newPillText : styles.seenPillText}>
+                          {n.unread ? 'New' : 'Seen'}
+                        </Text>
+                      </View>
+                      <Text style={styles.notifDate}>{n.dateStr}</Text>
+                    </View>
+                    <Text style={styles.notifBody}>{n.body}</Text>
+                  </View>
+                  <Text style={styles.openArrow}>→</Text>
+                </TouchableOpacity>
+              );
+            })
           )}
         </ScrollView>
       </SafeAreaView>
@@ -135,6 +165,24 @@ const styles = StyleSheet.create({
   notifCardUnread: {
     borderColor: '#68B82B',
     backgroundColor: '#F7FDF2',
+  },
+  notifCardUpgrade: {
+    borderWidth: 2,
+    borderColor: '#16A34A',
+    backgroundColor: '#F0FDF4',
+  },
+  doneBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 10,
+    backgroundColor: '#16A34A',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  doneBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
   dot: {
     width: 10,

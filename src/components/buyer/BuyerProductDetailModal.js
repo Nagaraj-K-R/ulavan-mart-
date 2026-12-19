@@ -102,7 +102,7 @@ export default function BuyerProductDetailModal({
     setReviewStar(5);
     setReviewImages([]);
     setReviewComment('');
-    setEnqQty(getProductMoq(product));
+    setEnqQty('0');
     setEnqLocation(defaultDeliveryLocation || '');
     setEnqMessage('');
     setEnqError('');
@@ -177,7 +177,13 @@ export default function BuyerProductDetailModal({
       setEnqError('Please accept the Terms & conditions.');
       return;
     }
-    const qtyNum = String(enqQty || getProductMoq(product)).trim();
+    const rawQtyStr = String(enqQty || '').trim();
+    const parsedQty = parseFloat(rawQtyStr);
+    if (!rawQtyStr || Number.isNaN(parsedQty) || parsedQty <= 0) {
+      setEnqError('Please enter how many kg you need before starting chat.');
+      return;
+    }
+    const qtyNum = rawQtyStr;
     const unit = getProductUnit(product);
     const msg =
       enqMessage.trim() ||
@@ -218,6 +224,13 @@ export default function BuyerProductDetailModal({
     }
 
     setEnqModalOpen(false);
+    const pendingUpgrade = res?.moqUpgradePending || res?.raw?.moqUpgradePending;
+    if (pendingUpgrade) {
+      Alert.alert(
+        'Enquiry Sent',
+        `Check Notifications (🔔) and tap "Done" to unlock products above ${pendingUpgrade.currentMaxKg || 20} kg.`
+      );
+    }
     onClose?.();
     onOpenExistingChat?.(product);
   };

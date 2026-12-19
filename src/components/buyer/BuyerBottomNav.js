@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { BUYER_THEME } from './buyerHelpers';
 
 const TABS = [
@@ -63,7 +63,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#DCEBD4',
-    paddingVertical: 6,
+    paddingTop: 6,
+    paddingBottom: Platform.OS === 'ios' ? 22 : 48,
     paddingHorizontal: 6,
   },
   tabBtn: {

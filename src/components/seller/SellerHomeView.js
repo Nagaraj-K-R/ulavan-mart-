@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Easing,
   Image,
   StyleSheet,
   Text,
@@ -122,20 +123,65 @@ export default function SellerHomeView({ profile, onNavigate }) {
   const [openFaqIdx, setOpenFaqIdx] = useState(0);
   const [showAllFaq, setShowAllFaq] = useState(false);
   const handPulse = useRef(new Animated.Value(0)).current;
+  const heroFloat = useRef(new Animated.Value(0)).current;
+  const marqueeAnim = useRef(new Animated.Value(0)).current;
+  const catStripAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const loop = Animated.loop(
+    const handLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(handPulse, { toValue: 1, duration: 950, useNativeDriver: true }),
         Animated.timing(handPulse, { toValue: 0, duration: 950, useNativeDriver: true }),
       ])
     );
-    loop.start();
-    return () => loop.stop();
-  }, [handPulse]);
+    const floatLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(heroFloat, { toValue: 1, duration: 2200, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(heroFloat, { toValue: 0, duration: 2200, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ])
+    );
+    const marqueeLoop = Animated.loop(
+      Animated.timing(marqueeAnim, {
+        toValue: 1,
+        duration: 14000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    const stripLoop = Animated.loop(
+      Animated.timing(catStripAnim, {
+        toValue: 1,
+        duration: 16000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    handLoop.start();
+    floatLoop.start();
+    marqueeLoop.start();
+    stripLoop.start();
+
+    const toolTimer = setInterval(() => {
+      setActiveToolKey((prev) => {
+        const idx = TOOLS_TABS.findIndex((t) => t.key === prev);
+        return TOOLS_TABS[(idx + 1) % TOOLS_TABS.length].key;
+      });
+    }, 3800);
+
+    return () => {
+      handLoop.stop();
+      floatLoop.stop();
+      marqueeLoop.stop();
+      stripLoop.stop();
+      clearInterval(toolTimer);
+    };
+  }, [handPulse, heroFloat, marqueeAnim, catStripAnim]);
 
   const leftHandShift = handPulse.interpolate({ inputRange: [0, 1], outputRange: [-3, 3] });
   const rightHandShift = handPulse.interpolate({ inputRange: [0, 1], outputRange: [3, -3] });
+  const heroFloatY = heroFloat.interpolate({ inputRange: [0, 1], outputRange: [0, -6] });
+  const marqueeTranslateX = marqueeAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -520] });
+  const catStripTranslateX = catStripAnim.interpolate({ inputRange: [0, 1], outputRange: [0, -480] });
 
   const webOrigin = useMemo(() => {
     const base = getBaseUrl() || 'http://10.201.6.193:5000';
@@ -150,9 +196,9 @@ export default function SellerHomeView({ profile, onNavigate }) {
     <View style={st.wrap}>
       {/* 1. Hero Section — Exact 1:1 match with Website Mobile View */}
       <View style={st.heroSection}>
-        <Image
+        <Animated.Image
           source={{ uri: imgUri('seller-home-2.png') }}
-          style={st.heroTreeImg}
+          style={[st.heroTreeImg, { transform: [{ translateY: heroFloatY }] }]}
           resizeMode="contain"
         />
 
@@ -228,17 +274,20 @@ export default function SellerHomeView({ profile, onNavigate }) {
 
         <View style={st.stepsGrid}>
           {[
-            '1. Sign Up & Profile',
-            '2. KYC & ₹365 Plan',
-            '3. Admin Approval',
-            '4. Product Listing',
-            '5. Search & Discover',
-            '6. Enquiry & Chat',
-            '7. Offline Trade & Delivery',
-            '8. Verified Review',
-          ].map((step) => (
-            <View key={step} style={st.stepChip}>
-              <Text style={st.stepChipText}>{step}</Text>
+            ['📝', '1. Sign Up & Profile'],
+            ['🛡️', '2. KYC & ₹365 Plan'],
+            ['✅', '3. Admin Approval'],
+            ['📦', '4. Product Listing'],
+            ['🔍', '5. Search & Discover'],
+            ['💬', '6. Enquiry & Chat'],
+            ['🤝', '7. Offline Trade'],
+            ['⭐', '8. Verified Review'],
+          ].map(([ico, step]) => (
+            <View key={step} style={st.stepNode}>
+              <View style={st.stepCircle}>
+                <Text style={st.stepCircleIcon}>{ico}</Text>
+              </View>
+              <Text style={st.stepNodeText}>{step}</Text>
             </View>
           ))}
         </View>
@@ -249,12 +298,13 @@ export default function SellerHomeView({ profile, onNavigate }) {
         <Text style={st.sectionTitle}>Built for agricultural business growth</Text>
         <View style={st.scaleGrid}>
           {[
-            { val: '4', label: 'Product areas', note: 'Agri, organic, raw materials & value-added.' },
-            { val: '₹365', label: 'Seller subscription', note: 'Per month to showcase eligible products.' },
-            { val: '10', label: 'Initial buyer access', note: 'Buyers can view up to 10 sellers initially.' },
-            { val: '₹10', label: 'Additional access', note: 'For every additional 10 sellers viewed.' },
+            { icon: '📦', val: '4', label: 'Product areas', note: 'Agricultural, organic, raw materials, and value-added products.' },
+            { icon: '🏪', val: '₹365', label: 'Seller subscription', note: 'Per month to showcase eligible products on the platform.' },
+            { icon: '👥', val: '10', label: 'Sellers in initial buyer access', note: 'Initial ₹365 buyer access lets buyers view up to 10 sellers.' },
+            { icon: '⏱', val: '₹10', label: 'Additional seller access', note: 'For every additional 10 sellers viewed by a buyer.' },
           ].map((item) => (
             <View key={item.label} style={st.scaleCard}>
+              <Text style={st.scaleIcon}>{item.icon}</Text>
               <Text style={st.scaleValue}>{item.val}</Text>
               <Text style={st.scaleLabel}>{item.label}</Text>
               <Text style={st.scaleNote}>{item.note}</Text>
@@ -269,24 +319,38 @@ export default function SellerHomeView({ profile, onNavigate }) {
         {[
           {
             title: 'Help buyers discover what you sell',
-            desc: 'Reach buyers searching by name, category, origin and grade.',
+            desc: 'Ulavan Mart helps buyers find products by name, category, origin and other useful details — making it easier to reach the right buyers.',
             cta: 'Explore & Reach Buyers →',
             img: 'seller-home-4.png',
             tab: 'products',
           },
           {
-            title: 'List Your Products',
-            desc: 'Showcase fresh produce, spices, grains and value-added goods.',
+            title: 'Showcase your full product range',
+            desc: 'List your produce, input and other products with detailed descriptions, images and quantity options.',
             cta: 'List Your Products →',
             img: 'seller-home-5.png',
             tab: 'addProduct',
           },
           {
-            title: 'Get Buyer Inquiries',
-            desc: 'Connect directly with verified bulk buyers in your district and beyond.',
+            title: 'Give buyers the details they need',
+            desc: 'Add product photos, origin, quality, and certifications to build trust and drive sales.',
+            cta: 'Add Product Details →',
+            img: 'seller-home-6.png',
+            tab: 'addProduct',
+          },
+          {
+            title: 'Connect with buyers who show interest',
+            desc: 'Ulavan Mart connects you with genuine buyers through inquiries, allowing you to respond and grow your business faster.',
             cta: 'Get Buyer Inquiries →',
             img: 'seller-home-7.png',
             tab: 'enquiries',
+          },
+          {
+            title: 'Grow your business',
+            desc: 'Reach more buyers, expand your market and increase your sales with Ulavan Mart.',
+            cta: 'Start Selling Today →',
+            img: 'seller-home-8.png',
+            tab: 'addProduct',
           },
         ].map((card) => (
           <View key={card.title} style={st.benefitCard}>
@@ -310,40 +374,57 @@ export default function SellerHomeView({ profile, onNavigate }) {
         ))}
       </View>
 
-      {/* 5. Marketplace Statistics Banner */}
-      <View style={st.statsBanner}>
-        <Text style={st.statsBannerTitle}>Pan India Agricultural Network</Text>
-        <View style={st.statsBannerGrid}>
-          {[
-            ['70,000+', 'Registered Users'],
-            ['9,000+', 'Monthly Active'],
-            ['65%', 'Repeat Buyers'],
-            ['17,000+', 'Avg Order Value'],
-          ].map(([num, lbl]) => (
-            <View key={lbl} style={st.statsBannerItem}>
-              <Text style={st.statsBannerVal}>{num}</Text>
-              <Text style={st.statsBannerLbl}>{lbl}</Text>
+      {/* 5. Auto-Scrolling Pan India Agricultural Network Marquee */}
+      <View style={st.marqueeBand}>
+        <Animated.View
+          style={[
+            st.marqueeTrack,
+            { transform: [{ translateX: marqueeTranslateX }] },
+          ]}
+        >
+          {[0, 1].map((dup) => (
+            <View key={dup} style={st.marqueeGroup}>
+              {[
+                ['Pan India', 'Network'],
+                ['70,000+', 'Total Registered Users'],
+                ['9,000+', 'Monthly Active Users'],
+                ['65%', 'Repeat Customer'],
+                ['17,000+', 'Average Order Value'],
+              ].map(([val, lbl]) => (
+                <View key={`${dup}-${lbl}`} style={st.marqueeItem}>
+                  <Text style={st.marqueeVal}>{val}</Text>
+                  <Text style={st.marqueeLbl}>{lbl}</Text>
+                </View>
+              ))}
             </View>
           ))}
-        </View>
+        </Animated.View>
       </View>
 
-      {/* 6. Simple tools for your agri-business */}
-      <View style={st.sectionCardWhite}>
+      {/* 6. Simple tools for your agri-business — Vertical Left-Rail Timeline + Stacked Tablet Preview */}
+      <View style={[st.sectionCardWhite, { backgroundColor: '#F3FAF1' }]}>
         <Text style={st.sectionTitle}>Simple tools for your agri-business</Text>
-        <View style={st.toolsTabRow}>
+        <View style={st.toolsRailWrap}>
           {TOOLS_TABS.map((t) => {
             const active = t.key === activeToolKey;
+            const iconGlyph = t.key === 'catalog' ? '▤' : t.key === 'enquiries' ? '🔍' : '₹';
             return (
               <TouchableOpacity
                 key={t.key}
-                style={[st.toolTab, active && st.toolTabActive]}
+                style={[st.toolsRailItem, active && st.toolsRailItemActive]}
                 onPress={() => setActiveToolKey(t.key)}
                 activeOpacity={0.85}
               >
-                <Text style={[st.toolTabText, active && st.toolTabTextActive]}>
-                  {t.label}
+                <View style={[st.toolsRailBar, active && st.toolsRailBarActive]} />
+                <Text style={[st.toolsRailIcon, active && st.toolsRailIconActive]}>
+                  {iconGlyph}
                 </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[st.toolsRailTitle, active && st.toolsRailTitleActive]}>
+                    {t.label}
+                  </Text>
+                  {active && <Text style={st.toolsRailSub}>{t.sub}</Text>}
+                </View>
               </TouchableOpacity>
             );
           })}
@@ -363,9 +444,9 @@ export default function SellerHomeView({ profile, onNavigate }) {
             </TouchableOpacity>
           </View>
 
-          <View style={st.toolStatsRow}>
+          <View style={st.toolStatsStack}>
             {activeTool.stats.map((sItem) => (
-              <View key={sItem[0]} style={st.toolStatCell}>
+              <View key={sItem[0]} style={st.toolStatStackCell}>
                 <Text style={st.toolStatSmall}>{sItem[0]}</Text>
                 <Text style={st.toolStatStrong}>{sItem[1]}</Text>
                 <Text style={st.toolStatEm}>{sItem[2]}</Text>
@@ -374,7 +455,12 @@ export default function SellerHomeView({ profile, onNavigate }) {
           </View>
 
           <View style={st.toolRowsCard}>
-            <Text style={st.toolRowsHeading}>{activeTool.heading}</Text>
+            <View style={st.toolRowsHeadRow}>
+              <Text style={st.toolRowsHeading}>{activeTool.heading}</Text>
+              <View style={st.toolRowsPill}>
+                <Text style={st.toolRowsPillTxt}>Product listings</Text>
+              </View>
+            </View>
             {activeTool.rows.map((r) => (
               <View key={r[1]} style={st.toolRow}>
                 <Text style={st.toolRowThumb}>{r[0]}</Text>
@@ -387,7 +473,60 @@ export default function SellerHomeView({ profile, onNavigate }) {
         </View>
       </View>
 
-      {/* 7. Frequently Asked Questions */}
+      {/* 7. Help when you need it — Exact 4 curved bright-green wave cards */}
+      <View style={st.sectionCardWhite}>
+        <Text style={st.sectionTitle}>Help when you need it</Text>
+        <View style={st.helpCardsWrap}>
+          {[
+            {
+              icon: '▶',
+              title: 'Seller guides',
+              desc: 'Step-by-step help for registering, getting approved and listing your products.',
+              btn: 'Read the guides',
+              onPress: () => setOpenFaqIdx(0),
+            },
+            {
+              icon: '🎧',
+              title: 'Talk to us',
+              desc: 'Ask about your account, listings or payments and get a reply within response time.',
+              btn: 'Raise a request',
+              onPress: () => onNavigate?.('enquiries'),
+            },
+            {
+              icon: '💳',
+              title: 'Plans and payments',
+              desc: 'See what’s included, how to renew and where to find receipts.',
+              btn: 'View plan details',
+              onPress: () => onNavigate?.('subscription'),
+            },
+            {
+              icon: '📈',
+              title: 'Grow your sales',
+              desc: 'Learn what a complete listing looks like and how to get quick replies with buyer enquiries.',
+              btn: 'Get selling tips',
+              onPress: () => onNavigate?.('dashboard'),
+            },
+          ].map((card) => (
+            <View key={card.title} style={st.helpCard}>
+              <View style={st.helpWaveTopRight} />
+              <View style={st.helpIconRow}>
+                <Text style={st.helpBigIcon}>{card.icon}</Text>
+              </View>
+              <Text style={st.helpCardTitle}>{card.title}</Text>
+              <Text style={st.helpCardDesc}>{card.desc}</Text>
+              <TouchableOpacity
+                style={st.helpLimeBtn}
+                onPress={card.onPress}
+                activeOpacity={0.85}
+              >
+                <Text style={st.helpLimeBtnText}>{card.btn}</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </View>
+      </View>
+
+      {/* 8. Frequently Asked Questions */}
       <View style={st.sectionCard}>
         <Text style={st.sectionTitle}>Frequently Asked Questions</Text>
         {visibleFaqs.map((item, idx) => {
@@ -417,19 +556,91 @@ export default function SellerHomeView({ profile, onNavigate }) {
         </TouchableOpacity>
       </View>
 
-      {/* 8. Closing CTA */}
-      <View style={st.closingCard}>
-        <Text style={st.closingTitle}>One App. Endless Opportunities.</Text>
-        <Text style={st.closingSub}>
+      {/* 9. Closing CTA + Auto-Scrolling Category Strip + Phone Mockup */}
+      <View style={st.closingShowcase}>
+        <Text style={st.closingDarkTitle}>One App. Endless Opportunities.</Text>
+        <Text style={st.closingDarkSub}>
           Fast, Simple &amp; Delightful — Built for {profile?.businessName || 'your agri-business'}.
         </Text>
         <TouchableOpacity
-          style={st.closingBtn}
+          style={st.closingGreenBtn}
           onPress={() => onNavigate?.('addProduct')}
           activeOpacity={0.85}
         >
-          <Text style={st.closingBtnText}>Start selling →</Text>
+          <Text style={st.closingGreenBtnText}>Start selling →</Text>
         </TouchableOpacity>
+
+        {/* Auto-scrolling background category strip + foreground phone frame */}
+        <View style={st.closingMockupStage}>
+          <View style={st.bgStripClip}>
+            <Animated.View
+              style={[
+                st.bgStripRow,
+                { transform: [{ translateX: catStripTranslateX }] },
+              ]}
+            >
+              {[0, 1].map((dup) =>
+                [
+                  'https://images.pexels.com/photos/11881466/pexels-photo-11881466.jpeg?auto=compress&cs=tinysrgb&w=480',
+                  imgUri('seller-home-58.jpg'),
+                  imgUri('seller-home-59.jpg'),
+                  imgUri('seller-home-60.jpg'),
+                  imgUri('seller-home-61.jpg'),
+                  'https://images.pexels.com/photos/36346840/pexels-photo-36346840.jpeg?auto=compress&cs=tinysrgb&w=480',
+                ].map((uri, i) => (
+                  <View key={`${dup}-${i}`} style={st.bgStripCard}>
+                    <Image
+                      source={{ uri }}
+                      style={st.bgStripImg}
+                      resizeMode="cover"
+                    />
+                  </View>
+                ))
+              )}
+            </Animated.View>
+          </View>
+
+          <View style={st.phoneFrame}>
+            <View style={st.phoneTopBar}>
+              <Text style={st.phoneBrand}>☰ Home</Text>
+              <View style={st.phoneToggle}>
+                <Text style={st.phoneToggleActive}>Buyer</Text>
+                <Text style={st.phoneToggleIdle}>Seller</Text>
+              </View>
+              <Text style={st.phoneCart}>🛒</Text>
+            </View>
+            <View style={st.phoneSearchBox}>
+              <Text style={st.phoneSearchTxt}>Search unlimited products here</Text>
+              <Text style={{ color: '#166534', fontWeight: '800' }}>➤</Text>
+            </View>
+            <Text style={st.phoneExploreTitle}>Explore categories</Text>
+            <View style={st.phoneCatGrid}>
+              {[
+                ['Tomatoes', 'https://images.pexels.com/photos/11881466/pexels-photo-11881466.jpeg?auto=compress&cs=tinysrgb&w=480'],
+                ['Spices', imgUri('seller-home-58.jpg')],
+                ['Pulses', imgUri('seller-home-59.jpg')],
+                ['Onions', imgUri('seller-home-60.jpg')],
+                ['Fresh crops', imgUri('seller-home-61.jpg')],
+                ['Rice', 'https://images.pexels.com/photos/36346840/pexels-photo-36346840.jpeg?auto=compress&cs=tinysrgb&w=480'],
+              ].map(([label, uri]) => (
+                <View key={label} style={st.phoneCatItem}>
+                  <Image
+                    source={{ uri }}
+                    style={st.phoneCatImg}
+                    resizeMode="cover"
+                  />
+                  <Text style={st.phoneCatLabel}>{label}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={st.phoneBottomNav}>
+              <Text style={[st.phoneNavItem, { color: '#166534', fontWeight: '800' }]}>🏠 Home</Text>
+              <Text style={st.phoneNavItem}>⏱ Dashboard</Text>
+              <Text style={st.phoneNavItem}>💬 Enquiry</Text>
+              <Text style={st.phoneNavItem}>👤 Profile</Text>
+            </View>
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -633,84 +844,410 @@ const st = StyleSheet.create({
   handshakeBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 42 },
   handEmoji: { fontSize: 22 },
   actorArrow: { fontSize: 16, fontWeight: '800', color: '#299B48' },
-  stepsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  stepChip: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D6E5D4',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+  stepsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' },
+  stepNode: {
+    width: '22%',
+    alignItems: 'center',
+    gap: 5,
   },
-  stepChipText: { fontSize: 11, fontWeight: '700', color: '#23382C' },
-  scaleGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  stepCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#1E822B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    elevation: 2,
+  },
+  stepCircleIcon: { fontSize: 15 },
+  stepNodeText: { fontSize: 9.5, fontWeight: '700', color: '#1F3428', textAlign: 'center', lineHeight: 12 },
+  scaleGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   scaleCard: {
-    width: '48%',
-    backgroundColor: '#F8FBF7',
+    width: '47%',
+    backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E3EEE2',
-    alignItems: 'center',
-  },
-  scaleValue: { fontSize: 24, fontWeight: '800', color: '#111820' },
-  scaleLabel: { fontSize: 12, fontWeight: '700', color: '#086344', marginTop: 4, textAlign: 'center' },
-  scaleNote: { fontSize: 11, color: '#6E7A73', marginTop: 4, textAlign: 'center' },
-  benefitCard: {
-    backgroundColor: '#075B3D',
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  benefitBody: { flex: 1 },
-  benefitTitle: { fontSize: 16, fontWeight: '800', color: '#FFFFFF', marginBottom: 6 },
-  benefitDesc: { fontSize: 12, color: 'rgba(255,255,255,0.88)', lineHeight: 17, marginBottom: 10 },
-  benefitBtn: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#6EA821',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  benefitBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  benefitImg: { width: 92, height: 92 },
-  statsBanner: {
-    backgroundColor: '#176C24',
-    borderRadius: 20,
-    padding: 18,
-  },
-  statsBannerTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800', textAlign: 'center', marginBottom: 12 },
-  statsBannerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  statsBannerItem: {
-    width: '48%',
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 12,
     padding: 10,
     alignItems: 'center',
   },
-  statsBannerVal: { color: '#E2FF9B', fontSize: 20, fontWeight: '800' },
-  statsBannerLbl: { color: '#FFFFFF', fontSize: 11, fontWeight: '600', marginTop: 2 },
-  toolsTabRow: { flexDirection: 'row', gap: 6, marginBottom: 12 },
-  toolTab: {
-    flex: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F2',
+  scaleIcon: { fontSize: 24, marginBottom: 4 },
+  scaleValue: { fontSize: 24, fontWeight: '800', color: '#111820' },
+  scaleLabel: { fontSize: 13, fontWeight: '800', color: '#102E23', marginTop: 4, textAlign: 'center' },
+  scaleNote: { fontSize: 11, color: '#4B5E54', marginTop: 4, textAlign: 'center', lineHeight: 16 },
+  benefitCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#E5EFE2',
+    shadowColor: '#0E3B24',
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+    gap: 12,
+  },
+  benefitBody: { width: '100%' },
+  benefitTitle: { fontSize: 17, fontWeight: '800', color: '#102E23', marginBottom: 6 },
+  benefitDesc: { fontSize: 13, color: '#4B5E54', lineHeight: 19, marginBottom: 12 },
+  benefitBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#91D626',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  benefitBtnText: { color: '#0B2818', fontSize: 12.5, fontWeight: '800' },
+  benefitImg: { width: '100%', height: 150, alignSelf: 'center' },
+  marqueeBand: {
+    backgroundColor: '#1E7A2B',
+    paddingVertical: 14,
+    overflow: 'hidden',
+  },
+  marqueeTrack: {
+    flexDirection: 'row',
+  },
+  marqueeGroup: {
+    flexDirection: 'row',
     alignItems: 'center',
   },
-  toolTabActive: { backgroundColor: SELLER_GREEN },
-  toolTabText: { fontSize: 11, fontWeight: '700', color: '#334139', textAlign: 'center' },
-  toolTabTextActive: { color: '#FFFFFF' },
-  toolPreviewBox: {
-    backgroundColor: '#F8FBF6',
-    borderRadius: 16,
-    padding: 14,
+  marqueeItem: {
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(255,255,255,0.2)',
+  },
+  marqueeVal: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  marqueeLbl: {
+    color: '#E2FF9B',
+    fontSize: 10.5,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  helpCardsWrap: {
+    gap: 16,
+  },
+  helpCard: {
+    backgroundColor: '#0A4612',
+    borderRadius: 24,
+    paddingVertical: 30,
+    paddingHorizontal: 22,
+    minHeight: 240,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  helpWaveTopRight: {
+    position: 'absolute',
+    top: -45,
+    right: -45,
+    width: 220,
+    height: 155,
+    borderBottomLeftRadius: 180,
+    backgroundColor: '#4CAE1A',
+    transform: [{ rotate: '-10deg' }],
+  },
+  helpIconRow: {
+    width: '100%',
+    alignItems: 'flex-end',
+    marginBottom: 18,
+    zIndex: 2,
+  },
+  helpBigIcon: {
+    fontSize: 32,
+    color: '#FFFFFF',
+  },
+  helpCardTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 8,
+    textAlign: 'center',
+    zIndex: 2,
+  },
+  helpCardDesc: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.9)',
+    textAlign: 'center',
+    lineHeight: 19,
+    marginBottom: 18,
+    zIndex: 2,
+  },
+  helpLimeBtn: {
+    backgroundColor: '#D9F976',
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 999,
+    zIndex: 2,
+  },
+  helpLimeBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0B311E',
+  },
+  closingShowcase: {
+    backgroundColor: '#EAF7E6',
+    paddingTop: 24,
+    paddingBottom: 24,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  closingDarkTitle: {
+    fontSize: 21,
+    fontWeight: '800',
+    color: '#102E23',
+    textAlign: 'center',
+  },
+  closingDarkSub: {
+    fontSize: 12.5,
+    color: '#4E5B54',
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 14,
+  },
+  closingGreenBtn: {
+    backgroundColor: '#1E822B',
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: 10,
+    marginBottom: 18,
+  },
+  closingGreenBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  closingMockupStage: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    paddingVertical: 8,
+  },
+  bgStripClip: {
+    position: 'absolute',
+    left: -16,
+    right: -16,
+    top: 70,
+    height: 110,
+    overflow: 'hidden',
+    opacity: 0.35,
+  },
+  bgStripRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  bgStripCard: {
+    width: 96,
+    height: 96,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  bgStripImg: {
+    width: '100%',
+    height: '100%',
+  },
+  phoneFrame: {
+    width: '88%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    borderWidth: 5,
+    borderColor: '#1E293B',
+    padding: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  phoneTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  phoneBrand: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#102E23',
+  },
+  phoneToggle: {
+    flexDirection: 'row',
     borderWidth: 1,
-    borderColor: '#DCE8DA',
+    borderColor: '#D1D5DB',
+    borderRadius: 8,
+    padding: 2,
+    gap: 4,
+    alignItems: 'center',
+  },
+  phoneToggleActive: {
+    backgroundColor: '#166534',
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  phoneToggleIdle: {
+    color: '#374151',
+    fontSize: 10,
+    fontWeight: '700',
+    paddingHorizontal: 6,
+  },
+  phoneCart: {
+    fontSize: 14,
+  },
+  phoneSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: 10,
+  },
+  phoneSearchTxt: {
+    fontSize: 10.5,
+    color: '#6B7280',
+  },
+  phoneExploreTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#374151',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  phoneCatGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  phoneCatItem: {
+    width: '48%',
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 10,
+    padding: 5,
+    alignItems: 'center',
+  },
+  phoneCatImg: {
+    width: '100%',
+    height: 46,
+    borderRadius: 7,
+    marginBottom: 4,
+  },
+  phoneCatLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  phoneBottomNav: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+    marginTop: 10,
+    paddingTop: 8,
+  },
+  phoneNavItem: {
+    fontSize: 9.5,
+    color: '#6B7280',
+    fontWeight: '600',
+  },
+  toolsRailWrap: {
+    marginBottom: 16,
+    gap: 10,
+  },
+  toolsRailItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 8,
+    paddingRight: 8,
+  },
+  toolsRailItemActive: {},
+  toolsRailBar: {
+    width: 3,
+    height: '100%',
+    minHeight: 24,
+    borderRadius: 2,
+    backgroundColor: '#D1D5DB',
+  },
+  toolsRailBarActive: {
+    backgroundColor: '#1E822B',
+  },
+  toolsRailIcon: {
+    fontSize: 16,
+    color: '#111827',
+    width: 22,
+    textAlign: 'center',
+    fontWeight: '800',
+  },
+  toolsRailIconActive: {
+    color: '#1E822B',
+  },
+  toolsRailTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  toolsRailTitleActive: {
+    color: '#1E822B',
+  },
+  toolsRailSub: {
+    fontSize: 12.5,
+    color: '#374151',
+    marginTop: 3,
+    lineHeight: 17,
+  },
+  toolStatsStack: {
+    gap: 8,
+    marginBottom: 12,
+  },
+  toolStatStackCell: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E5EDE3',
+  },
+  toolRowsHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  toolRowsPill: {
+    backgroundColor: '#EBF8E1',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  toolRowsPillTxt: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#166534',
+  },
+  toolPreviewBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 14,
+    borderWidth: 5,
+    borderColor: '#1E293B',
   },
   toolPreviewHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
   toolPreviewTitle: { fontSize: 15, fontWeight: '800', color: '#102E23' },

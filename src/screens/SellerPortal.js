@@ -692,7 +692,7 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#E2ECE0',
     paddingTop: 6,
-    paddingBottom: Platform.OS === 'ios' ? 18 : 8,
+    paddingBottom: Platform.OS === 'ios' ? 24 : 52,
     paddingHorizontal: 6,
   },
   bottomItem: {

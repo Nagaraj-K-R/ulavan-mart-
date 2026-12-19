@@ -46,6 +46,7 @@ import {
   trackProductView,
   updateBuyerProfile,
   verifySellerPlanPayment,
+  confirmBuyerMoqUpgrade,
 } from '../services/sellerPortalApi';
 
 const SEEN_NOTIFS_KEY = '@ulavan_buyer_seen_notifs_v1';
@@ -68,6 +69,7 @@ export default function HomeScreen({
   const [categories, setCategories] = useState([]);
   const [heroBanners, setHeroBanners] = useState([]);
   const [defaultSlides, setDefaultSlides] = useState({});
+  const [pageTheme, setPageTheme] = useState(null);
   const [savedProductIds, setSavedProductIds] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
   const [buyerAccess, setBuyerAccess] = useState(null);
@@ -139,6 +141,7 @@ export default function HomeScreen({
       }
       setHeroBanners(Array.isArray(bannerRes?.banners) ? bannerRes.banners : []);
       setDefaultSlides(bannerRes?.defaultSlides || {});
+      if (bannerRes?.pageTheme) setPageTheme(bannerRes.pageTheme);
       setEnquiries(Array.isArray(enqRes?.enquiries) ? enqRes.enquiries : []);
 
       const rawSaved = Array.isArray(savedRes?.saved) ? savedRes.saved : [];
@@ -228,13 +231,67 @@ export default function HomeScreen({
   });
   const isExpired = Boolean(buyerAccess?.isExpired) || daysRemaining <= 0;
 
-  const availableLocations = useMemo(() => {
-    return Array.from(new Set(products.map(getProductOrigin).filter(Boolean))).sort();
-  }, [products]);
+  const moqAccess = useMemo(() => {
+    if (buyerAccess?.moqAccess) return buyerAccess.moqAccess;
+    const bt = buyerProfile?.buyerType || 'Individual';
+    const norm = String(bt).toLowerCase();
+    const baseMax = norm.includes('individual')
+      ? 20
+      : norm.includes('reseller') || norm.includes('retail')
+      ? 100
+      : norm.includes('business') ||
+        norm.includes('wholesale') ||
+        norm.includes('trader') ||
+        norm.includes('bakery') ||
+        norm.includes('hotel')
+      ? 500
+      : 999999;
+    return {
+      buyerType: bt,
+      baseMaxKg: baseMax,
+      unlockedMaxKg: 0,
+      effectiveMaxKg: baseMax,
+      pendingMoqUpgrade: null,
+    };
+  }, [buyerAccess, buyerProfile]);
 
-  // Notifications derived from enquiries where Seller responded
+  const visibleProducts = useMemo(() => {
+    const maxKg = Number(moqAccess?.effectiveMaxKg || 20);
+    return products.filter((prod) => {
+      const rawQty = Number(prod?.moq?.quantity ?? prod?.moqQty ?? 1) || 1;
+      const u = String(prod?.moq?.unit || prod?.unit || 'kg').trim().toLowerCase();
+      const qtyInKg =
+        u === 'ton' || u === 'tons' || u === 'tonne'
+          ? rawQty * 1000
+          : u === 'quintal'
+          ? rawQty * 100
+          : u === 'g' || u === 'gram' || u === 'grams'
+          ? rawQty / 1000
+          : rawQty;
+      return qtyInKg <= maxKg;
+    });
+  }, [products, moqAccess]);
+
+  const availableLocations = useMemo(() => {
+    return Array.from(new Set(visibleProducts.map(getProductOrigin).filter(Boolean))).sort();
+  }, [visibleProducts]);
+
+  // Notifications derived from pending MOQ upgrades + enquiries where Seller responded
   const notifications = useMemo(() => {
-    return enquiries
+    const list = [];
+    const pending = moqAccess?.pendingMoqUpgrade;
+    if (pending) {
+      list.push({
+        id: pending.id || 'moq_upgrade',
+        isMoqUpgrade: true,
+        sig: pending.id || 'moq_upgrade',
+        title: `Unlock ${pending.suggestedTier || 'More'} Quantity Products`,
+        body: `You joined as ${pending.currentRole || 'Individual'} (showing up to ${pending.currentMaxKg || 20} kg). Since you requested ${pending.requestedQty || 25} kg for ${pending.productTitle || 'a product'}, tap Done to view products above ${pending.currentMaxKg || 20} kg. Your ${pending.currentRole || 'Individual'} role stays unchanged.`,
+        dateStr: formatDateShort(pending.createdAt),
+        unread: true,
+      });
+    }
+    const enqNotifs = enquiries
       .filter((e) => {
         const msgs = Array.isArray(e.messages) ? e.messages : [];
         if (msgs.length > 0) {
@@ -257,7 +314,8 @@ export default function HomeScreen({
           unread,
         };
       });
-  }, [enquiries, seenNotifsMap]);
+    return [...list, ...enqNotifs];
+  }, [enquiries, seenNotifsMap, moqAccess]);
 
   const unreadNotifCount = useMemo(
     () => notifications.filter((n) => n.unread).length,
@@ -412,12 +470,13 @@ export default function HomeScreen({
       <View style={styles.body}>
         {activeTab === 'home' && (
           <BuyerHomeView
-            products={products}
+            products={visibleProducts}
             categories={categories}
             savedProductIds={savedProductIds}
             ratingsMap={ratingsMap}
             heroBanners={heroBanners}
             defaultSlides={defaultSlides}
+            pageTheme={pageTheme}
             sellersUsedCount={unlockedSellers.length}
             slotsLimit={slotsLimit}
             isExpired={isExpired}
@@ -450,7 +509,7 @@ export default function HomeScreen({
 
         {activeTab === 'discover' && (
           <BuyerDiscoverView
-            products={products}
+            products={visibleProducts}
             categories={categories}
             savedProductIds={savedProductIds}
             ratingsMap={ratingsMap}
@@ -599,6 +658,19 @@ export default function HomeScreen({
         onClose={() => setNotifsOpen(false)}
         onMarkAllRead={handleMarkAllNotifsRead}
         onOpenNotification={handleOpenNotification}
+        onConfirmMoqUpgrade={async () => {
+          const res = await confirmBuyerMoqUpgrade(activeToken);
+          if (res?.success) {
+            await syncBuyerPortalData();
+            const nextMax = res?.data?.moqAccess?.effectiveMaxKg || 500;
+            Alert.alert(
+              'Unlocked!',
+              `Products up to ${nextMax >= 999999 ? 'Unlimited' : `${nextMax} kg`} are now visible (your role stays unchanged).`
+            );
+          } else {
+            Alert.alert('Error', res?.error || 'Could not unlock products.');
+          }
+        }}
       />
 
       {/* Razorpay Checkouts */}
