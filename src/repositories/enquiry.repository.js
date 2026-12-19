@@ -52,19 +52,21 @@ export const createEnquiryWithMessage = async (data) => {
 };
 
 /**
- * Find existing enquiry thread for a Buyer + Seller pair (unified single chat per Seller)
+ * Find existing enquiry thread for a Buyer + Seller + Product combination (product-wise chat)
  */
-export const findExistingThread = async ({ buyerId, sellerId }) => {
+export const findExistingThread = async ({ buyerId, sellerId, productId }) => {
   if (!buyerId || !sellerId) return null;
+  const conditions = [
+    eq(enquiries.buyerId, buyerId),
+    eq(enquiries.sellerId, sellerId),
+  ];
+  if (productId) {
+    conditions.push(eq(enquiries.productId, productId));
+  }
   const [row] = await db
     .select()
     .from(enquiries)
-    .where(
-      and(
-        eq(enquiries.buyerId, buyerId),
-        eq(enquiries.sellerId, sellerId)
-      )
-    )
+    .where(and(...conditions))
     .orderBy(desc(enquiries.updatedAt))
     .limit(1);
   return row || null;

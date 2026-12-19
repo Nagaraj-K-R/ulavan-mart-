@@ -1,6 +1,7 @@
 import * as onboardingService from '../services/onboarding.service.js';
 import * as buyerRepository from '../repositories/buyer.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
+import * as productRepository from '../repositories/product.repository.js';
 import { reconcilePendingPaymentsForUserService } from '../services/payment.service.js';
 import { assertAuthenticated, assertAuthorized } from '../utils/authGuard.js';
 
@@ -204,6 +205,56 @@ export const recordQuantityAccess = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Failed to record buyer quantity access log.',
+    });
+  }
+};
+
+/**
+ * Controller: Ensure Buyer Seller Access (consumes 1 slot if new seller, 0 if already unlocked)
+ * @route POST /api/v1/buyer/sellers/unlock
+ */
+export const unlockSellerAccess = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    let sellerId = String(req.body?.sellerId || '').trim();
+    const productId = String(req.body?.productId || '').trim();
+
+    if (!sellerId && productId) {
+      const product = await productRepository.findById(productId);
+      if (product?.sellerId) {
+        sellerId = String(product.sellerId).trim();
+      }
+    }
+
+    if (!sellerId) {
+      return res.status(400).json({
+        success: false,
+        message: 'sellerId is required.',
+      });
+    }
+
+    if (sellerId === authUser.id) {
+      return res.status(400).json({
+        success: false,
+        message: 'You cannot unlock your own seller profile.',
+      });
+    }
+
+    const { alreadyUnlocked, accessState } = await buyerRepository.ensureBuyerCanAccessSeller({
+      buyerId: authUser.id,
+      sellerId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      alreadyUnlocked,
+      data: accessState,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      code: err.code || undefined,
+      message: err.message || 'Failed to unlock seller contact access.',
     });
   }
 };

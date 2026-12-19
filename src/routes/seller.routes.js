@@ -9,6 +9,8 @@ import {
   getUnlockedCategories,
   getSellerNotifications,
   markSellerNotificationsRead,
+  sendSellerPhoneOtp,
+  verifySellerPhoneOtp,
 } from '../controllers/seller.controller.js';
 import { getSellerEnquiries } from '../controllers/enquiry.controller.js';
 
@@ -39,6 +41,10 @@ router.get('/enquiries', verifyToken, getSellerEnquiries);
 // Route: Seller Notifications & Read State
 router.get('/notifications', verifyToken, getSellerNotifications);
 router.patch('/notifications/read', verifyToken, markSellerNotificationsRead);
+
+// Route: Seller Mobile Number SMS OTP Verification (2Factor.in)
+router.post('/mobile/send-otp', verifyToken, sendSellerPhoneOtp);
+router.post('/mobile/verify-otp', verifyToken, verifySellerPhoneOtp);
 
 // Route: Change Seller Password
 router.post('/change-password', verifyToken, changePassword);

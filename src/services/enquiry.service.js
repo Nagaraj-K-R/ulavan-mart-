@@ -73,19 +73,15 @@ export const createEnquiryService = async ({
   const existing = await enquiryRepository.findExistingThread({
     buyerId,
     sellerId: resolvedSellerId,
+    productId: productId || null,
   });
   if (existing) {
-    const isDifferentProduct = productId && existing.productId !== productId && resolvedTitle;
-    const msgToAppend = isDifferentProduct
-      ? `[Regarding: ${resolvedTitle}] ${cleanMessage}`
-      : cleanMessage;
     const appended = await enquiryRepository.appendMessage({
       enquiryId: existing.id,
       senderId: buyerId,
       senderRole: 'BUYER',
-      message: msgToAppend,
+      message: cleanMessage,
       nextStatus: 'SENT',
-      ...(isDifferentProduct ? { productId, productTitle: resolvedTitle, productCategory: resolvedCategory } : {}),
     });
     const allMessages = await enquiryRepository.findMessagesByEnquiryId(existing.id);
     return {

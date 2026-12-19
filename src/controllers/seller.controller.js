@@ -1,9 +1,12 @@
-import { eq, desc } from 'drizzle-orm';
+import crypto from 'crypto';
+import { eq, desc, and, ne } from 'drizzle-orm';
 import { db } from '../config/db.js';
-import { enquiries, products, payments } from '../models/schema.js';
+import { enquiries, products, payments, users } from '../models/schema.js';
 import * as onboardingService from '../services/onboarding.service.js';
 import * as profileRepository from '../repositories/profile.repository.js';
-import { assertAuthorized } from '../utils/authGuard.js';
+import * as otpRepository from '../repositories/otp.repository.js';
+import { sendOtpSms } from '../services/sms.service.js';
+import { assertAuthenticated, assertAuthorized } from '../utils/authGuard.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 /**
  * Controller: Get Seller Dashboard (Gate 2 Guarded)
@@ -246,6 +249,179 @@ export const markSellerNotificationsRead = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Failed to update notification read state.',
+    });
+  }
+};
+
+const normalizePhone10 = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length >= 10) return digits.slice(-10);
+  return '';
+};
+
+const hashMobileOtp = (phone10, otp) =>
+  crypto.createHash('sha256').update(`${phone10}:${String(otp).trim()}`).digest('hex');
+
+/**
+ * Controller: Send 6-digit SMS OTP to Seller Mobile Number via 2Factor.in
+ * @route POST /api/v1/seller/mobile/send-otp
+ */
+export const sendSellerPhoneOtp = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const phone10 = normalizePhone10(req.body?.phone || authUser.mobile);
+    if (!/^[6-9]\d{9}$/.test(phone10)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid 10-digit Indian mobile number.',
+      });
+    }
+
+    const active = await otpRepository.findActiveByUserId(authUser.id, 'MOBILE_VERIFICATION');
+    if (active?.lastResentAt) {
+      const elapsedSec = Math.floor((Date.now() - new Date(active.lastResentAt).getTime()) / 1000);
+      if (elapsedSec < 30) {
+        return res.status(429).json({
+          success: false,
+          message: `Please wait ${30 - elapsedSec}s before requesting another OTP.`,
+        });
+      }
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = hashMobileOtp(phone10, otp);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    await otpRepository.markPreviousPendingAsExpired(authUser.id, 'MOBILE_VERIFICATION');
+    await otpRepository.create({
+      id: `otp_${crypto.randomUUID().slice(0, 16)}`,
+      userId: authUser.id,
+      email: authUser.email || `${authUser.id}@mobile.local`,
+      otpHash,
+      otpType: 'MOBILE_VERIFICATION',
+      resendAttempts: active ? Number(active.resendAttempts || 0) + 1 : 0,
+      lastResentAt: new Date(),
+      status: 'PENDING',
+      expiresAt,
+    });
+
+    await sendOtpSms({ phone10, otp });
+
+    return res.status(200).json({
+      success: true,
+      message: `OTP sent to +91 ${phone10}. Enter the 6-digit code to verify.`,
+      phone: phone10,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to send mobile OTP.',
+    });
+  }
+};
+
+/**
+ * Controller: Verify 6-digit SMS OTP and mark Seller Mobile as verified
+ * @route POST /api/v1/seller/mobile/verify-otp
+ */
+export const verifySellerPhoneOtp = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const phone10 = normalizePhone10(req.body?.phone || authUser.mobile);
+    const code = String(req.body?.otp || req.body?.code || '').replace(/\D/g, '').trim();
+
+    if (!/^[6-9]\d{9}$/.test(phone10)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid 10-digit Indian mobile number.',
+      });
+    }
+    if (code.length !== 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter the 6-digit OTP.',
+      });
+    }
+
+    const record = await otpRepository.findActiveByUserId(authUser.id, 'MOBILE_VERIFICATION');
+    if (!record) {
+      return res.status(400).json({
+        success: false,
+        message: 'No active OTP found. Please request a new OTP.',
+      });
+    }
+
+    if (new Date(record.expiresAt).getTime() < Date.now()) {
+      await otpRepository.markPreviousPendingAsExpired(authUser.id, 'MOBILE_VERIFICATION');
+      return res.status(400).json({
+        success: false,
+        message: 'OTP has expired. Please request a new OTP.',
+      });
+    }
+
+    const attempts = Number(record.verificationAttempts || 0);
+    if (attempts >= 5) {
+      await otpRepository.markPreviousPendingAsExpired(authUser.id, 'MOBILE_VERIFICATION');
+      return res.status(429).json({
+        success: false,
+        message: 'Too many invalid attempts. Please request a new OTP.',
+      });
+    }
+
+    const expectedHash = hashMobileOtp(phone10, code);
+    if (expectedHash !== record.otpHash) {
+      await otpRepository.updateVerificationAttempt(record.id, attempts + 1);
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid OTP. Please check the SMS and try again.',
+      });
+    }
+
+    await otpRepository.markAsVerified(record.id);
+
+    // Update user mobile if changed and not already claimed by another user
+    const currentUserMobile10 = normalizePhone10(authUser.mobile);
+    if (phone10 !== currentUserMobile10) {
+      const [conflict] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.mobile, phone10), ne(users.id, authUser.id)))
+        .limit(1);
+      if (!conflict) {
+        await db
+          .update(users)
+          .set({ mobile: phone10, updatedAt: new Date() })
+          .where(eq(users.id, authUser.id));
+      }
+    }
+
+    const sellerProfile = await profileRepository.findSellerByUserId(authUser.id);
+    if (sellerProfile) {
+      const prevDetails =
+        sellerProfile.categoryDetails && typeof sellerProfile.categoryDetails === 'object'
+          ? sellerProfile.categoryDetails
+          : {};
+      await profileRepository.upsertSeller(authUser.id, {
+        categoryDetails: {
+          ...prevDetails,
+          phoneVerified: true,
+          verifiedPhone: phone10,
+          phoneVerifiedAt: new Date().toISOString(),
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Mobile number verified successfully.',
+      phone: phone10,
+      phoneVerified: true,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to verify mobile OTP.',
     });
   }
 };

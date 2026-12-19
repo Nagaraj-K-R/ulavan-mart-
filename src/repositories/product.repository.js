@@ -194,6 +194,7 @@ const mapPublicProductRow = (row) => {
   const p = row.product || row;
   const sellerDisplayName =
     row.sellerBusinessName?.trim() || row.sellerUserName?.trim() || 'Verified Seller';
+  const isSellerVerified = Boolean(row.sellerIsVerified || row.sellerOnboarded || row.sellerPaid);
   return {
     ...p,
     sellerId: p.sellerId,
@@ -201,7 +202,10 @@ const mapPublicProductRow = (row) => {
     sellerType: row.sellerType || 'Seller',
     sellerDistrict: row.sellerDistrict || p.originLocation?.placeOfOrigin || '',
     sellerVillage: row.sellerVillage || '',
-    sellerVerified: Boolean(row.sellerOnboarded),
+    sellerVerified: isSellerVerified,
+    sellerEmail: isSellerVerified ? (row.sellerEmail || '') : '',
+    sellerMobile: isSellerVerified ? (row.sellerMobile || '') : '',
+    sellerPhone: isSellerVerified ? (row.sellerMobile || '') : '',
   };
 };
 
@@ -244,7 +248,11 @@ export const findPublicApproved = async (filters = {}) => {
       sellerDistrict: sellerProfiles.district,
       sellerVillage: sellerProfiles.village,
       sellerUserName: users.name,
+      sellerEmail: users.email,
+      sellerMobile: users.mobile,
+      sellerIsVerified: users.isVerified,
       sellerOnboarded: users.sellerOnboarded,
+      sellerPaid: users.sellerPaid,
     })
     .from(products)
     .leftJoin(sellerProfiles, eq(products.sellerId, sellerProfiles.userId))
@@ -328,7 +336,11 @@ export const findPublicById = async (productId) => {
       sellerDistrict: sellerProfiles.district,
       sellerVillage: sellerProfiles.village,
       sellerUserName: users.name,
+      sellerEmail: users.email,
+      sellerMobile: users.mobile,
+      sellerIsVerified: users.isVerified,
       sellerOnboarded: users.sellerOnboarded,
+      sellerPaid: users.sellerPaid,
     })
     .from(products)
     .leftJoin(sellerProfiles, eq(products.sellerId, sellerProfiles.userId))
