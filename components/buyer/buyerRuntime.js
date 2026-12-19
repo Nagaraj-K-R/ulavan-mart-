@@ -2337,16 +2337,24 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           }
           var txtAlign = b.textAlign === "left" ? "left" : b.textAlign === "right" ? "right" : "center";
           var alignItems = b.textAlign === "left" ? "flex-start" : b.textAlign === "right" ? "flex-end" : "center";
+          var rawTitle = String(b.title || "").trim();
+          var titleParts = rawTitle ? rawTitle.split(/\s+/) : [];
+          var titleHtml = titleParts.length > 1
+            ? '<span class="hero-title-top">' + esc(titleParts[0]) + '</span>' +
+              '<span class="hero-title-accent">' + esc(titleParts.slice(1).join(" ")) + '</span>'
+            : '<span class="hero-title-accent">' + esc(rawTitle) + '</span>';
+          var ctaLabel = String(b.ctaText || "Explore Now").trim();
           var bKey = "banner:" + b.id;
           allKeys.push(bKey);
           slideHtmlMap[bKey] =
             '<div class="hero-slide hero-slide-custom" style="' + bgStyle + '">' +
               bgVideoHtml +
               '<div class="hero-content hero-content-custom" style="text-align:' + txtAlign + ';align-items:' + alignItems + '">' +
-                '<h2 class="hero-title" style="color:' + txtCol + '">' + esc(b.title || "") + '</h2>' +
-                (b.subtitle ? '<p class="hero-subtitle" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
+                '<div class="hero-offer-badge">★ Celebration Offer ★</div>' +
+                '<h2 class="hero-title hero-title-custom" style="color:' + txtCol + '">' + titleHtml + '</h2>' +
+                (b.subtitle ? '<p class="hero-subtitle hero-subtitle-custom" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
                 '<div class="hero-actions">' +
-                  '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(b.ctaText || "Explore Now") + '</button>' +
+                  '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(ctaLabel) + (ctaLabel.indexOf("→") >= 0 ? "" : " →") + '</button>' +
                 '</div>' +
               '</div>' +
               sideHtml +

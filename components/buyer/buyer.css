@@ -7782,7 +7782,7 @@ footer {
   #v {
     padding-left: 2px !important;
     padding-right: 2px !important;
-    padding-bottom: 86px !important;
+    padding-bottom: 12px !important;
   }
 
   footer {
@@ -10755,7 +10755,7 @@ footer .in {
   }
 
   main {
-    padding: 8px 2px 16px !important;
+    padding: 8px 2px 8px !important;
   }
 
   .pibi-products-grid {
@@ -11659,7 +11659,7 @@ footer .in {
 
   /* Maximize mobile width usage on Discover & main container */
   main {
-    padding: 8px 2px 16px !important;
+    padding: 8px 2px 8px !important;
   }
 
   .rs .rh {
