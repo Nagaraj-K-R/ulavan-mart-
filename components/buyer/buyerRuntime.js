@@ -2395,7 +2395,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           var stGrid = document.createElement("style");
           stGrid.id = "ulavan-trending-grid-css";
           stGrid.textContent =
-            ".ulavan-trending-grid{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:14px!important;overflow:visible!important;width:100%!important;padding:4px 0 12px!important;transform:none!important;}" +
+            ".ulavan-trending-grid{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:14px!important;overflow:visible!important;width:100%!important;padding:0!important;transform:none!important;}" +
             "@media(max-width:1100px){.ulavan-trending-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;}}" +
             "@media(max-width:640px){.ulavan-trending-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;}}" +
             ".ulavan-trending-card{background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:18px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,0.03);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;}" +
@@ -2429,7 +2429,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
             ".ulavan-featured-tick-box:hover{background:#C5F340;border-color:#C5F340;transform:scale(1.04);}" +
             ".ulavan-network-banner{margin:22px 0 20px;width:100%;box-sizing:border-box;border-radius:22px;padding:24px;background:#ffffff;color:#111827;border:1px solid #e2e8f0;box-shadow:0 10px 26px rgba(15,23,42,0.06);overflow:hidden;position:relative;}" +
             ".ulavan-network-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px;}" +
-            ".ulavan-network-title{margin:0;font-size:clamp(20px,2.2vw,26px);font-weight:800;color:#111827;letter-spacing:-0.02em;line-height:1.2;}" +
+            ".ulavan-network-title{margin:0;font-size:22px;font-weight:800;color:#111827;letter-spacing:-0.015em;line-height:1.25;}" +
             ".ulavan-network-sub{margin:6px 0 0;max-width:640px;font-size:13px;line-height:1.5;color:#475569;}" +
             ".ulavan-yellow-cta{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:999px;background:#facc15;color:#111827;font-size:12.5px;font-weight:800;border:0;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.10);transition:transform .15s,background .15s;flex-shrink:0;}" +
             ".ulavan-yellow-cta:hover{background:#eab308;transform:translateY(-1px);}" +
@@ -2715,6 +2715,19 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
           if (!window.__PIBI_SEARCH_DELEGATED__) {
             window.__PIBI_SEARCH_DELEGATED__ = true;
+            document.addEventListener("click", function (ev) {
+              var sbxHit = ev.target && ev.target.closest ? ev.target.closest("#hd .sbx, #hd #q") : null;
+              if (!sbxHit) return;
+              if (ev.target.closest && ev.target.closest("#hd .sbx .x")) return;
+              if (window.__BUYER_PRE_ONBOARD_ONLY__) return;
+              if (S.page !== "discover") {
+                go("discover");
+                setTimeout(function () {
+                  var qEl = document.getElementById("q");
+                  if (qEl && document.activeElement !== qEl) qEl.focus();
+                }, 0);
+              }
+            });
             document.addEventListener("input", function (ev) {
               if (!ev.target || ev.target.id !== "q") return;
               var sbEl = document.getElementById("sb");
@@ -2791,16 +2804,30 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       }
       if (azbEl && azcEl && !document.getElementById("pibiMergedActionBox")) {
         var actionBox = azbEl.querySelector(".azbx");
+        var azEl = document.querySelector("#v .az");
+        var azgNode = document.querySelector("#v .azg");
         if (actionBox) {
           actionBox.id = "pibiMergedActionBox";
           actionBox.classList.add("pibi-merged-action-box");
           var dupTable = actionBox.querySelector("table");
           if (dupTable) dupTable.style.display = "none";
-          var azoEl = azcEl.querySelector(".azo");
-          if (azoEl) {
-            azoEl.insertAdjacentElement("beforebegin", actionBox);
+          if (azEl && azgNode) {
+            var leftCol = document.getElementById("pibiAzLeftCol");
+            if (!leftCol) {
+              leftCol = document.createElement("div");
+              leftCol.id = "pibiAzLeftCol";
+              leftCol.className = "pibi-az-left";
+              azEl.insertBefore(leftCol, azgNode);
+              leftCol.appendChild(azgNode);
+            }
+            leftCol.appendChild(actionBox);
           } else {
-            azcEl.appendChild(actionBox);
+            var azoEl = azcEl.querySelector(".azo");
+            if (azoEl) {
+              azoEl.insertAdjacentElement("beforebegin", actionBox);
+            } else {
+              azcEl.appendChild(actionBox);
+            }
           }
           azbEl.classList.add("pibi-merged-hidden");
           azbEl.style.display = "none";
@@ -2887,6 +2914,24 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   window.__getBuyerSort = function () {
     return (typeof S !== "undefined" && S && S.sort) ? S.sort : "rel";
+  };
+
+  window.__getBuyerPage = function () {
+    return (typeof S !== "undefined" && S && S.page) ? S.page : "home";
+  };
+
+  window.__getBuyerPid = function () {
+    return (typeof S !== "undefined" && S && S.pid) ? S.pid : null;
+  };
+
+  window.__getBuyerSellerId = function () {
+    return (typeof S !== "undefined" && S && S.sellerViewId) ? S.sellerViewId : null;
+  };
+
+  window.__setBuyerSellerId = function (sid) {
+    if (typeof S !== "undefined" && S && sid) {
+      S.sellerViewId = sid;
+    }
   };
 
   window.__setBuyerSort = function (val) {
@@ -3612,6 +3657,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       S.pid = window.__BUYER_PENDING_PID__;
       S.page = "product";
       window.__BUYER_PENDING_PID__ = null;
+    } else if (window.__BUYER_PENDING_SELLER_ID__) {
+      S.sellerViewId = window.__BUYER_PENDING_SELLER_ID__;
+      S.page = "seller-products";
+      window.__BUYER_PENDING_SELLER_ID__ = null;
+    } else if (window.__BUYER_INITIAL_PAGE__) {
+      S.page = window.__BUYER_INITIAL_PAGE__;
     }
     render();
     if (P.length > 0 && B && typeof B.fetchReviews === "function") {
@@ -3847,9 +3898,17 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
 
   window.__BUYER_PRE_ONBOARD_ONLY__ = Boolean(preOnboardOnly);
   window.__BUYER_BACKEND__ = createBuyerBackendBridge(navigate);
+  window.__BUYER_INITIAL_PAGE__ = initialPage || "home";
 
   if (initialPage === "product" && initialProductId) {
     window.__BUYER_PENDING_PID__ = initialProductId;
+  }
+  if (initialPage === "seller-products") {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const sid = qs.get("seller");
+      if (sid) window.__BUYER_PENDING_SELLER_ID__ = sid;
+    } catch {}
   }
 
   if (!window.__BUYER_PORTAL_INITIALIZED__) {
@@ -3975,14 +4034,118 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
     window.__wireBuyerSearch();
   }
 
+  // Sync buyer section state <-> URL pathname so browser refresh stays on the exact active page
+  if (!window.__BUYER_ROUTE_SYNC_WRAPPED__ && !window.__BUYER_PRE_ONBOARD_ONLY__) {
+    window.__BUYER_ROUTE_SYNC_WRAPPED__ = true;
+
+    const getBuyerUrlForPage = (page, pid, sid) => {
+      if (page === "discover") return "/buyer/discover";
+      if (page === "enquiries") return "/buyer/enquiries";
+      if (page === "saved") return "/buyer/saved";
+      if (page === "notifs") return "/buyer/notifications";
+      if (page === "profile") return "/buyer/profile";
+      if (page === "access") return "/buyer/plan";
+      if (page === "terms") return "/buyer/terms";
+      if (page === "help") return "/buyer/help";
+      if (page === "product" && pid) return "/buyer/product/" + encodeURIComponent(String(pid));
+      if (page === "seller-products") {
+        return "/buyer/seller-products" + (sid ? "?seller=" + encodeURIComponent(String(sid)) : "");
+      }
+      return "/buyer";
+    };
+
+    const syncUrlToCurrentState = (replace = false) => {
+      if (window.__BUYER_SUPPRESS_URL_SYNC__) return;
+      const curPage = typeof window.__getBuyerPage === "function" ? window.__getBuyerPage() : "home";
+      const curPid = typeof window.__getBuyerPid === "function" ? window.__getBuyerPid() : null;
+      const curSid = typeof window.__getBuyerSellerId === "function" ? window.__getBuyerSellerId() : null;
+      const targetUrl = getBuyerUrlForPage(curPage, curPid, curSid);
+      const currentUrl = window.location.pathname + window.location.search;
+      if (currentUrl !== targetUrl) {
+        if (replace) {
+          window.history.replaceState({ buyerPage: curPage, pid: curPid, sid: curSid }, "", targetUrl);
+        } else {
+          window.history.pushState({ buyerPage: curPage, pid: curPid, sid: curSid }, "", targetUrl);
+        }
+      }
+    };
+
+    if (typeof window.go === "function") {
+      const prevGoSync = window.go;
+      window.go = function (page, ...rest) {
+        const res = prevGoSync.call(this, page, ...rest);
+        syncUrlToCurrentState(false);
+        return res;
+      };
+    }
+
+    if (typeof window.view === "function") {
+      const prevViewSync = window.view;
+      window.view = function (pid, ...rest) {
+        const res = prevViewSync.call(this, pid, ...rest);
+        syncUrlToCurrentState(false);
+        return res;
+      };
+    }
+
+    if (typeof window.back === "function") {
+      const prevBackSync = window.back;
+      window.back = function (...args) {
+        const res = prevBackSync.apply(this, args);
+        syncUrlToCurrentState(false);
+        return res;
+      };
+    }
+
+    window.addEventListener("popstate", () => {
+      const p = window.location.pathname;
+      let targetPage = "home";
+      let targetPid = null;
+      if (p.startsWith("/buyer/discover")) targetPage = "discover";
+      else if (p.startsWith("/buyer/enquiries")) targetPage = "enquiries";
+      else if (p.startsWith("/buyer/saved")) targetPage = "saved";
+      else if (p.startsWith("/buyer/notifications")) targetPage = "notifs";
+      else if (p.startsWith("/buyer/profile")) targetPage = "profile";
+      else if (p.startsWith("/buyer/plan") || p.startsWith("/buyer/access")) targetPage = "access";
+      else if (p.startsWith("/buyer/terms")) targetPage = "terms";
+      else if (p.startsWith("/buyer/help")) targetPage = "help";
+      else if (p.startsWith("/buyer/seller-products")) {
+        targetPage = "seller-products";
+        try {
+          const sid = new URLSearchParams(window.location.search).get("seller");
+          if (sid && typeof window.__setBuyerSellerId === "function") window.__setBuyerSellerId(sid);
+        } catch {}
+      } else if (p.startsWith("/buyer/product/")) {
+        targetPage = "product";
+        targetPid = decodeURIComponent(p.replace("/buyer/product/", "").split("/")[0] || "");
+      }
+
+      window.__BUYER_SUPPRESS_URL_SYNC__ = true;
+      try {
+        if (targetPage === "product" && targetPid && typeof window.view === "function") {
+          window.view(targetPid);
+        } else if (typeof window.go === "function") {
+          window.go(targetPage);
+        }
+      } finally {
+        window.__BUYER_SUPPRESS_URL_SYNC__ = false;
+      }
+    });
+  }
+
   // Handle route / page navigation
   if (initialPage && typeof window.go === "function") {
-    if (initialPage === "product" && initialProductId && typeof window.view === "function") {
-      window.__BUYER_PENDING_PID__ = initialProductId;
-      if (window.S) window.S.pid = initialProductId;
-      window.go("product");
-    } else if (window.S && window.S.page !== initialPage) {
-      window.go(initialPage);
+    const currentPage = typeof window.__getBuyerPage === "function" ? window.__getBuyerPage() : "home";
+    window.__BUYER_SUPPRESS_URL_SYNC__ = true;
+    try {
+      if (initialPage === "product" && initialProductId && typeof window.view === "function") {
+        window.__BUYER_PENDING_PID__ = initialProductId;
+        window.view(initialProductId);
+      } else if (currentPage !== initialPage) {
+        window.go(initialPage);
+      }
+    } finally {
+      window.__BUYER_SUPPRESS_URL_SYNC__ = false;
     }
   }
 }
