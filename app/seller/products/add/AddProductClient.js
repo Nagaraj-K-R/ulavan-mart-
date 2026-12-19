@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   FileText,
   Image as ImageIcon,
+  Phone,
+  ShieldCheck,
 } from "lucide-react";
 import BasicInfoSection from "@/components/seller/products/add/BasicInfoSection";
 import {
@@ -159,6 +161,24 @@ function AddProductFormContent() {
   const [dynamicValues, setDynamicValues] = useState({});
   const [sellerCategories, setSellerCategories] = useState(getSellerCategories);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
+  const [localPhoneVerified] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      const rawUser = sessionStorage.getItem("ulavan_user");
+      const parsed = rawUser ? JSON.parse(rawUser) : null;
+      const emailKey = String(parsed?.email || "").trim().toLowerCase();
+      return Boolean(emailKey && localStorage.getItem(`ulavan_phone_verified_${emailKey}`) === "true");
+    } catch {
+      return false;
+    }
+  });
+  const activeUserObj = liveProfileUser || sessionUser;
+  const isPhoneVerified = Boolean(
+    activeUserObj?.phoneVerified ||
+      activeUserObj?.mobileVerified ||
+      activeUserObj?.sellerData?.phoneVerified ||
+      localPhoneVerified
+  );
   const [pendingUnlockCategory, setPendingUnlockCategory] = useState(null);
   const [productDescription, setProductDescription] = useState("");
   const [images, setImages] = useState([]);
@@ -742,6 +762,10 @@ function AddProductFormContent() {
     const isDraft = type === "draft";
 
     if (!isDraft) {
+      if (!isPhoneVerified) {
+        setStepError("Please verify your mobile number in Profile before submitting a product.");
+        return;
+      }
       if (!validateStep1()) {
         setCurrentStep(1);
         return;
@@ -963,6 +987,39 @@ function AddProductFormContent() {
           })}
         </div>
       </div>
+
+      {/* Mandatory Phone Verification Banner */}
+      {!isPhoneVerified && (
+        <div className="bg-gradient-to-r from-[#FFFBEB] via-white to-[#F4FCEB] border border-[#F59E0B]/40 rounded-2xl p-3.5 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-full bg-[#11472C] text-[#D4F54A] flex items-center justify-center shrink-0 mt-0.5">
+              <Phone className="w-4 h-4" />
+            </span>
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-xs sm:text-[13px] font-extrabold text-[#0B3C26] flex items-center gap-1.5 flex-wrap">
+                <span>Verify your phone number to confirm your seller profile</span>
+                <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] text-[10px] font-extrabold">
+                  Mandatory
+                </span>
+              </div>
+              <p className="text-[11px] font-medium text-[#4B5E52] leading-snug">
+                You signed up using your email. Verify your mobile number so buyers trust your store as a genuine seller.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <Link
+              href="/seller/profile?verifyPhone=1"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#11472C] hover:bg-[#0B311E] text-white text-xs font-bold transition-colors shadow-2xs"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#D4F54A]" />
+              <span>Verify Profile</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#D4F54A]" />
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Inline Validation / Status Alerts */}
       {stepError && (

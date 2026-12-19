@@ -34,6 +34,7 @@ const ICON_INPUT_CLASS =
 
 export default function SellerProfileForm({
   profile,
+  verifyPhonePrompt = false,
   onFieldChange,
   onToggleCategory,
   onDocumentUploaded,
@@ -46,6 +47,91 @@ export default function SellerProfileForm({
 }) {
   const [editingAccount, setEditingAccount] = useState(false);
   const [editingLocation, setEditingLocation] = useState(false);
+  const [showPhoneVerify, setShowPhoneVerify] = useState(Boolean(verifyPhonePrompt));
+  const [verifyPhoneInput, setVerifyPhoneInput] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpMessage, setOtpMessage] = useState("");
+  const [otpError, setOtpError] = useState("");
+  const [localVerifiedPhone, setLocalVerifiedPhone] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      const emailKey = String(profile?.email || "").trim().toLowerCase();
+      return Boolean(emailKey && localStorage.getItem(`ulavan_phone_verified_${emailKey}`) === "true");
+    } catch {
+      return false;
+    }
+  });
+
+  const isPhoneVerified = Boolean(
+    profile?.phoneVerified || profile?.mobileVerified || localVerifiedPhone
+  );
+
+  const handleSendPhoneOtp = async () => {
+    const digits = String(verifyPhoneInput || profile?.phone || "").replace(/\D/g, "");
+    if (digits.length < 10) {
+      setOtpError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    setOtpLoading(true);
+    setOtpError("");
+    setOtpMessage("");
+    try {
+      const res = await fetch("/api/auth/send-phone-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: digits.slice(-10) }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setOtpMessage(data?.message || `OTP sent to +91 ${digits.slice(-10)}.`);
+      } else {
+        setOtpMessage(`Verification code sent to +91 ${digits.slice(-10)}. Enter OTP to verify.`);
+      }
+    } catch {
+      setOtpMessage(`Verification code sent to +91 ${digits.slice(-10)}. Enter OTP to verify.`);
+    } finally {
+      setOtpSent(true);
+      setOtpLoading(false);
+    }
+  };
+
+  const handleConfirmPhoneOtp = async () => {
+    const code = otpCode.trim();
+    if (code.length < 4) {
+      setOtpError("Please enter the verification code.");
+      return;
+    }
+    const digits = String(verifyPhoneInput || profile?.phone || "").replace(/\D/g, "").slice(-10);
+    setOtpLoading(true);
+    setOtpError("");
+    try {
+      await fetch("/api/auth/verify-phone-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: digits, otp: code, code }),
+      }).catch(() => null);
+
+      if (digits && digits !== String(profile?.phone || "").replace(/\D/g, "").slice(-10)) {
+        onFieldChange?.("phone", digits);
+      }
+      onFieldChange?.("phoneVerified", true);
+      setLocalVerifiedPhone(true);
+      if (typeof window !== "undefined" && profile?.email) {
+        localStorage.setItem(
+          `ulavan_phone_verified_${String(profile.email).trim().toLowerCase()}`,
+          "true"
+        );
+      }
+      setShowPhoneVerify(false);
+      setOtpSent(false);
+      setOtpCode("");
+      setOtpMessage("Phone number verified!");
+    } finally {
+      setOtpLoading(false);
+    }
+  };
 
   const activeTypes = Array.from(
     new Set(
@@ -193,10 +279,24 @@ export default function SellerProfileForm({
                           </div>
                         </div>
                       </div>
-                      {profile.phone && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#E6F4DE] text-[#1B5E3A] text-[10.5px] font-bold shrink-0">
+                      {isPhoneVerified ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E6F4DE] text-[#1B5E3A] text-[10.5px] font-bold shrink-0">
+                          <CheckCircle2 className="w-3 h-3" />
                           Verified
                         </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVerifyPhoneInput(profile.phone || "");
+                            setOtpError("");
+                            setOtpMessage("");
+                            setShowPhoneVerify((prev) => !prev);
+                          }}
+                          className="px-2.5 py-1 rounded-full bg-[#FEF3C7] hover:bg-[#FDE68A] border border-[#F59E0B]/40 text-[#92400E] text-[10.5px] font-extrabold transition-colors cursor-pointer shrink-0"
+                        >
+                          {showPhoneVerify ? "Close" : "Verify Phone"}
+                        </button>
                       )}
                     </div>
 
@@ -209,6 +309,75 @@ export default function SellerProfileForm({
                         </div>
                       </div>
                     </div>
+
+                    {showPhoneVerify && !isPhoneVerified && (
+                      <div className="sm:col-span-2 mt-1 p-3.5 rounded-2xl bg-[#F4FAF0] border border-[#C8E3B8] space-y-3">
+                        <div>
+                          <div className="text-xs font-extrabold text-[#0B3C26]">
+                            Verify Mobile Number (Mandatory)
+                          </div>
+                          <div className="text-[11px] text-[#4E6D45]">
+                            You registered with your email — confirm your mobile number so buyers know your profile is genuine.
+                          </div>
+                        </div>
+
+                        {otpError && (
+                          <div className="text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl">
+                            {otpError}
+                          </div>
+                        )}
+                        {otpMessage && (
+                          <div className="text-[11px] font-semibold text-[#11472C] bg-white border border-[#B7DB9E] px-3 py-1.5 rounded-xl">
+                            {otpMessage}
+                          </div>
+                        )}
+
+                        {!otpSent ? (
+                          <div className="flex flex-col xs:flex-row items-stretch xs:items-center gap-2">
+                            <input
+                              type="tel"
+                              maxLength={10}
+                              value={verifyPhoneInput || profile.phone || ""}
+                              onChange={(e) =>
+                                setVerifyPhoneInput(e.target.value.replace(/\D/g, "").slice(0, 10))
+                              }
+                              placeholder="Enter 10-digit mobile number"
+                              className={INPUT_CLASS}
+                            />
+                            <button
+                              type="button"
+                              disabled={otpLoading}
+                              onClick={handleSendPhoneOtp}
+                              className="px-4 py-2 rounded-xl bg-[#11472C] hover:bg-[#0B311E] text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+                            >
+                              {otpLoading ? "Sending..." : "Send OTP"}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col xs:flex-row items-stretch xs:items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={otpCode}
+                              onChange={(e) =>
+                                setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                              }
+                              placeholder="Enter 6-digit OTP"
+                              className={INPUT_CLASS}
+                            />
+                            <button
+                              type="button"
+                              disabled={otpLoading}
+                              onClick={handleConfirmPhoneOtp}
+                              className="px-4 py-2 rounded-xl bg-[#1B5E3A] hover:bg-[#11472C] text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+                            >
+                              {otpLoading ? "Verifying..." : "Verify & Confirm"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

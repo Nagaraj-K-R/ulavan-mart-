@@ -11,6 +11,7 @@ function SellerProfileContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get("tab");
+  const verifyPhonePrompt = searchParams.get("verifyPhone") === "1";
 
   const [products, setProducts] = useState([]);
 
@@ -195,6 +196,7 @@ function SellerProfileContent() {
       {/* Registration, Location, Business & Documents Tabs */}
       <SellerProfileForm
         profile={profile}
+        verifyPhonePrompt={verifyPhonePrompt}
         onFieldChange={handleProfileFieldChange}
         onToggleCategory={handleToggleCategory}
         onDocumentUploaded={handleDocumentUploaded}
