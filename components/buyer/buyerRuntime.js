@@ -2088,7 +2088,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       availDot = "#D97706";
     }
     var availBadgeHtml =
-      '<div class="ulavan-featured-avail" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:4px 14px;margin:2px auto 6px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.2;background:' +
+      '<div class="ulavan-featured-avail" style="align-items:center;justify-content:center;gap:6px;padding:4px 14px;margin:2px auto 6px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.2;background:' +
       availBg + ';color:' + availColor + ';border:1px solid ' + availBorder + ';width:fit-content;max-width:100%;box-sizing:border-box;">' +
         '<span style="width:9px;height:9px;border-radius:999px;background:' + availDot + ';display:inline-block;flex:none"></span>' +
         '<span>' + esc(availRaw) + '</span>' +
@@ -2151,6 +2151,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       ".ulavan-featured-seller{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:2px 10px;border-radius:999px;background:#eef7ee;border:1px solid #d1e7d3;color:#174B35;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
       ".ulavan-featured-review-pill{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;background:#174B35;color:#ffffff;font-size:11px;font-weight:800;white-space:nowrap;}" +
       ".ulavan-featured-price{font-size:16px;font-weight:800;color:#111827;margin:4px 0 6px;}" +
+      ".ulavan-featured-avail{display:inline-flex;}" +
       ".ulavan-featured-actions{margin-top:auto;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;}" +
       ".ulavan-featured-more-btn{padding:6px 14px;border-radius:8px;border:0;background:#114B35;color:#ffffff;font-size:11.5px;font-weight:700;line-height:1.2;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease;}" +
       ".ulavan-featured-more-btn:hover,.ulavan-featured-card:hover .ulavan-featured-more-btn{background:#C5F340;color:#0B3C26;}" +
@@ -2335,6 +2336,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
               sideHtml = '<div class="hero-media-custom"><img class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" alt="' + esc(b.title || "Banner") + '" /></div>';
             }
           }
+          var rawTitle = String(b.title || "").trim();
+          var titleWords = rawTitle ? rawTitle.split(/\s+/) : [];
+          var styledTitleHtml = titleWords.length > 1
+            ? '<span class="hero-title-top">' + esc(titleWords.slice(0, -1).join(" ")) + '</span><span class="hero-title-accent">' + esc(titleWords[titleWords.length - 1]) + '</span>'
+            : esc(rawTitle);
+          var offerLabel = String(b.badgeText || b.eyebrow || "Celebration Offer").trim();
           var txtAlign = b.textAlign === "left" ? "left" : b.textAlign === "right" ? "right" : "center";
           var alignItems = b.textAlign === "left" ? "flex-start" : b.textAlign === "right" ? "flex-end" : "center";
           var bKey = "banner:" + b.id;
@@ -2343,10 +2350,11 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
             '<div class="hero-slide hero-slide-custom" style="' + bgStyle + '">' +
               bgVideoHtml +
               '<div class="hero-content hero-content-custom" style="text-align:' + txtAlign + ';align-items:' + alignItems + '">' +
-                '<h2 class="hero-title" style="color:' + txtCol + '">' + esc(b.title || "") + '</h2>' +
-                (b.subtitle ? '<p class="hero-subtitle" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
+                '<div class="hero-offer-badge">★ ' + esc(offerLabel) + ' ★</div>' +
+                '<h2 class="hero-title hero-title-custom" style="color:' + txtCol + '">' + styledTitleHtml + '</h2>' +
+                (b.subtitle ? '<p class="hero-subtitle hero-subtitle-custom" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
                 '<div class="hero-actions">' +
-                  '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(b.ctaText || "Explore Now") + '</button>' +
+                  '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(b.ctaText || "Explore Store →") + '</button>' +
                 '</div>' +
               '</div>' +
               sideHtml +
@@ -2495,6 +2503,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
             ".ulavan-featured-seller{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:2px 10px;border-radius:999px;background:#eef7ee;border:1px solid #d1e7d3;color:#174B35;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
             ".ulavan-featured-review-pill{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;background:#174B35;color:#ffffff;font-size:11px;font-weight:800;white-space:nowrap;}" +
             ".ulavan-featured-price{font-size:16px;font-weight:800;color:#111827;margin:4px 0 6px;}" +
+      ".ulavan-featured-avail{display:inline-flex;}" +
             ".ulavan-featured-actions{margin-top:auto;width:100%;display:flex;align-items:center;gap:8px;}" +
             ".ulavan-featured-more-btn{flex:1;padding:9px 14px;border-radius:10px;border:0;background:#114B35;color:#ffffff;font-size:12.5px;font-weight:700;cursor:pointer;transition:background .15s ease,color .15s ease;}" +
             ".ulavan-featured-more-btn:hover,.ulavan-featured-card:hover .ulavan-featured-more-btn{background:#C5F340;color:#0B3C26;}" +
@@ -3145,7 +3154,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (locsArr.length === 1) {
       S.loc = [locsArr[0].c, locsArr[0].s || ""];
     } else {
-      S.loc = [locsArr[0].c + " +" + (locsArr.length - 1), locsArr.map(function (x) { return x.c; }).join(", ")];
+      S.loc = [locsArr[0].c + " +" + (locsArr.length - 1), ""];
     }
     S.la = "";
   };

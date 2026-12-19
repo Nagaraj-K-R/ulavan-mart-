@@ -7780,8 +7780,8 @@ footer {
 
 @media (max-width: 768px) {
   #v {
-    padding-left: 12px !important;
-    padding-right: 12px !important;
+    padding-left: 2px !important;
+    padding-right: 2px !important;
     padding-bottom: 86px !important;
   }
 
@@ -7798,12 +7798,17 @@ footer {
     overflow: hidden;
   }
 
+  .hero-track {
+    align-items: stretch !important;
+  }
+
   .hero-slide {
     position: relative;
     display: flex !important;
     align-items: center !important;
-    height: 192px !important;
-    min-height: 192px !important;
+    align-self: stretch !important;
+    height: auto !important;
+    min-height: 204px !important;
   }
 
   .hero-media {
@@ -10446,6 +10451,7 @@ footer {
   z-index: 2;
   flex: 1;
   max-width: 60%;
+  margin-left: 72px;
   background: transparent !important;
   text-align: center;
   display: flex;
@@ -10459,40 +10465,89 @@ footer {
   justify-content: center;
 }
 
+.hero-offer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 16px;
+  border-radius: 999px;
+  border: 1.5px solid #FCD34D;
+  background: rgba(15, 10, 10, 0.28);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  margin-bottom: 12px;
+}
+
+.hero-title-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 900 !important;
+  line-height: 1.04 !important;
+  letter-spacing: -0.02em !important;
+  margin: 0 0 10px !important;
+}
+
+.hero-title-custom .hero-title-top {
+  font-size: clamp(22px, 2.5vw, 34px);
+  color: #FFFFFF;
+}
+
+.hero-title-custom .hero-title-accent {
+  font-size: clamp(28px, 3.6vw, 48px);
+  color: #FCD34D;
+}
+
+.hero-subtitle-custom {
+  font-size: 15px !important;
+  line-height: 1.45 !important;
+  max-width: 440px;
+  margin: 0 0 18px !important;
+}
+
 .hero-cta-custom {
   background: #ffffff;
-  color: #132e20;
+  color: #174B35;
   border: none;
-  border-radius: 12px;
-  padding: 11px 22px;
-  font-size: 14px;
+  border-radius: 999px;
+  padding: 12px 28px;
+  font-size: 14.5px;
   font-weight: 800;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
-  transition: transform 0.15s ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  transition: transform 0.15s ease, background 0.15s ease;
 }
 
 .hero-cta-custom:hover {
   transform: translateY(-1px);
+  background: #F4FAF0;
 }
 
 .hero-media-custom {
   position: relative;
   z-index: 2;
-  width: 360px;
-  max-width: 42%;
-  height: 265px;
-  border-radius: 18px;
-  overflow: hidden;
+  width: 480px;
+  max-width: 48%;
+  height: 350px;
+  border-radius: 0;
+  overflow: visible;
   flex-shrink: 0;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 
 .hero-side-media {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
+  background: transparent !important;
+  -webkit-mask-image: radial-gradient(ellipse 72% 74% at 50% 50%, #000000 58%, transparent 100%);
+  mask-image: radial-gradient(ellipse 72% 74% at 50% 50%, #000000 58%, transparent 100%);
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.28));
 }
 
 @media (max-width: 768px) {
@@ -10500,21 +10555,69 @@ footer {
     flex-direction: row !important;
     align-items: center !important;
     justify-content: space-between !important;
-    padding: 16px 16px 28px !important;
-    gap: 12px !important;
+    min-height: 204px !important;
+    height: auto !important;
+    padding: 14px 12px 26px !important;
+    gap: 8px !important;
   }
 
   .hero-content-custom {
     max-width: none !important;
+    margin-left: 0 !important;
     min-width: 0;
     flex: 1;
+    padding: 0 2px !important;
+  }
+
+  .hero-offer-badge {
+    padding: 3px 9px !important;
+    font-size: 9.5px !important;
+    gap: 4px !important;
+    margin-bottom: 6px !important;
+    white-space: nowrap !important;
+    border-width: 1px !important;
+  }
+
+  .hero-title-custom {
+    margin-bottom: 4px !important;
+    line-height: 1.04 !important;
+  }
+
+  .hero-title-custom .hero-title-top {
+    font-size: 14px !important;
+    letter-spacing: 0.01em !important;
+  }
+
+  .hero-title-custom .hero-title-accent {
+    font-size: 19px !important;
+    letter-spacing: 0.01em !important;
+  }
+
+  .hero-subtitle-custom {
+    font-size: 10.5px !important;
+    line-height: 1.3 !important;
+    margin-bottom: 9px !important;
+    max-width: 100% !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .hero-cta-custom {
+    padding: 6px 14px !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
+    border-radius: 999px !important;
+    line-height: 1.2 !important;
   }
 
   .hero-media-custom {
-    width: 148px !important;
-    max-width: 46% !important;
-    height: 148px !important;
+    width: 122px !important;
+    max-width: 38% !important;
+    height: 136px !important;
     border-radius: 14px !important;
+    flex-shrink: 0 !important;
   }
 }
 
@@ -10652,17 +10755,99 @@ footer .in {
   }
 
   main {
-    padding: 10px 8px 20px !important;
+    padding: 8px 2px 16px !important;
   }
 
   .pibi-products-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 12px !important;
+    gap: 6px !important;
+  }
+
+  .ulavan-featured-card {
+    border-radius: 12px !important;
+  }
+
+  .ulavan-featured-img-wrap {
+    height: 112px !important;
+    min-height: 112px !important;
+    max-height: 112px !important;
+    padding: 6px !important;
+  }
+
+  .ulavan-featured-badge {
+    top: 6px !important;
+    left: 6px !important;
+    font-size: 9px !important;
+    padding: 2px 6px !important;
+    border-radius: 5px !important;
+  }
+
+  .ulavan-featured-body {
+    padding: 8px 8px 9px !important;
+    gap: 3px !important;
+  }
+
+  .ulavan-featured-title {
+    font-size: 12.5px !important;
+    line-height: 1.25 !important;
+  }
+
+  .ulavan-featured-moq {
+    font-size: 10.5px !important;
+  }
+
+  .ulavan-featured-seller-row {
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    width: 100% !important;
+  }
+
+  .ulavan-featured-seller {
+    display: inline-block !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    font-size: 10px !important;
+    padding: 2px 8px !important;
+    box-sizing: border-box !important;
+  }
+
+  .ulavan-featured-review-pill {
+    font-size: 9.5px !important;
+    padding: 1px 6px !important;
+  }
+
+  .ulavan-featured-price {
+    font-size: 13.5px !important;
+    margin: 2px 0 4px !important;
+  }
+
+  .ulavan-featured-avail {
+    display: none !important;
+  }
+
+  .ulavan-featured-actions {
+    gap: 6px !important;
+  }
+
+  .ulavan-featured-more-btn {
+    padding: 5px 10px !important;
+    font-size: 10.5px !important;
+    border-radius: 7px !important;
+  }
+
+  .ulavan-featured-tick-box {
+    width: 26px !important;
+    height: 24px !important;
+    border-radius: 7px !important;
   }
 
   .hero-slide-custom {
     height: auto !important;
-    min-height: 192px !important;
+    min-height: 204px !important;
   }
 
   /* Clean floating bottom-sheet / card modal on mobile */
@@ -11401,22 +11586,23 @@ footer .in {
   }
 
   .hero-slide {
-    height: clamp(176px, 48vw, 196px) !important;
-    min-height: 176px !important;
+    height: auto !important;
+    min-height: 204px !important;
+    align-self: stretch !important;
   }
 
   .hero-slide-custom {
-    height: clamp(176px, 48vw, 196px) !important;
-    min-height: 176px !important;
-    padding: 12px 12px 22px !important;
-    gap: 10px !important;
+    height: auto !important;
+    min-height: 204px !important;
+    padding: 14px 10px 26px !important;
+    gap: 6px !important;
   }
 
   .hero-media-custom {
-    width: 138px !important;
-    height: 138px !important;
-    max-width: 46% !important;
-    border-radius: 14px !important;
+    width: 114px !important;
+    height: 130px !important;
+    max-width: 36% !important;
+    border-radius: 12px !important;
   }
 
   .hero-title {
@@ -11445,7 +11631,11 @@ footer .in {
 
   .pibi-products-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 10px !important;
+    gap: 6px !important;
+  }
+
+  .ulavan-featured-avail {
+    display: none !important;
   }
 
   .product-info {
@@ -11469,7 +11659,7 @@ footer .in {
 
   /* Maximize mobile width usage on Discover & main container */
   main {
-    padding: 10px 8px 20px !important;
+    padding: 8px 2px 16px !important;
   }
 
   .rs .rh {
@@ -11817,6 +12007,7 @@ footer .in {
 }
 
 @media (min-width: 901px) {
+
   .pibi-enq-conv-title,
   .pibi-enq-item-prod {
     display: none !important;
@@ -11924,15 +12115,15 @@ footer .in {
 
 @media (max-width: 900px) {
   .pibi-enq-item-ic {
-  display: none;
-}
+    display: none;
+  }
 
-.pibi-enq-item-body {
-  flex: 1;
-  min-width: 0;
-}
+  .pibi-enq-item-body {
+    flex: 1;
+    min-width: 0;
+  }
 
-.pibi-enq-mob-back {
+  .pibi-enq-mob-back {
     display: inline-flex;
   }
 
@@ -12560,6 +12751,7 @@ footer .in {
 
 /* Consistent left/right gap across all Buyer sections matching Profile page (img2) */
 @media (min-width: 901px) {
+
   html,
   body,
   main,
