@@ -693,19 +693,19 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var totalLimit = window.cap();
     open_(
       '<div class=pw><div class=pwi>!</div><h3>Seller limit reached</h3>' +
-        '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>10 more sellers for just ₹10</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
-        '<div class=row><button class=btn onclick="close_()">Not now</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹10 &amp; continue</button></div></div>',
+        '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>2 more sellers for just ₹2</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
+        '<div class=row><button class=btn onclick="close_()">Not now</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹2 &amp; continue</button></div></div>',
       "440px"
     );
   };
 
   window.pay2 = function (id) {
     open_(
-      '<h3 style="margin:0 0 4px">Add 10 more sellers</h3>' +
-        '<p class=mt>One-time Razorpay pack for 10 additional unique sellers</p>' +
-        '<div class=card style="background:var(--bg);display:flex;justify-content:space-between;align-items:center"><span>Additional 10 Seller Slots</span><b>₹10</b></div>' +
+      '<h3 style="margin:0 0 4px">Add 2 more sellers</h3>' +
+        '<p class=mt>One-time Razorpay pack for 2 additional unique sellers</p>' +
+        '<div class=card style="background:var(--bg);display:flex;justify-content:space-between;align-items:center"><span>Additional 2 Seller Slots</span><b>₹2</b></div>' +
         '<p class=mt>Slots are credited immediately to your Buyer account after Razorpay verification.</p>' +
-        '<div class=row><button class=btn onclick="close_()">Cancel</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹10 via Razorpay</button></div>',
+        '<div class=row><button class=btn onclick="close_()">Cancel</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹2 via Razorpay</button></div>',
       "440px"
     );
   };
@@ -717,18 +717,18 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       buyerUser: buyerUser,
       onSuccess: async function (info) {
         if (info && info.accessState) {
-          S.slotsLimit = Number(info.accessState.sellerSlotsLimit || (Number(S.slotsLimit || 10) + 10));
+          S.slotsLimit = Number(info.accessState.sellerSlotsLimit || (Number(S.slotsLimit || 10) + 2));
           if (Array.isArray(info.accessState.unlockedSellerIds)) {
             S.unlockedSellers = info.accessState.unlockedSellerIds;
           }
         } else {
-          S.slotsLimit = Number(S.slotsLimit || 10) + 10;
+          S.slotsLimit = Number(S.slotsLimit || 10) + 2;
         }
-        S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 10));
+        S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 2));
         await window.__BUYER_HYDRATE__();
         render();
         open_(
-          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>10 more seller slots added (Total: ' + window.cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
+          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>2 more seller slots added (Total: ' + window.cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
             '<div class=row><button class=btn onclick="close_()">Close</button>' +
             (id ? '<button class="btn pr" ' + GB + ' onclick="close_();openEnq(\'' + id + '\')">Continue to enquiry</button>' : '') +
             '</div></div>',
@@ -929,7 +929,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   var origPlan = window.plan;
   window.plan = function () {
-    S.pk = Math.max(0, Math.floor((window.cap() - 10) / 10));
+    S.pk = Math.max(0, Math.floor((window.cap() - 10) / 2));
     if (typeof origPlan === "function") origPlan();
     var expText = S.planExpiresAt ? "Expires on " + fmtDate(S.planExpiresAt) + " (" + S.daysRemaining + " days left)" : "Active · 365 days";
     var cardStat = document.querySelector("#v .stats .card");
@@ -2919,6 +2919,20 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           azbEl.style.display = "none";
         }
       }
+      var mergedBox = document.getElementById("pibiMergedActionBox") || document.querySelector("#v .azbx");
+      if (mergedBox) {
+        var totalCap = window.cap();
+        var usedCount = sellersUsed().size;
+        var leftCount = Math.max(0, totalCap - usedCount);
+        var slotSpan = mergedBox.querySelector(".slot span, .slot > div span");
+        if (slotSpan) {
+          slotSpan.textContent = leftCount + " of " + totalCap + " left";
+        }
+        var slotBar = mergedBox.querySelector(".mtr i");
+        if (slotBar) {
+          slotBar.style.width = Math.min(100, (usedCount / Math.max(1, totalCap)) * 100) + "%";
+        }
+      }
       var rvNode = document.getElementById("rv");
       if (rvNode && rvNode.getAttribute("data-live-pid") !== String(S.pid)) {
         window.__renderLiveReviews(S.pid);
@@ -3887,7 +3901,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.saved = savedIds;
     S.unlockedSellers = Array.isArray(access.unlockedSellerIds) ? access.unlockedSellerIds : [];
     S.slotsLimit = Number(access.sellerSlotsLimit || 10);
-    S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 10));
+    S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 2));
     S.daysRemaining = Number(access.daysRemaining != null ? access.daysRemaining : 30);
     S.planExpiresAt = access.planExpiresAt || null;
     S.isExpired = Boolean(access.isExpired);
