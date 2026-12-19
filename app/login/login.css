@@ -205,12 +205,13 @@
   background: #fffffff0;
 }
 
-.login-layout {
+.login-page main.login-layout {
+  margin-left: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 1;
   width: 100%;
-  padding-top: clamp(3rem, 8.6svh, 6rem);
+  padding: clamp(3rem, 8.6svh, 6rem) 0 0;
 }
 
 .login-panel {
@@ -246,9 +247,21 @@
 }
 
 :is(.register-form, .login-form) input:not([type="checkbox"]) {
+  width: 100%;
+  padding-left: 2.75rem;
+  padding-right: 2.75rem;
   border-color: #516d654f;
   background-color: #ffffffe0;
   color: #182d29;
+}
+
+:is(.register-form, .login-form) input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  min-width: 1rem;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
 }
 
 :is(.register-form, .login-form) input::placeholder {
@@ -288,7 +301,7 @@
 }
 
 @media (min-width: 768px) {
-  .login-layout {
+  .login-page main.login-layout {
     padding: clamp(3.5rem, 8svh, 4.75rem) 1rem 1rem;
     align-items: center;
   }
@@ -346,12 +359,12 @@
 }
 
 @media (max-width: 767px) {
-  .login-layout {
+  .login-page main.login-layout {
     grid-template-columns: minmax(0, 1fr);
     width: min(100%, 34rem);
     margin-inline: auto;
     gap: 1.5rem;
-    padding: 4rem 1rem 1rem;
+    padding: 4rem 1rem 1rem !important;
   }
 
   .login-panel {

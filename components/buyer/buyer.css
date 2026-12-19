@@ -269,7 +269,7 @@ h3 {
   font-size: 12px
 }
 
-.grid {
+#v .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 22px 18px
@@ -832,7 +832,7 @@ summary {
     grid-template-columns: 1fr 1fr
   }
 
-  .grid {
+  #v .grid {
     grid-template-columns: 1fr 1fr;
     gap: 18px 10px
   }
@@ -4719,7 +4719,7 @@ body:has(.cw.solo) #v>.pbk {
   }
 
   .rs .grid,
-  .grid {
+  #v .grid {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 10px !important;
@@ -6569,7 +6569,7 @@ body:has(.cw.solo) #v>.pbk {
   }
 
   .rs .grid,
-  .grid {
+  #v .grid {
     gap: 8px !important;
   }
 
@@ -10636,7 +10636,7 @@ footer {
 }
 
 /* Ensure main & #v always span full container width on all pages (e.g. Saved Products) */
-main {
+main:has(#v) {
   width: 100%;
   max-width: 100% !important;
   margin: 0 auto;
@@ -10754,7 +10754,7 @@ footer .in {
     overflow-x: clip !important;
   }
 
-  main {
+  main:has(#v) {
     padding: 8px 2px 8px !important;
   }
 
@@ -11658,7 +11658,7 @@ footer .in {
   }
 
   /* Maximize mobile width usage on Discover & main container */
-  main {
+  main:has(#v) {
     padding: 8px 2px 8px !important;
   }
 
