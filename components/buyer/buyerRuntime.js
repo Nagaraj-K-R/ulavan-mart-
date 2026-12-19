@@ -693,19 +693,19 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var totalLimit = window.cap();
     open_(
       '<div class=pw><div class=pwi>!</div><h3>Seller limit reached</h3>' +
-        '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>2 more sellers for just ₹2</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
-        '<div class=row><button class=btn onclick="close_()">Not now</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹2 &amp; continue</button></div></div>',
+        '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>10 more sellers for just ₹10</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
+        '<div class=row><button class=btn onclick="close_()">Not now</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹10 &amp; continue</button></div></div>',
       "440px"
     );
   };
 
   window.pay2 = function (id) {
     open_(
-      '<h3 style="margin:0 0 4px">Add 2 more sellers</h3>' +
-        '<p class=mt>One-time Razorpay pack for 2 additional unique sellers</p>' +
-        '<div class=card style="background:var(--bg);display:flex;justify-content:space-between;align-items:center"><span>Additional 2 Seller Slots</span><b>₹2</b></div>' +
+      '<h3 style="margin:0 0 4px">Add 10 more sellers</h3>' +
+        '<p class=mt>One-time Razorpay pack for 10 additional unique sellers</p>' +
+        '<div class=card style="background:var(--bg);display:flex;justify-content:space-between;align-items:center"><span>Additional 10 Seller Slots</span><b>₹10</b></div>' +
         '<p class=mt>Slots are credited immediately to your Buyer account after Razorpay verification.</p>' +
-        '<div class=row><button class=btn onclick="close_()">Cancel</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹2 via Razorpay</button></div>',
+        '<div class=row><button class=btn onclick="close_()">Cancel</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹10 via Razorpay</button></div>',
       "440px"
     );
   };
@@ -717,18 +717,18 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       buyerUser: buyerUser,
       onSuccess: async function (info) {
         if (info && info.accessState) {
-          S.slotsLimit = Number(info.accessState.sellerSlotsLimit || (Number(S.slotsLimit || 10) + 2));
+          S.slotsLimit = Number(info.accessState.sellerSlotsLimit || (Number(S.slotsLimit || 10) + 10));
           if (Array.isArray(info.accessState.unlockedSellerIds)) {
             S.unlockedSellers = info.accessState.unlockedSellerIds;
           }
         } else {
-          S.slotsLimit = Number(S.slotsLimit || 10) + 2;
+          S.slotsLimit = Number(S.slotsLimit || 10) + 10;
         }
-        S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 2));
+        S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 10));
         await window.__BUYER_HYDRATE__();
         render();
         open_(
-          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>2 more seller slots added (Total: ' + window.cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
+          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>10 more seller slots added (Total: ' + window.cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
             '<div class=row><button class=btn onclick="close_()">Close</button>' +
             (id ? '<button class="btn pr" ' + GB + ' onclick="close_();openEnq(\'' + id + '\')">Continue to enquiry</button>' : '') +
             '</div></div>',
@@ -929,7 +929,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   var origPlan = window.plan;
   window.plan = function () {
-    S.pk = Math.max(0, Math.floor((window.cap() - 10) / 2));
+    S.pk = Math.max(0, Math.floor((window.cap() - 10) / 10));
     if (typeof origPlan === "function") origPlan();
     var expText = S.planExpiresAt ? "Expires on " + fmtDate(S.planExpiresAt) + " (" + S.daysRemaining + " days left)" : "Active · 365 days";
     var cardStat = document.querySelector("#v .stats .card");
@@ -2088,7 +2088,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       availDot = "#D97706";
     }
     var availBadgeHtml =
-      '<div class="ulavan-featured-avail" style="align-items:center;justify-content:center;gap:6px;padding:4px 14px;margin:2px auto 6px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.2;background:' +
+      '<div class="ulavan-featured-avail" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:4px 14px;margin:2px auto 6px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.2;background:' +
       availBg + ';color:' + availColor + ';border:1px solid ' + availBorder + ';width:fit-content;max-width:100%;box-sizing:border-box;">' +
         '<span style="width:9px;height:9px;border-radius:999px;background:' + availDot + ';display:inline-block;flex:none"></span>' +
         '<span>' + esc(availRaw) + '</span>' +
@@ -2151,7 +2151,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       ".ulavan-featured-seller{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:2px 10px;border-radius:999px;background:#eef7ee;border:1px solid #d1e7d3;color:#174B35;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
       ".ulavan-featured-review-pill{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;background:#174B35;color:#ffffff;font-size:11px;font-weight:800;white-space:nowrap;}" +
       ".ulavan-featured-price{font-size:16px;font-weight:800;color:#111827;margin:4px 0 6px;}" +
-      ".ulavan-featured-avail{display:inline-flex;}" +
       ".ulavan-featured-actions{margin-top:auto;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;}" +
       ".ulavan-featured-more-btn{padding:6px 14px;border-radius:8px;border:0;background:#114B35;color:#ffffff;font-size:11.5px;font-weight:700;line-height:1.2;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease;}" +
       ".ulavan-featured-more-btn:hover,.ulavan-featured-card:hover .ulavan-featured-more-btn{background:#C5F340;color:#0B3C26;}" +
@@ -2336,12 +2335,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
               sideHtml = '<div class="hero-media-custom"><img class="hero-side-media" src="' + esc(b.sideMediaUrl) + '" alt="' + esc(b.title || "Banner") + '" /></div>';
             }
           }
-          var rawTitle = String(b.title || "").trim();
-          var titleWords = rawTitle ? rawTitle.split(/\s+/) : [];
-          var styledTitleHtml = titleWords.length > 1
-            ? '<span class="hero-title-top">' + esc(titleWords.slice(0, -1).join(" ")) + '</span><span class="hero-title-accent">' + esc(titleWords[titleWords.length - 1]) + '</span>'
-            : esc(rawTitle);
-          var offerLabel = String(b.badgeText || b.eyebrow || "Celebration Offer").trim();
           var txtAlign = b.textAlign === "left" ? "left" : b.textAlign === "right" ? "right" : "center";
           var alignItems = b.textAlign === "left" ? "flex-start" : b.textAlign === "right" ? "flex-end" : "center";
           var bKey = "banner:" + b.id;
@@ -2350,11 +2343,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
             '<div class="hero-slide hero-slide-custom" style="' + bgStyle + '">' +
               bgVideoHtml +
               '<div class="hero-content hero-content-custom" style="text-align:' + txtAlign + ';align-items:' + alignItems + '">' +
-                '<div class="hero-offer-badge">★ ' + esc(offerLabel) + ' ★</div>' +
-                '<h2 class="hero-title hero-title-custom" style="color:' + txtCol + '">' + styledTitleHtml + '</h2>' +
-                (b.subtitle ? '<p class="hero-subtitle hero-subtitle-custom" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
+                '<h2 class="hero-title" style="color:' + txtCol + '">' + esc(b.title || "") + '</h2>' +
+                (b.subtitle ? '<p class="hero-subtitle" style="color:' + txtCol + ';opacity:0.95">' + esc(b.subtitle) + '</p>' : '') +
                 '<div class="hero-actions">' +
-                  '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(b.ctaText || "Explore Store →") + '</button>' +
+                  '<button type="button" class="hero-cta-custom" onclick="' + btnClick + '">' + esc(b.ctaText || "Explore Now") + '</button>' +
                 '</div>' +
               '</div>' +
               sideHtml +
@@ -2477,10 +2469,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           var stGrid = document.createElement("style");
           stGrid.id = "ulavan-trending-grid-css";
           stGrid.textContent =
-            ".ulavan-trending-grid{display:flex!important;flex-wrap:nowrap!important;gap:16px!important;overflow-x:auto!important;overflow-y:hidden!important;width:100%!important;padding:4px 0!important;transform:none!important;scrollbar-width:none!important;-ms-overflow-style:none!important;}" +
-            ".ulavan-trending-grid::-webkit-scrollbar{display:none!important;}" +
-            ".ulavan-trending-card{flex:0 0 220px!important;min-width:220px!important;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:18px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,0.03);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;}" +
-            "@media(max-width:640px){.ulavan-trending-grid{gap:10px!important;}.ulavan-trending-card{flex:0 0 156px!important;min-width:156px!important;}}" +
+            ".ulavan-trending-grid{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:14px!important;overflow:visible!important;width:100%!important;padding:0!important;transform:none!important;}" +
+            "@media(max-width:1100px){.ulavan-trending-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;}}" +
+            "@media(max-width:640px){.ulavan-trending-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;}}" +
+            ".ulavan-trending-card{background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;padding:18px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,0.03);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;}" +
             ".ulavan-trending-card:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(15,23,42,0.08);border-color:#bbf7d0;}" +
             ".ulavan-trending-circle{width:92px;height:92px;border-radius:999px;overflow:hidden;background:#f8fafc;border:1px solid #f1f5f9;flex-shrink:0;}" +
             "@media(max-width:640px){.ulavan-trending-circle{width:74px;height:74px;}}" +
@@ -2488,7 +2480,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
             "#pibiLiveHead{padding:0 22px!important;box-sizing:border-box!important;}" +
             ".ulavan-featured-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:16px!important;width:100%!important;padding:0 22px!important;box-sizing:border-box!important;}" +
             "@media(max-width:1024px){#pibiLiveHead{padding:0 16px!important;}.ulavan-featured-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;padding:0 16px!important;}}" +
-            "@media(max-width:480px){#pibiLiveHead{padding:0 12px!important;}.ulavan-featured-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;padding:0 12px!important;}}" +
+            "@media(max-width:900px){#pibiLiveHead{padding:0!important;}.ulavan-featured-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;padding:0!important;}}" +
             ".ulavan-featured-card{background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;height:100%;cursor:pointer;box-shadow:0 2px 10px rgba(15,23,42,0.03);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease;}" +
             ".ulavan-featured-card:hover{transform:translateY(-3px);box-shadow:0 12px 26px rgba(15,23,42,0.08);border-color:#86efac;}" +
             ".ulavan-featured-img-wrap{position:relative;width:100%;height:190px;min-height:190px;max-height:190px;background:#f7faf6;padding:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;}" +
@@ -2503,7 +2495,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
             ".ulavan-featured-seller{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:2px 10px;border-radius:999px;background:#eef7ee;border:1px solid #d1e7d3;color:#174B35;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
             ".ulavan-featured-review-pill{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;background:#174B35;color:#ffffff;font-size:11px;font-weight:800;white-space:nowrap;}" +
             ".ulavan-featured-price{font-size:16px;font-weight:800;color:#111827;margin:4px 0 6px;}" +
-      ".ulavan-featured-avail{display:inline-flex;}" +
             ".ulavan-featured-actions{margin-top:auto;width:100%;display:flex;align-items:center;gap:8px;}" +
             ".ulavan-featured-more-btn{flex:1;padding:9px 14px;border-radius:10px;border:0;background:#114B35;color:#ffffff;font-size:12.5px;font-weight:700;cursor:pointer;transition:background .15s ease,color .15s ease;}" +
             ".ulavan-featured-more-btn:hover,.ulavan-featured-card:hover .ulavan-featured-more-btn{background:#C5F340;color:#0B3C26;}" +
@@ -2560,13 +2551,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           document.head.appendChild(stGrid);
         }
 
-        var loopSeed = visibleHomeItems.slice();
-        while (loopSeed.length > 0 && loopSeed.length < 8) {
-          loopSeed = loopSeed.concat(visibleHomeItems);
-        }
-        var loopItems = loopSeed.concat(loopSeed);
         catTrack.className = "ct ulavan-trending-grid";
-        catTrack.innerHTML = loopItems.map(function (item) {
+        catTrack.innerHTML = visibleHomeItems.map(function (item) {
           var c = item.name;
           var i = item.idx;
           var thumbSrc = catImgForName(c, i);
@@ -2578,13 +2564,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           );
         }).join("");
         catTrack.style.display = visibleHomeItems.length === 0 ? "none" : "";
-        catTrack.onmouseenter = function () { window.__PIBI_CAT_PAUSED__ = true; };
-        catTrack.onmouseleave = function () { window.__PIBI_CAT_PAUSED__ = false; };
-        catTrack.ontouchstart = function () { window.__PIBI_CAT_PAUSED__ = true; };
-        catTrack.ontouchend = function () { window.__PIBI_CAT_PAUSED__ = false; };
-        if (visibleHomeItems.length > 0) {
-          startCatAutoScroll();
-        }
       }
 
       if (vRoot && catTrack && !vRoot.querySelector(".pibi-products-grid")) {
@@ -2644,8 +2623,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
               return s;
             })
             .sort(function (a, b) {
-              if (b.avgRating !== a.avgRating) return b.avgRating - a.avgRating;
               if (b.totalReviews !== a.totalReviews) return b.totalReviews - a.totalReviews;
+              if (b.avgRating !== a.avgRating) return b.avgRating - a.avgRating;
               return b.totalViews - a.totalViews;
             })
             .slice(0, 3);
@@ -2928,20 +2907,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           azbEl.style.display = "none";
         }
       }
-      var mergedBox = document.getElementById("pibiMergedActionBox") || document.querySelector("#v .azbx");
-      if (mergedBox) {
-        var totalCap = window.cap();
-        var usedCount = sellersUsed().size;
-        var leftCount = Math.max(0, totalCap - usedCount);
-        var slotSpan = mergedBox.querySelector(".slot span, .slot > div span");
-        if (slotSpan) {
-          slotSpan.textContent = leftCount + " of " + totalCap + " left";
-        }
-        var slotBar = mergedBox.querySelector(".mtr i");
-        if (slotBar) {
-          slotBar.style.width = Math.min(100, (usedCount / Math.max(1, totalCap)) * 100) + "%";
-        }
-      }
       var rvNode = document.getElementById("rv");
       if (rvNode && rvNode.getAttribute("data-live-pid") !== String(S.pid)) {
         window.__renderLiveReviews(S.pid);
@@ -3154,7 +3119,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (locsArr.length === 1) {
       S.loc = [locsArr[0].c, locsArr[0].s || ""];
     } else {
-      S.loc = [locsArr[0].c + " +" + (locsArr.length - 1), ""];
+      S.loc = [locsArr[0].c + " +" + (locsArr.length - 1), locsArr.map(function (x) { return x.c; }).join(", ")];
     }
     S.la = "";
   };
@@ -3910,7 +3875,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.saved = savedIds;
     S.unlockedSellers = Array.isArray(access.unlockedSellerIds) ? access.unlockedSellerIds : [];
     S.slotsLimit = Number(access.sellerSlotsLimit || 10);
-    S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 2));
+    S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 10));
     S.daysRemaining = Number(access.daysRemaining != null ? access.daysRemaining : 30);
     S.planExpiresAt = access.planExpiresAt || null;
     S.isExpired = Boolean(access.isExpired);
