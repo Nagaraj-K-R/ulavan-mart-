@@ -97,14 +97,27 @@ const toEditableDocEntries = (docs = []) => {
   return result;
 };
 
+const ensureSellerAadhaarDoc = (docs = [], role = "seller") => {
+  const entries = toEditableDocEntries(docs);
+  if (role !== "seller") return entries;
+  const hasIdProof = entries.some((d) => d.type === "ID_PROOF");
+  if (!hasIdProof) {
+    return [{ type: "ID_PROOF", required: true }, ...entries];
+  }
+  return entries.map((d) =>
+    d.type === "ID_PROOF" ? { ...d, required: true } : d
+  );
+};
+
 function DocumentRequirementsSelector({ role, docs, setDocs }) {
   const [customInput, setCustomInput] = useState("");
-  const editableDocs = toEditableDocEntries(docs);
+  const editableDocs = ensureSellerAadhaarDoc(docs, role);
   const selectedTypes = new Set(editableDocs.map((d) => d.type));
 
   const toggleDoc = (docType) => {
+    if (role === "seller" && docType === "ID_PROOF") return;
     setDocs((prev) => {
-      const current = toEditableDocEntries(prev);
+      const current = ensureSellerAadhaarDoc(prev, role);
       const exists = current.some((d) => d.type === docType);
       if (exists) {
         return current.filter((d) => d.type !== docType);
@@ -114,8 +127,9 @@ function DocumentRequirementsSelector({ role, docs, setDocs }) {
   };
 
   const setDocRequired = (docType, isRequired) => {
+    if (role === "seller" && docType === "ID_PROOF") return;
     setDocs((prev) =>
-      toEditableDocEntries(prev).map((d) =>
+      ensureSellerAadhaarDoc(prev, role).map((d) =>
         d.type === docType ? { ...d, required: isRequired } : d
       )
     );
@@ -185,44 +199,55 @@ function DocumentRequirementsSelector({ role, docs, setDocs }) {
 
       {editableDocs.length > 0 && (
         <div className="space-y-1.5 pt-1">
-          {editableDocs.map((doc) => (
+        {editableDocs.map((doc) => {
+          const isLockedSellerAadhaar = role === "seller" && doc.type === "ID_PROOF";
+          return (
             <div
               key={doc.type}
               className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200"
             >
-              <span className="text-[11px] font-bold text-gray-800 truncate">{doc.type}</span>
+              <span className="text-[11px] font-bold text-gray-800 truncate">
+                {doc.type === "ID_PROOF" && role === "seller"
+                  ? "ID_PROOF (Aadhaar · Mandatory for Seller)"
+                  : doc.type}
+              </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setDocRequired(doc.type, true)}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${doc.required
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${doc.required
                     ? "bg-[#174B35] text-white border-[#174B35]"
                     : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                    }`}
+                    } ${isLockedSellerAadhaar ? "cursor-default" : "cursor-pointer"}`}
                 >
                   Required
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDocRequired(doc.type, false)}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${!doc.required
-                    ? "bg-amber-600 text-white border-amber-600"
-                    : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                    }`}
-                >
-                  Optional
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleDoc(doc.type)}
-                  className="text-rose-500 hover:text-rose-700 pl-1 cursor-pointer"
-                  title="Remove document"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                {!isLockedSellerAadhaar && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDocRequired(doc.type, false)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${!doc.required
+                        ? "bg-amber-600 text-white border-amber-600"
+                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                        }`}
+                    >
+                      Optional
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleDoc(doc.type)}
+                      className="text-rose-500 hover:text-rose-700 pl-1 cursor-pointer"
+                      title="Remove document"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
-          ))}
+          );
+        })}
         </div>
       )}
     </div>
@@ -407,7 +432,7 @@ export default function CategoriesTab({ onNotify }) {
   const [newCatMaxKg, setNewCatMaxKg] = useState("");
 
   // Dynamic Add-Product form fields & required docs for Create Category modal
-  const [newCatDocs, setNewCatDocs] = useState([]);
+  const [newCatDocs, setNewCatDocs] = useState([{ type: "ID_PROOF", required: true }]);
   const [newCatOnboardingFields, setNewCatOnboardingFields] = useState([
     { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
   ]);
@@ -647,7 +672,7 @@ export default function CategoriesTab({ onNotify }) {
           role: newCatRole,
           name: newCatName.trim(),
           subcategories: subList.length > 0 ? subList : ["General Agricultural Produce"],
-          requiredDocuments: newCatDocs,
+          requiredDocuments: ensureSellerAadhaarDoc(newCatDocs, newCatRole),
           onboardingSchema,
           ...(newCatRole === "seller"
             ? { formSchema, imageUrl: newCatImageUrl.trim(), showOnBuyerHome: true }
@@ -681,7 +706,7 @@ export default function CategoriesTab({ onNotify }) {
         setNewCatSubcategories("");
         setNewCatRequiresBusinessName(true);
         setNewCatMaxKg("");
-        setNewCatDocs([]);
+        setNewCatDocs(newCatRole === "seller" ? [{ type: "ID_PROOF", required: true }] : []);
         setNewCatOnboardingFields(
           newCatRole === "seller"
             ? [{ label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" }]
@@ -816,7 +841,7 @@ export default function CategoriesTab({ onNotify }) {
       {
         name: editingCategory.name.trim(),
         subcategories: subList,
-        requiredDocuments: editingCategory.requiredDocuments || [],
+        requiredDocuments: ensureSellerAadhaarDoc(editingCategory.requiredDocuments || [], activeRole),
         onboardingSchema,
         ...(activeRole === "buyer"
           ? {
@@ -971,12 +996,15 @@ export default function CategoriesTab({ onNotify }) {
                   setNewCatRole(activeRole);
                   if (activeRole === "buyer") {
                     setNewCatOnboardingFields([]);
-                    setNewCatDocs([]);
+                    setNewCatDocs(newCatRole === "seller" ? [{ type: "ID_PROOF", required: true }] : []);
                     setNewCatRequiresBusinessName(true);
-                  } else if (newCatOnboardingFields.length === 0) {
-                    setNewCatOnboardingFields([
-                      { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
-                    ]);
+                  } else {
+                    setNewCatDocs((prev) => ensureSellerAadhaarDoc(prev, "seller"));
+                    if (newCatOnboardingFields.length === 0) {
+                      setNewCatOnboardingFields([
+                        { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+                      ]);
+                    }
                   }
                   setShowAddCatModal(true);
                 }}
@@ -1301,6 +1329,7 @@ export default function CategoriesTab({ onNotify }) {
                     type="button"
                     onClick={() => {
                       setNewCatRole("seller");
+                      setNewCatDocs((prev) => ensureSellerAadhaarDoc(prev, "seller"));
                       if (newCatOnboardingFields.length === 0) {
                         setNewCatOnboardingFields([
                           { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
@@ -1320,7 +1349,7 @@ export default function CategoriesTab({ onNotify }) {
                     onClick={() => {
                       setNewCatRole("buyer");
                       setNewCatOnboardingFields([]);
-                      setNewCatDocs([]);
+                      setNewCatDocs(newCatRole === "seller" ? [{ type: "ID_PROOF", required: true }] : []);
                       setNewCatRequiresBusinessName(true);
                     }}
                     className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${newCatRole === "buyer"

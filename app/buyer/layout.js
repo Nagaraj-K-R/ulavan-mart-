@@ -9,5 +9,9 @@ export const metadata = {
 };
 
 export default function BuyerLayout({ children }) {
-  return <BuyerAuthGuard>{children}</BuyerAuthGuard>;
+  return (
+    <BuyerAuthGuard>
+      <div className="buyer-portal-root">{children}</div>
+    </BuyerAuthGuard>
+  );
 }
