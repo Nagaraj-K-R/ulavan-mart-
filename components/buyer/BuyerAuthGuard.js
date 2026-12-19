@@ -44,9 +44,12 @@ export default function BuyerAuthGuard({ children }) {
         if (res && res.ok) {
           const json = await res.json().catch(() => null);
           const u = json?.data || json?.user || json || null;
-          if (u && u.buyerOnboarded === false) {
-            router.replace("/onboarding?role=buyer&step=1");
-            return;
+          if (u && typeof u === "object") {
+            sessionStorage.setItem("ulavan_user", JSON.stringify(u));
+            if (!u.buyerPaid && typeof window !== "undefined" && window.location.pathname !== "/buyer/explore") {
+              router.replace("/buyer/explore");
+              return;
+            }
           }
         }
 

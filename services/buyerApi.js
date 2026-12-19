@@ -121,3 +121,10 @@ export async function recordBuyerQuantityAccess(payload) {
     body: JSON.stringify(payload || {}),
   });
 }
+
+export async function unlockBuyerSellerAccess({ sellerId, productId } = {}) {
+  return apiFetch("/api/v1/buyer/sellers/unlock", {
+    method: "POST",
+    body: JSON.stringify({ sellerId, productId }),
+  });
+}

@@ -149,7 +149,217 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     });
   };
 
+  window.__showSellerContactCard = function (id) {
+    var p = P.find(function (x) { return x[0] == id; });
+    if (!p) return;
+    var sid = p[3];
+    var sArr = (typeof SEL !== "undefined" && SEL[sid]) || ["Verified Seller", "Seller", "Tamil Nadu"];
+    var cMap = window.__SELLER_CONTACTS__ || {};
+    var cInfo = cMap[sid] || {};
+    var sellerName = cInfo.name || sArr[0] || "Verified Seller";
+    var sellerPhone = cInfo.phone || "—";
+    var sellerEmail = cInfo.email || "—";
+    var sellerLocation = cInfo.location || sArr[2] || "Tamil Nadu";
+
+    var rowStyle = "display:flex;align-items:center;gap:14px;padding:10px 4px;";
+    var iconBoxStyle = "width:40px;height:40px;border-radius:12px;background:#F1F8E9;color:#4B7F0F;display:flex;align-items:center;justify-content:center;flex:none;";
+
+    open_(
+      '<div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:14px;border-bottom:1px solid #EDF2E7;margin-bottom:12px">' +
+        '<div style="display:flex;align-items:center;gap:12px">' +
+          '<div style="width:42px;height:42px;border-radius:12px;background:#F1F8E9;color:#4B7F0F;display:flex;align-items:center;justify-content:center;flex:none">' +
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>' +
+          '</div>' +
+          '<div>' +
+            '<h3 style="margin:0;font-size:20px;font-weight:800;color:#0B311E">Contact Details</h3>' +
+            '<div style="font-size:13px;color:#4B5563;margin-top:2px">Get in touch with the seller directly.</div>' +
+          '</div>' +
+        '</div>' +
+        '<button type="button" onclick="close_()" aria-label="Close" style="width:32px;height:32px;border-radius:10px;border:1px solid #E5E7EB;background:#fff;color:#4B5563;cursor:pointer;font-size:16px;font-weight:700">×</button>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:4px">' +
+        '<div style="' + rowStyle + '">' +
+          '<div style="' + iconBoxStyle + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>' +
+          '<div><div style="font-size:12px;color:#6B7280;font-weight:500">Seller Name</div><div style="font-size:15px;font-weight:700;color:#111827;margin-top:1px">' + esc(sellerName) + '</div></div>' +
+        '</div>' +
+        '<div style="' + rowStyle + '">' +
+          '<div style="' + iconBoxStyle + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></div>' +
+          '<div><div style="font-size:12px;color:#6B7280;font-weight:500">Mobile Number</div><div id="pibiContactMobile" style="font-size:15px;font-weight:700;color:#111827;margin-top:1px">' + esc(sellerPhone) + '</div></div>' +
+        '</div>' +
+        '<div style="' + rowStyle + '">' +
+          '<div style="' + iconBoxStyle + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></div>' +
+          '<div><div style="font-size:12px;color:#6B7280;font-weight:500">Email</div><div id="pibiContactEmail" style="font-size:15px;font-weight:700;color:#111827;margin-top:1px">' + esc(sellerEmail) + '</div></div>' +
+        '</div>' +
+        '<div style="' + rowStyle + '">' +
+          '<div style="' + iconBoxStyle + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg></div>' +
+          '<div><div style="font-size:12px;color:#6B7280;font-weight:500">Location</div><div id="pibiContactLocation" style="font-size:15px;font-weight:700;color:#111827;margin-top:1px">' + esc(sellerLocation) + '</div></div>' +
+        '</div>' +
+      '</div>',
+      "460px"
+    );
+
+    if ((sellerPhone === "—" || sellerEmail === "—") && B && typeof B.fetchProductDetail === "function") {
+      B.fetchProductDetail(id).then(function (res) {
+        var prod = res && res.product;
+        if (!prod || typeof prod !== "object") return;
+        var sObj = (prod.seller && typeof prod.seller === "object") ? prod.seller : {};
+        var uObj = (sObj.user && typeof sObj.user === "object") ? sObj.user : {};
+        var resolvedPhone =
+          prod.sellerMobile || prod.sellerPhone || prod.mobileNumber || prod.phone || prod.mobile ||
+          sObj.mobile || sObj.phone || sObj.mobileNumber || uObj.mobile || uObj.phone || "";
+        var resolvedEmail =
+          prod.sellerEmail || prod.email || sObj.email || uObj.email || "";
+        var resolvedLoc =
+          prod.sellerDistrict || sObj.district || (prod.originLocation && prod.originLocation.placeOfOrigin) || sellerLocation;
+
+        window.__SELLER_CONTACTS__ = window.__SELLER_CONTACTS__ || {};
+        window.__SELLER_CONTACTS__[sid] = {
+          name: sellerName,
+          phone: resolvedPhone || cInfo.phone || "",
+          email: resolvedEmail || cInfo.email || "",
+          location: resolvedLoc,
+        };
+
+        var mobEl = document.getElementById("pibiContactMobile");
+        var emlEl = document.getElementById("pibiContactEmail");
+        var locEl = document.getElementById("pibiContactLocation");
+        if (mobEl && resolvedPhone) mobEl.textContent = resolvedPhone;
+        if (emlEl && resolvedEmail) emlEl.textContent = resolvedEmail;
+        if (locEl && resolvedLoc) locEl.textContent = resolvedLoc;
+      }).catch(function () {});
+    }
+  };
+
+  window.__confirmKgGateAndShowContact = async function (id) {
+    window.__KG_GATE_CONFIRMED__ = window.__KG_GATE_CONFIRMED__ || {};
+    window.__KG_GATE_CONFIRMED__[id] = true;
+    var p = P.find(function (x) { return x[0] == id; });
+    if (p && B && typeof B.unlockSellerAccess === "function") {
+      var unlockRes = await B.unlockSellerAccess({
+        sellerId: p[3],
+        productId: id,
+      }).catch(function () { return null; });
+
+      if (unlockRes && !unlockRes.success) {
+        var errCode = unlockRes.raw && unlockRes.raw.code;
+        if (errCode === "BUYER_PLAN_EXPIRED") {
+          close_();
+          return window.openMonthlyRenewalModal();
+        }
+        if (errCode === "SELLER_SLOTS_EXHAUSTED") {
+          close_();
+          return window.pay1(id);
+        }
+        return toast(unlockRes.error || "Unable to unlock seller contact details.");
+      }
+
+      var accessData = unlockRes && (unlockRes.data || (unlockRes.raw && unlockRes.raw.data));
+      if (accessData && typeof accessData === "object") {
+        if (Array.isArray(accessData.unlockedSellerIds)) {
+          S.unlockedSellers = accessData.unlockedSellerIds;
+        }
+        if (accessData.sellerSlotsLimit != null) {
+          S.slotsLimit = Number(accessData.sellerSlotsLimit || 10);
+        }
+        if (accessData.daysRemaining != null) {
+          S.daysRemaining = Number(accessData.daysRemaining);
+        }
+        if (accessData.isExpired != null) {
+          S.isExpired = Boolean(accessData.isExpired);
+        }
+        render();
+      }
+    }
+    if (p && B && typeof B.recordQuantityAccess === "function") {
+      var moqKg = Number(p[6] || 0);
+      var lc = checkBuyerCategoryKgLimit(moqKg);
+      if (lc && lc.exceeded) {
+        B.recordQuantityAccess({
+          productId: id,
+          productTitle: p[1],
+          fromCategory: lc.currentBuyerRole,
+          fromMaxKg: lc.currentMaxKg,
+          toCategory: lc.suggestedRoleName,
+          requestedKg: moqKg,
+          source: "CONTACT_SELLER_POPUP",
+        }).catch(function () {});
+      }
+    }
+    close_();
+    window.__showSellerContactCard(id);
+  };
+
+  window.openContactSeller = function (id) {
+    if (window.__BUYER_PRE_ONBOARD_ONLY__) {
+      window.location.assign("/onboarding?role=buyer&step=1");
+      return;
+    }
+    try {
+      var rawUser = sessionStorage.getItem("ulavan_user");
+      var u = rawUser ? JSON.parse(rawUser) : null;
+      if (u && !u.buyerPaid) {
+        var step = (u.hasBuyerDraft || u.buyerOnboarded) ? 4 : 1;
+        window.location.href = "/onboarding?role=buyer&step=" + step;
+        return;
+      }
+    } catch (e) {}
+    var p = P.find(function (x) { return x[0] == id; });
+    if (!p) return;
+
+    var dup = sellersUsed().has(p[3]);
+    if (S.isExpired && !dup) {
+      return window.openMonthlyRenewalModal();
+    }
+    var usedCnt = sellersUsed().size;
+    var capCnt = window.cap();
+    if (!dup && usedCnt >= capCnt) {
+      return window.pay1(id);
+    }
+
+    var rawMoqQty = Number(p[6] || 0);
+    var moqUnit = String(p[11] || "kg").trim();
+    var moqKg = convertQtyToKg(rawMoqQty, moqUnit);
+    var limitCheck = checkBuyerCategoryKgLimit(moqKg);
+    var safeId = String(id).replace(/'/g, "\\'");
+    var moqDisplay = rawMoqQty + " " + moqUnit + (moqUnit.toLowerCase() !== "kg" ? " (" + moqKg + " kg)" : "");
+    var limitMsg = limitCheck.exceeded
+      ? 'You are in <b>' + esc(limitCheck.currentBuyerRole) + '</b> (Admin allowed limit: <b>' + limitCheck.currentMaxKg + ' kg</b>).<br/><br/>' +
+        'You can chat directly for products up to <b>' + limitCheck.currentMaxKg + ' kg</b>. This product requires <b>' + esc(moqDisplay) + '</b>, which belongs to <b>' + esc(limitCheck.suggestedRoleName) + '</b> (' + esc(limitCheck.suggestedMaxText) + ').<br/>' +
+        'Click <b>Done</b> if you want to proceed and view seller contact details.'
+      : 'You are in <b>' + esc(limitCheck.currentBuyerRole) + '</b>' +
+        (limitCheck.currentMaxKg ? ' (Admin allowed limit: <b>' + limitCheck.currentMaxKg + ' kg</b>)' : '') +
+        '.<br/><br/>' +
+        'This product requires <b>' + esc(moqDisplay) + '</b>, which is within your allowed quantity range.<br/>' +
+        'Click <b>Done</b> if you want to proceed and view seller contact details.';
+
+    open_(
+      '<h3 style="margin:0 0 10px;color:#0B311E">Quantity Range Confirmation</h3>' +
+        '<div class=mpc><div class=mpi>' + img(id, p[1]) + '</div><div><b>' + esc(p[1]) + '</b><div class=mt>Seller: ' + esc(SEL[p[3]][0]) + '</div><div class=mt>MOQ ' + esc(moqDisplay) + '</div></div></div>' +
+        '<div style="padding:14px;border-radius:14px;background:#F0FDF4;border:1.5px solid #16A34A;color:#14532D;font-size:13.5px;line-height:1.5;margin-top:10px">' +
+          limitMsg +
+        '</div>' +
+        '<div class=row style="margin-top:14px">' +
+          '<button class=btn onclick="close_()">Cancel</button>' +
+          '<button class="btn pr" ' + GB + ' onclick="window.__confirmKgGateAndShowContact(\'' + safeId + '\')">Done</button>' +
+        '</div>',
+      "480px"
+    );
+  };
+
   window.openSellerChat = function (id) {
+    if (window.__BUYER_PRE_ONBOARD_ONLY__) {
+      window.location.assign("/onboarding?role=buyer&step=1");
+      return;
+    }
+    try {
+      var rawUser = sessionStorage.getItem("ulavan_user");
+      var u = rawUser ? JSON.parse(rawUser) : null;
+      if (u && !u.buyerPaid) {
+        var step = (u.hasBuyerDraft || u.buyerOnboarded) ? 4 : 1;
+        window.location.href = "/onboarding?role=buyer&step=" + step;
+        return;
+      }
+    } catch (e) {}
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
     var hasExistingWithSeller = Boolean(
@@ -585,17 +795,97 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (am) {
       am.innerHTML =
         '<div style="cursor:default"><b>' + esc(buyerDisplayName) + '</b><br><span class=mt>' + u + ' of ' + c + ' sellers used</span></div><hr>' +
-        '<div onclick="go(\'profile\')">Profile &amp; settings</div>' +
-        '<div onclick="go(\'access\')">Plan &amp; payments</div>' +
-        '<div onclick="go(\'terms\')">Terms &amp; conditions</div>' +
-        '<div onclick="go(\'help\')">Help &amp; FAQs</div><hr>' +
-        '<div onclick="window.__BUYER_BACKEND__.logout()" style="color:#CC0C39">Log out</div>';
+        '<div onclick="$(\'#am\').classList.remove(\'on\');go(\'profile\')">Profile &amp; settings</div>' +
+        '<div onclick="$(\'#am\').classList.remove(\'on\');go(\'access\')">Plan &amp; payments</div>' +
+        '<div onclick="$(\'#am\').classList.remove(\'on\');go(\'terms\')">Terms &amp; conditions</div>' +
+        '<div onclick="$(\'#am\').classList.remove(\'on\');go(\'help\')">Help &amp; FAQs</div><hr>' +
+        '<div onclick="$(\'#am\').classList.remove(\'on\');window.__BUYER_BACKEND__.logout()" style="color:#CC0C39">Log out</div>';
+    }
+
+    var acmBtn = document.querySelector("#hd .hr .lm.acm");
+    if (acmBtn) {
+      var nameParts = String(buyerDisplayName || "BA").trim().split(/\s+/).filter(Boolean);
+      var mobInitials = nameParts.length >= 2
+        ? (nameParts[0][0] + nameParts[1][0]).toUpperCase()
+        : String(buyerDisplayName || "BA").slice(0, 2).toUpperCase();
+      var mobPill = acmBtn.querySelector(".m-acc-pill");
+      if (!mobPill) {
+        mobPill = document.createElement("span");
+        mobPill.className = "m-acc-pill";
+        acmBtn.appendChild(mobPill);
+      }
+      mobPill.innerHTML =
+        '<span class="m-acc-av">' + esc(mobInitials) + '</span>' +
+        '<svg class="m-acc-chev" viewBox="0 0 20 20" fill="none" aria-hidden="true">' +
+          '<path d="M5.5 7.5L10 12L14.5 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
     }
     var bsl = $("#bsl");
     if (bsl) {
       bsl.onclick = function () {
         B.openSellerPortal();
       };
+    }
+
+    var hdEl = document.getElementById("hd");
+    var isPreOnboardBuyer = false;
+    try {
+      var rawSessionUser = sessionStorage.getItem("ulavan_user");
+      var parsedSessionUser = rawSessionUser ? JSON.parse(rawSessionUser) : null;
+      isPreOnboardBuyer = Boolean(parsedSessionUser && !parsedSessionUser.buyerPaid);
+    } catch (e) {}
+
+    if (hdEl) {
+      hdEl.classList.toggle("pre-onboard-hd", isPreOnboardBuyer);
+      hdEl.classList.toggle("pibi-show-mob-loc", S.page === "home" || S.page === "discover");
+      var h1El = hdEl.querySelector(".h1");
+      var existingTagline = document.getElementById("pibiPreOnboardTagline");
+      var existingPreActions = document.getElementById("pibiPreOnboardActions");
+      if (isPreOnboardBuyer && h1El) {
+        if (!existingTagline && logoImg) {
+          var taglineEl = document.createElement("span");
+          taglineEl.id = "pibiPreOnboardTagline";
+          taglineEl.className = "pibi-pre-tagline";
+          taglineEl.textContent = "India's Trusted Agricultural Marketplace";
+          logoImg.after(taglineEl);
+        }
+        if (!existingPreActions) {
+          var actionsWrap = document.createElement("div");
+          actionsWrap.id = "pibiPreOnboardActions";
+          actionsWrap.className = "pibi-pre-onboard-actions";
+
+          var getStartedBtn = document.createElement("button");
+          getStartedBtn.type = "button";
+          getStartedBtn.className = "pibi-pre-get-started";
+          getStartedBtn.textContent = "Get Started";
+          getStartedBtn.onclick = function () {
+            window.location.href = "/onboarding?role=buyer&step=1";
+          };
+
+          var logoutBtn = document.createElement("button");
+          logoutBtn.type = "button";
+          logoutBtn.className = "pibi-pre-logout";
+          logoutBtn.innerHTML =
+            '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Logout</span>';
+          logoutBtn.onclick = function () {
+            if (window.__BUYER_BACKEND__ && typeof window.__BUYER_BACKEND__.logout === "function") {
+              window.__BUYER_BACKEND__.logout();
+            } else {
+              window.location.href = "/login";
+            }
+          };
+
+          actionsWrap.appendChild(getStartedBtn);
+          actionsWrap.appendChild(logoutBtn);
+
+          var hrTarget = h1El.querySelector(".hr");
+          if (hrTarget) h1El.insertBefore(actionsWrap, hrTarget);
+          else h1El.appendChild(actionsWrap);
+        }
+      } else {
+        if (existingTagline) existingTagline.remove();
+        if (existingPreActions) existingPreActions.remove();
+      }
     }
 
     var hrEl = document.querySelector("#hd .hr");
@@ -620,7 +910,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           }
         }
       };
-      hrEl.appendChild(mobSearchBtn);
+      var accWrap = hrEl.querySelector(".acc");
+      if (accWrap) {
+        hrEl.insertBefore(mobSearchBtn, accWrap);
+      } else {
+        hrEl.appendChild(mobSearchBtn);
+      }
     }
   };
 
@@ -691,8 +986,26 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var cta = document.querySelector("#v .azbx .btn.pr.cta");
     if (cta && !cta.disabled) {
       var connected = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]);
-      cta.textContent = connected ? "Open Seller Chat" : "Seller · Connect & Chat";
+      var chatSvg = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg>';
+      cta.innerHTML = chatSvg + '<span>' + (connected ? "Open Seller Chat" : "Seller · Connect & Chat") + '</span>';
       cta.setAttribute("onclick", "window.openSellerChat('" + pid + "')");
+
+      if (!cta.parentElement.classList.contains("pibi-cta-row")) {
+        var ctaRow = document.createElement("div");
+        ctaRow.className = "pibi-cta-row";
+        cta.parentNode.insertBefore(ctaRow, cta);
+        ctaRow.appendChild(cta);
+
+        var contactBtn = document.createElement("button");
+        contactBtn.type = "button";
+        contactBtn.className = "btn pibi-contact-seller-btn";
+        contactBtn.innerHTML =
+          '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span>Contact Seller</span>';
+        contactBtn.onclick = function () {
+          window.openContactSeller(pid);
+        };
+        ctaRow.appendChild(contactBtn);
+      }
     }
 
     var azc = document.querySelector("#v .azc");
@@ -1734,9 +2047,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           '</div>' +
           '<div class="ulavan-featured-price">' + esc(priceDisplay) + '</div>' +
           '<div class="ulavan-featured-actions">' +
-            '<button type="button" class="ulavan-featured-more-btn" onclick="event.stopPropagation();view(\'' + safeId + '\')">More Details</button>' +
+            '<button type="button" class="ulavan-featured-more-btn" onclick="event.stopPropagation();view(\'' + safeId + '\')">More &rarr;</button>' +
             '<button type="button" class="ulavan-featured-tick-box ' + (isSaved ? "saved" : "") + '" title="' + (isSaved ? "Saved — Click to remove" : "Save product") + '" aria-label="' + (isSaved ? "Saved" : "Save product") + '" onclick="event.stopPropagation();sv(\'' + safeId + '\')">' +
-              '<svg width="17" height="17" viewBox="0 0 24 24" fill="' + (isSaved ? "#e11d48" : "none") + '" stroke="' + (isSaved ? "#e11d48" : "#174B35") + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + (isSaved ? "#e11d48" : "none") + '" stroke="' + (isSaved ? "#e11d48" : "#174B35") + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>' +
             '</button>' +
           '</div>' +
         '</div>' +
@@ -1764,10 +2077,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       ".ulavan-featured-seller{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:2px 10px;border-radius:999px;background:#eef7ee;border:1px solid #d1e7d3;color:#174B35;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
       ".ulavan-featured-review-pill{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:999px;background:#174B35;color:#ffffff;font-size:11px;font-weight:800;white-space:nowrap;}" +
       ".ulavan-featured-price{font-size:16px;font-weight:800;color:#111827;margin:4px 0 6px;}" +
-      ".ulavan-featured-actions{margin-top:auto;width:100%;display:flex;align-items:center;gap:8px;}" +
-      ".ulavan-featured-more-btn{flex:1;padding:9px 14px;border-radius:10px;border:0;background:#114B35;color:#ffffff;font-size:12.5px;font-weight:700;cursor:pointer;transition:background .15s ease,color .15s ease;}" +
+      ".ulavan-featured-actions{margin-top:auto;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;}" +
+      ".ulavan-featured-more-btn{padding:6px 14px;border-radius:8px;border:0;background:#114B35;color:#ffffff;font-size:11.5px;font-weight:700;line-height:1.2;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease;}" +
       ".ulavan-featured-more-btn:hover,.ulavan-featured-card:hover .ulavan-featured-more-btn{background:#C5F340;color:#0B3C26;}" +
-      ".ulavan-featured-tick-box{width:38px;height:36px;border-radius:10px;border:1px solid #C5E3B8;background:#EEF7EA;color:#174B35;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:transform .15s ease,background .15s ease,border-color .15s ease;}" +
+      ".ulavan-featured-tick-box{width:30px;height:28px;border-radius:8px;border:1px solid #C5E3B8;background:#EEF7EA;color:#174B35;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:transform .15s ease,background .15s ease,border-color .15s ease;}" +
       ".ulavan-featured-tick-box.saved{border-color:#C5F340;background:#C5F340;}" +
       ".ulavan-featured-tick-box:hover{background:#C5F340;border-color:#C5F340;transform:scale(1.04);}";
     document.head.appendChild(stCard);
@@ -2572,6 +2885,19 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
   };
 
+  window.__getBuyerSort = function () {
+    return (typeof S !== "undefined" && S && S.sort) ? S.sort : "rel";
+  };
+
+  window.__setBuyerSort = function (val) {
+    if (typeof S !== "undefined" && S) {
+      S.sort = val || "rel";
+    }
+    if (typeof window.render === "function") {
+      window.render();
+    }
+  };
+
   window.__openSellerProductsPage = function (sid) {
     S.sellerViewId = sid;
     go("seller-products");
@@ -2579,6 +2905,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   var origRender = window.render;
   window.render = function () {
+    if (S && S.page !== "enquiries") {
+      window.__MOB_ENQ_CHAT_OPEN__ = false;
+    }
     if (!S._hydrated && (S.page === "home" || S.page === "discover" || S.page === "product" || S.page === "saved" || S.page === "enquiries" || S.page === "seller-products")) {
       nav();
       $("#v").innerHTML = '<div style="min-height:60vh"></div>';
@@ -2771,8 +3100,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       var ciDraft = ciEl ? ciEl.value : "";
       var hadCiFocus = ciEl && document.activeElement === ciEl;
 
+      var isMobChatOpen = Boolean(window.__MOB_ENQ_CHAT_OPEN__);
+
       $("#v").innerHTML =
-        '<div class="pibi-enq-wrap">' +
+        '<div class="pibi-enq-wrap ' + (isMobChatOpen ? "mob-chat-open" : "mob-list-only") + '">' +
           '<div class="pibi-enq-toolbar">' +
             '<div class="pibi-enq-pills">' +
               '<button type="button" class="' + (enqFilter === "All" ? "on" : "") + '" onclick="window.__ENQ_FILTER__=\'All\';render()">All (' + allThreads.length + ')</button>' +
@@ -2800,16 +3131,21 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                         var safePid = String(t.pid).replace(/'/g, "\\'");
                         var stClass = t.status === "Responded" ? "pibi-st-resp" : "pibi-st-new";
                         return (
-                          '<div class="pibi-enq-item ' + (isOn ? "on" : "") + '" onclick="S.cp=\'' + safePid + '\';render()">' +
-                            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
-                              '<b style="color:#0B311E;font-size:14px">' + esc(t.sellerName) + '</b>' +
-                              '<span style="color:#586B5E;font-size:12px;flex-shrink:0">' + esc(t.lastTime) + '</span>' +
+                          '<div class="pibi-enq-item ' + (isOn ? "on" : "") + '" onclick="window.__MOB_ENQ_CHAT_OPEN__=true;S.cp=\'' + safePid + '\';render()">' +
+                            '<div class="pibi-enq-item-ic" aria-hidden="true">' +
+                              '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4F9A2A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1-5h16l1 5"/><path d="M3 9a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0"/><path d="M5 11v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9"/><path d="M9 21v-6h6v6"/></svg>' +
                             '</div>' +
-                            '<div style="color:#1B5E3A;font-size:13px;font-weight:700;margin-top:2px">' + esc(t.prodName) + '</div>' +
-                            '<div style="color:#4B5E52;font-size:12.5px;margin:4px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t.lastPreview) + '</div>' +
-                            '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
-                              '<span class="pibi-st-pill ' + stClass + '">' + esc(t.status) + '</span>' +
-                              '<span class="pibi-cat-tag">' + esc(t.catName) + '</span>' +
+                            '<div class="pibi-enq-item-body">' +
+                              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+                                '<b style="color:#0B311E;font-size:14.5px">' + esc(t.sellerName) + '</b>' +
+                                '<span style="color:#586B5E;font-size:12px;flex-shrink:0">' + esc(t.lastTime) + '</span>' +
+                              '</div>' +
+                              '<div style="color:#1B5E3A;font-size:13px;font-weight:700;margin-top:2px">' + esc(t.prodName) + '</div>' +
+                              '<div style="color:#4B5E52;font-size:12.5px;margin:4px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(t.lastPreview) + '</div>' +
+                              '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+                                '<span class="pibi-st-pill ' + stClass + '">' + esc(t.status) + '</span>' +
+                                '<span class="pibi-cat-tag">' + esc(t.catName) + '</span>' +
+                              '</div>' +
                             '</div>' +
                           '</div>'
                         );
@@ -2817,40 +3153,70 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                 '</div>' +
                 (activeThread
                   ? '<div class="pibi-enq-detail">' +
-                      '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #EEF5EA">' +
-                        '<div>' +
-                          '<h2 style="margin:0;color:#0B311E;font-size:19px;font-weight:800">' + esc(activeThread.sellerName) + '</h2>' +
-                          '<div style="color:#586B5E;font-size:12.5px;margin-top:3px">Seller type: ' + esc(activeThread.sellerType) + ' · Thread ID: ' + esc(activeThread.enqId) + '</div>' +
+                      '<div class="pibi-enq-head">' +
+                        '<div class="pibi-enq-head-left">' +
+                          '<button type="button" class="pibi-enq-mob-back" onclick="window.__MOB_ENQ_CHAT_OPEN__=false;render()" aria-label="Back to enquiries">' +
+                            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>' +
+                          '</button>' +
+                          '<div class="pibi-enq-seller-meta">' +
+                            '<h2 style="margin:0;color:#0B311E;font-size:19px;font-weight:800">' + esc(activeThread.sellerName) + '</h2>' +
+                            '<div style="color:#586B5E;font-size:12.5px;margin-top:3px">Seller type: ' + esc(activeThread.sellerType) + ' · Thread ID: ' + esc(activeThread.enqId) + '</div>' +
+                          '</div>' +
                         '</div>' +
-                        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+                        '<div class="pibi-enq-head-actions">' +
                           '<span class="pibi-st-pill ' + (activeThread.status === "Responded" ? "pibi-st-resp" : "pibi-st-new") + '">' + esc(activeThread.status) + '</span>' +
                           (canWriteReview(activeThread.pid)
-                            ? '<button type="button" class="btn-primary-green" style="padding:5px 12px;font-size:12px" onclick="window.__toggleChatReview(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">' + (window.__CHAT_REVIEW_OPEN__ ? "Close Review" : "★ Rate & Review") + '</button>'
-                            : '<span style="font-size:11.5px;color:#586B5E;background:#F5F8F3;border:1px solid #DCE8D5;padding:4px 10px;border-radius:999px">🔒 Review unlocks on delivery</span>') +
-                          '<button type="button" class="btn-secondary-green" style="padding:5px 12px;font-size:12px" onclick="view(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">View product</button>' +
+                            ? '<button type="button" class="btn-primary-green pibi-enq-rate-btn" onclick="window.__toggleChatReview(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">' + (window.__CHAT_REVIEW_OPEN__ ? "Close Review" : "★ Rate &amp; Review") + '</button>'
+                            : '<span class="pibi-enq-lock-pill">🔒 Review unlocks on delivery</span>') +
+                          '<button type="button" class="btn-secondary-green pibi-enq-view-btn" onclick="view(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">' +
+                            '<svg class="pibi-enq-eye-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
+                            '<span>View Product</span>' +
+                          '</button>' +
                         '</div>' +
                       '</div>' +
                       (window.__CHAT_REVIEW_OPEN__ && canWriteReview(activeThread.pid)
                         ? '<div style="margin:12px 0">' + window.__buildWriteReviewBoxHtml(activeThread.pid, "window.__toggleChatReview('" + String(activeThread.pid).replace(/'/g, "\\'") + "', false)") + '</div>'
                         : '') +
+                      '<div class="pibi-enq-prod-card">' +
+                        '<div class="pibi-enq-prod-thumb">' + (typeof img === "function" ? img(activeThread.pid, activeThread.prodName) : "") + '</div>' +
+                        '<div class="pibi-enq-prod-info">' +
+                          '<div class="pibi-enq-prod-title">' + esc(activeThread.prodName) + '</div>' +
+                          '<div class="pibi-enq-prod-cat"><span>Category:</span> <b>' + esc(activeThread.catName) + '</b></div>' +
+                          '<div class="pibi-enq-prod-upd">' +
+                            '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2D7A3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>' +
+                            '<span>Updated:</span> <b>' + esc(activeThread.dateStr) + '</b>' +
+                          '</div>' +
+                        '</div>' +
+                        '<button type="button" class="pibi-enq-prod-arrow" onclick="view(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')" aria-label="View product">' +
+                          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>' +
+                        '</button>' +
+                      '</div>' +
                       '<div class="pibi-enq-meta3">' +
                         '<div><span>Product</span><b>' + esc(activeThread.prodName) + '</b></div>' +
                         '<div><span>Category</span><b>' + esc(activeThread.catName) + '</b></div>' +
                         '<div><span>Updated</span><b>' + esc(activeThread.dateStr) + '</b></div>' +
                       '</div>' +
-                      '<div style="font-weight:700;color:#0B311E;font-size:13.5px;margin-bottom:8px">Enquiry conversation</div>' +
+                      '<div class="pibi-enq-conv-title">' +
+                        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#174B35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' +
+                        '<span>Enquiry Conversation</span>' +
+                      '</div>' +
                       '<div id="cm" class="pibi-enq-conv">' +
                         (activeThread.msgs.length > 0
                           ? activeThread.msgs.map(function (m) {
                               var isBuyerMsg = m.f === "b";
                               var senderLabel = String((isBuyerMsg ? myBuyerName : activeThread.sellerName) || "User");
                               return (
-                                '<div class="pibi-msg-card ' + (isBuyerMsg ? "me" : "seller") + '">' +
-                                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">' +
-                                    '<span style="font-size:12px;font-weight:700;color:' + (isBuyerMsg ? "#11472C" : "#1B5E3A") + '">' + esc(senderLabel) + '</span>' +
-                                    '<span style="font-size:11.5px;color:#586B5E">' + esc(String(m.m || "")) + '</span>' +
+                                '<div class="pibi-msg-row ' + (isBuyerMsg ? "me" : "seller") + '">' +
+                                  '<div class="pibi-msg-av" aria-hidden="true">' +
+                                    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2D7A3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>' +
                                   '</div>' +
-                                  '<div style="font-size:13.5px;color:#152B1E;line-height:1.45;white-space:pre-line">' + esc(String(m.t || "")) + '</div>' +
+                                  '<div class="pibi-msg-card ' + (isBuyerMsg ? "me" : "seller") + '">' +
+                                    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">' +
+                                      '<span style="font-size:12px;font-weight:700;color:' + (isBuyerMsg ? "#11472C" : "#1B5E3A") + '">' + esc(senderLabel) + '</span>' +
+                                      '<span style="font-size:11.5px;color:#586B5E">' + esc(String(m.m || "")) + '</span>' +
+                                    '</div>' +
+                                    '<div style="font-size:13.5px;color:#152B1E;line-height:1.45;white-space:pre-line">' + esc(String(m.t || "")) + '</div>' +
+                                  '</div>' +
                                 '</div>'
                               );
                             }).join("")
@@ -2858,7 +3224,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                       '</div>' +
                       '<div class="pibi-enq-reply">' +
                         '<input id="ci" type="text" placeholder="Message ' + esc(activeThread.sellerName) + '..." onkeydown="if(event.key===\'Enter\'){event.preventDefault();snd();}" />' +
-                        '<button type="button" class="btn-primary-green" onclick="snd()">Send</button>' +
+                        '<button type="button" class="btn-primary-green" onclick="snd()">' +
+                          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>' +
+                          '<span>Send</span>' +
+                        '</button>' +
                       '</div>' +
                     '</div>'
                   : '') +
@@ -2904,9 +3273,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
               '<p style="margin:4px 0 0;color:#586B5E;font-size:13.5px">' + esc(uObj.email || "") + (uObj.mobile ? " · " + esc(uObj.mobile) : "") + '</p>' +
             '</div>' +
             '<div class="pibi-profile-tabs" style="margin-bottom:0">' +
-              '<button type="button" class="btn-secondary-green" onclick="go(\'access\')">💳 Plan &amp; Payments</button>' +
-              '<button type="button" class="btn-secondary-green" onclick="go(\'saved\')">🔖 Saved Products</button>' +
-              '<button type="button" class="btn-secondary-green" onclick="go(\'notifs\')">🔔 Notifications</button>' +
+              '<button type="button" class="btn-secondary-green" onclick="go(\'access\')">Plan &amp; Payments</button>' +
+              '<button type="button" class="btn-secondary-green" onclick="go(\'saved\')">Saved Products</button>' +
+              '<button type="button" class="btn-secondary-green" onclick="go(\'notifs\')">Notifications</button>' +
             '</div>' +
           '</div>' +
           '<div class="pibi-profile-grid">' +
@@ -3041,6 +3410,17 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           prod.sellerType || "Seller",
           prod.sellerDistrict || (prod.originLocation && prod.originLocation.placeOfOrigin) || "India",
         ];
+      }
+      window.__SELLER_CONTACTS__ = window.__SELLER_CONTACTS__ || {};
+      if (!window.__SELLER_CONTACTS__[sid]) {
+        var sObj = (prod.seller && typeof prod.seller === "object") ? prod.seller : {};
+        var uObj = (sObj.user && typeof sObj.user === "object") ? sObj.user : {};
+        window.__SELLER_CONTACTS__[sid] = {
+          name: prod.sellerName || sObj.businessName || sObj.name || "Verified Seller",
+          phone: prod.sellerMobile || prod.sellerPhone || prod.mobileNumber || prod.mobile || prod.phone || sObj.mobile || sObj.phone || sObj.mobileNumber || uObj.mobile || uObj.phone || "",
+          email: prod.sellerEmail || prod.email || sObj.email || uObj.email || "",
+          location: prod.sellerDistrict || sObj.district || (prod.originLocation && prod.originLocation.placeOfOrigin) || "Tamil Nadu",
+        };
       }
 
       var cIdx = CAT.indexOf(prod.category);
@@ -3462,9 +3842,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 })();
 `;
 
-export function initBuyerRuntime(initialPage = "home", initialProductId = null, navigate = null) {
+export function initBuyerRuntime(initialPage = "home", initialProductId = null, navigate = null, preOnboardOnly = false) {
   if (typeof window === "undefined") return;
 
+  window.__BUYER_PRE_ONBOARD_ONLY__ = Boolean(preOnboardOnly);
   window.__BUYER_BACKEND__ = createBuyerBackendBridge(navigate);
 
   if (initialPage === "product" && initialProductId) {
@@ -3537,6 +3918,61 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
     if (typeof window.render === "function") {
       window.render();
     }
+  }
+
+  // Gate all page-leaving interactions on /buyer/explore to Buyer Onboarding Step 1
+  if (window.__BUYER_PRE_ONBOARD_ONLY__ && !window.__BUYER_PRE_ONBOARD_WRAPPED__) {
+    window.__BUYER_PRE_ONBOARD_WRAPPED__ = true;
+    const goOnboardingStep1 = () => {
+      if (typeof navigate === "function") {
+        navigate("/onboarding?role=buyer&step=1");
+      } else {
+        window.location.assign("/onboarding?role=buyer&step=1");
+      }
+    };
+
+    const prevGo = window.go;
+    window.go = function (page, ...rest) {
+      if (window.__BUYER_PRE_ONBOARD_ONLY__ && page && page !== "home" && page !== "product") {
+        goOnboardingStep1();
+        return;
+      }
+      if (typeof prevGo === "function") return prevGo.call(this, page, ...rest);
+    };
+
+    const prevSv = window.sv;
+    window.sv = function (...args) {
+      if (window.__BUYER_PRE_ONBOARD_ONLY__) {
+        goOnboardingStep1();
+        return;
+      }
+      if (typeof prevSv === "function") return prevSv.apply(this, args);
+    };
+
+    const prevFilterHeroCat = window.__filterHeroCat;
+    window.__filterHeroCat = function (...args) {
+      if (window.__BUYER_PRE_ONBOARD_ONLY__) {
+        goOnboardingStep1();
+        return;
+      }
+      if (typeof prevFilterHeroCat === "function") return prevFilterHeroCat.apply(this, args);
+    };
+
+    const prevWireSearch = window.__wireBuyerSearch;
+    window.__wireBuyerSearch = function (...args) {
+      if (typeof prevWireSearch === "function") prevWireSearch.apply(this, args);
+      const qInp = document.getElementById("q");
+      if (qInp && window.__BUYER_PRE_ONBOARD_ONLY__ && !qInp.dataset.preOnboardBound) {
+        qInp.dataset.preOnboardBound = "1";
+        qInp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && window.__BUYER_PRE_ONBOARD_ONLY__) {
+            e.preventDefault();
+            goOnboardingStep1();
+          }
+        });
+      }
+    };
+    window.__wireBuyerSearch();
   }
 
   // Handle route / page navigation

@@ -6,7 +6,7 @@ import "@/components/buyer/buyer.css";
 import { initBuyerRuntime } from "@/components/buyer/buyerRuntime";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
 
-export default function BuyerPortal({ initialPage = "home", initialProductId = null }) {
+export default function BuyerPortal({ initialPage = "home", initialProductId = null, preOnboardOnly = false }) {
   const router = useRouter();
   const [hydrating, setHydrating] = useState(true);
 
@@ -16,11 +16,11 @@ export default function BuyerPortal({ initialPage = "home", initialProductId = n
     if (window.__BUYER_ALREADY_HYDRATED__) {
       queueMicrotask(onHydrated);
     }
-    initBuyerRuntime(initialPage, initialProductId, (path) => router.push(path));
+    initBuyerRuntime(initialPage, initialProductId, (path) => router.push(path), preOnboardOnly);
     return () => {
       window.removeEventListener("buyer:hydrated", onHydrated);
     };
-  }, [initialPage, initialProductId, router]);
+  }, [initialPage, initialProductId, preOnboardOnly, router]);
 
   return (
     <>

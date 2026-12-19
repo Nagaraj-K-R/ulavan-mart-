@@ -10,7 +10,7 @@ function enhanceNotifications(root) {
   const chips = root.querySelector(":scope > .chips");
   const markBtn = chips?.querySelector("button.btn");
   const h1 = root.querySelector(":scope > h1");
-
+        
   if (h1 && markBtn && !root.querySelector(":scope > .m-notif-head")) {
     const head = document.createElement("div");
     head.className = "m-notif-head";
@@ -105,11 +105,93 @@ function enhanceHome(root) {
 }
 
 function enhanceDiscover(root) {
-  if (window.S?.page !== "discover") return;
+  const sortBar = root.querySelector(".rs > .so");
+  if (!sortBar) return;
 
   const sideChips = root.querySelector(".fside .ap");
   const clearAll = root.querySelector(".fside h4 a");
-  const sortBar = root.querySelector(".rs > .so");
+
+  if (!sortBar.querySelector(".m-sort-select-wrap")) {
+    const wrap = document.createElement("div");
+    wrap.className = "m-sort-select-wrap";
+
+    const options = [
+      ["rel", "Relevance"],
+      ["moq", "MOQ – Low to High"],
+      ["moqd", "MOQ – High to Low"],
+      ["av", "Availability"],
+    ];
+    const currentSort =
+      typeof window.__getBuyerSort === "function"
+        ? window.__getBuyerSort()
+        : (window.S?.sort || "rel");
+    const currentLabel =
+      (options.find(([val]) => val === currentSort) || options[0])[1];
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "m-sort-select";
+    trigger.setAttribute("aria-label", "Sort products");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.innerHTML =
+      `<span class="m-sort-label">${currentLabel}</span>` +
+      `<svg class="m-sort-chev" viewBox="0 0 20 20" fill="none" aria-hidden="true">` +
+      `<path d="M5.5 7.5L10 12L14.5 7.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `</svg>`;
+
+    const menu = document.createElement("div");
+    menu.className = "m-sort-menu";
+    menu.setAttribute("role", "listbox");
+
+    options.forEach(([val, label]) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = `m-sort-opt${val === currentSort ? " is-active" : ""}`;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", val === currentSort ? "true" : "false");
+      item.textContent = label;
+      item.addEventListener("click", (e) => {
+        e.stopPropagation();
+        wrap.classList.remove("is-open");
+        trigger.setAttribute("aria-expanded", "false");
+        if (typeof window.__setBuyerSort === "function") {
+          window.__setBuyerSort(val);
+        } else {
+          if (window.S) window.S.sort = val;
+          if (typeof window.render === "function") window.render();
+        }
+      });
+      menu.appendChild(item);
+    });
+
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !wrap.classList.contains("is-open");
+      wrap.classList.toggle("is-open", willOpen);
+      trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+
+    if (!window.__M_SORT_OUTSIDE__) {
+      window.__M_SORT_OUTSIDE__ = true;
+      document.addEventListener("click", () => {
+        document.querySelectorAll(".m-sort-select-wrap.is-open").forEach((el) => {
+          el.classList.remove("is-open");
+          const btn = el.querySelector(".m-sort-select");
+          if (btn) btn.setAttribute("aria-expanded", "false");
+        });
+      });
+    }
+
+    wrap.appendChild(trigger);
+    wrap.appendChild(menu);
+
+    const sortLabel = sortBar.querySelector("span, b, label");
+    if (sortLabel) {
+      sortLabel.after(wrap);
+    } else {
+      sortBar.prepend(wrap);
+    }
+  }
 
   if (sortBar && sideChips && !root.querySelector(".rs > .m-active-filters")) {
     const strip = document.createElement("div");

@@ -146,12 +146,14 @@ export default function GetStartedPage() {
       if (role === "buyer") {
         if (isBuyerOnboarded && !forceEdit) {
           router.push("/buyer");
-        } else {
+        } else if (forceEdit) {
           router.push(
-            isBuyerPaymentPending && !forceEdit
+            isBuyerPaymentPending
               ? "/onboarding?role=buyer&step=4"
               : "/onboarding?role=buyer&step=1"
           );
+        } else {
+          router.push("/buyer/explore");
         }
         return;
       }

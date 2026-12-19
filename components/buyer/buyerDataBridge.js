@@ -4,6 +4,7 @@ import { fetchActiveCategories } from "@/services/categoryApi";
 import { clearAuthCookies, syncAuthCookies } from "@/services/sessionAuth";
 import {
   fetchMarketplaceProducts,
+  fetchMarketplaceProductById,
   fetchBuyerAccess,
   fetchBuyerSavedProducts,
   toggleBuyerSavedProduct,
@@ -13,6 +14,7 @@ import {
   submitProductReview,
   uploadReviewImage,
   recordBuyerQuantityAccess,
+  unlockBuyerSellerAccess,
 } from "@/services/buyerApi";
 import {
   createEnquiry,
@@ -313,6 +315,8 @@ export function createBuyerBackendBridge(navigate) {
     submitReview: submitProductReview,
     uploadReviewImage,
     recordQuantityAccess: recordBuyerQuantityAccess,
+    unlockSellerAccess: unlockBuyerSellerAccess,
     hasReviewAccessFromEnquiry,
+    fetchProductDetail: fetchMarketplaceProductById,
   };
 }
