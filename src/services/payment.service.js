@@ -19,13 +19,13 @@ const ensureBuyerTopupPlanExists = async () => {
   if (topupPlanEnsured) return;
   await planRepository.create({
     id: 'BUYER_TOPUP_10',
-    name: 'Additional 10 Seller Access Pack',
+    name: 'Additional 2 Seller Access Pack',
     role: 'BUYER',
-    priceInPaise: 1000,
+    priceInPaise: 200,
     currency: 'INR',
     durationDays: 365,
-    description: 'Unlock access to 10 additional verified Sellers on Ulavan Santhai.',
-    features: ['+10 unique Seller enquiry slots', 'No extra expiry penalty'],
+    description: 'Unlock access to 2 additional verified Sellers on Ulavan Santhai.',
+    features: ['+2 unique Seller enquiry slots', 'No extra expiry penalty'],
     isActive: true,
   });
   topupPlanEnsured = true;
@@ -41,7 +41,7 @@ const activateBuyerPlanAccess = async (userId, planId, paymentId = null) => {
   if (isTopup) {
     await buyerRepository.addExtraBuyerSellerSlots({
       buyerId: userId,
-      extraSlots: 10,
+      extraSlots: 2,
       paymentId,
       planId: 'BUYER_TOPUP_10',
     });

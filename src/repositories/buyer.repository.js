@@ -80,16 +80,15 @@ export const getBuyerAccessState = async (buyerId) => {
 
   const cycleTopups = planStartedAt
     ? topupPayments.filter((p) => {
-        const dt = p.paidAt || p.createdAt;
-        return dt && new Date(dt).getTime() >= planStartedAt.getTime();
-      })
+      const dt = p.paidAt || p.createdAt;
+      return dt && new Date(dt).getTime() >= planStartedAt.getTime();
+    })
     : topupPayments;
 
-  const expectedMinimumLimit = 10 + cycleTopups.length * 10;
-  let sellerSlotsLimit = Number(profile?.sellerSlotsLimit || 10);
+  const expectedMinimumLimit = 10 + cycleTopups.length * 2;
+  let sellerSlotsLimit = expectedMinimumLimit;
 
-  if (sellerSlotsLimit < expectedMinimumLimit) {
-    sellerSlotsLimit = expectedMinimumLimit;
+  if (Number(profile?.sellerSlotsLimit || 10) !== expectedMinimumLimit) {
     if (profile) {
       await db
         .update(buyerProfiles)
@@ -172,7 +171,7 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
 
   if (accessState.remainingSlots <= 0) {
     const error = new Error(
-      `You have used all ${accessState.sellerSlotsLimit} Seller access slots in your plan. Unlock +10 additional Sellers for ₹10.`
+      `You have used all ${accessState.sellerSlotsLimit} Seller access slots in your plan. Unlock +2 additional Sellers for ₹2.`
     );
     error.statusCode = 403;
     error.code = 'SELLER_SLOTS_EXHAUSTED';
@@ -412,10 +411,10 @@ export const recordPendingMoqUpgradeIfNeeded = async ({
     u === 'ton' || u === 'tons' || u === 'tonne'
       ? rawNum * 1000
       : u === 'quintal'
-      ? rawNum * 100
-      : u === 'g' || u === 'gram' || u === 'grams'
-      ? rawNum / 1000
-      : rawNum;
+        ? rawNum * 100
+        : u === 'g' || u === 'gram' || u === 'grams'
+          ? rawNum / 1000
+          : rawNum;
 
   if (qtyInKg <= 0) return null;
 
