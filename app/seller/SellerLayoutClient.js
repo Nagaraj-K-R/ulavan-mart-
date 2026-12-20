@@ -105,28 +105,28 @@ function SellerLayoutShell({ children }) {
           ...(userData || {}),
           sellerPaid: Boolean(
             existingSession?.sellerPaid ||
-              userData?.sellerPaid ||
-              sellerObj?.paymentConfirmed ||
-              sellerObj?.sellerPaid
+            userData?.sellerPaid ||
+            sellerObj?.paymentConfirmed ||
+            sellerObj?.sellerPaid
           ),
           sellerApproved: Boolean(
             existingSession?.sellerApproved ||
-              userData?.sellerApproved ||
-              sellerObj?.sellerApproved
+            userData?.sellerApproved ||
+            sellerObj?.sellerApproved
           ),
           sellerOnboarded: Boolean(
             existingSession?.sellerOnboarded ||
-              userData?.sellerOnboarded ||
-              sellerObj
+            userData?.sellerOnboarded ||
+            sellerObj
           ),
           ...(resolvedSellerStatus ? { sellerStatus: resolvedSellerStatus } : {}),
           ...(sellerObj && typeof sellerObj === "object"
             ? {
-                sellerData: {
-                  ...(userData?.sellerData || {}),
-                  ...sellerObj,
-                },
-              }
+              sellerData: {
+                ...(userData?.sellerData || {}),
+                ...sellerObj,
+              },
+            }
             : {}),
         };
         setLiveUser(merged);
