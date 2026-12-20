@@ -114,3 +114,158 @@
     transform: none !important;
   }
 }
+
+/* Mobile-only landing hero matching img2 */
+@media (max-width: 640px) {
+  .reference-home .reference-toggle {
+    width: 42px;
+    height: 42px;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    font-size: 0 !important;
+    gap: 0 !important;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .reference-home .reference-toggle span {
+    font-size: 19px;
+    line-height: 1;
+  }
+
+  .reference-home .grass-hero {
+    display: flex;
+    flex-direction: column;
+    background: #24180F;
+  }
+
+  .reference-home .grass-visual {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 690px !important;
+    z-index: 0;
+  }
+
+  .reference-home .grass-visual img {
+    object-fit: cover;
+    object-position: center bottom !important;
+  }
+
+  .reference-home .grass-visual::after {
+    background: linear-gradient(
+      to bottom,
+      rgba(227, 242, 253, 0.35) 0%,
+      rgba(227, 242, 253, 0.12) 40%,
+      rgba(0, 0, 0, 0.08) 78%,
+      rgba(36, 24, 15, 0.92) 100%
+    ) !important;
+  }
+
+  .reference-home .grass-intro {
+    position: relative;
+    z-index: 2;
+    height: auto !important;
+    min-height: 675px;
+    padding: 114px 22px 48px !important;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .reference-home .grass-intro .eyebrow {
+    font-size: 7.5px !important;
+    letter-spacing: 0.9px !important;
+    margin-bottom: 18px !important;
+  }
+
+  .reference-home .grass-intro h1 {
+    font-size: 40px !important;
+    line-height: 1.12 !important;
+    letter-spacing: -1.5px !important;
+    margin: 6px 0 22px !important;
+    max-width: 340px;
+  }
+
+  .reference-home .grass-intro h1 em {
+    color: #1B5E20 !important;
+  }
+
+  .reference-home .grass-intro .lead {
+    font-size: 14.5px !important;
+    line-height: 1.65 !important;
+    color: #18281D !important;
+    max-width: 340px !important;
+    font-weight: 500;
+  }
+
+  .reference-home .grass-intro .actions {
+    width: 100%;
+    max-width: 340px;
+    display: flex;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 14px !important;
+    margin-top: 34px !important;
+  }
+
+  .reference-home .grass-intro .btn {
+    width: 100%;
+    justify-content: center;
+    padding: 15px 24px !important;
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    border-radius: 999px !important;
+    gap: 8px !important;
+    background: #1B5E20 !important;
+    color: #FFFFFF !important;
+    border: 0 !important;
+    box-shadow: 0 6px 18px rgba(17, 60, 32, 0.25);
+  }
+
+  .reference-home .grass-intro .btn.secondary {
+    background: #FFFFFF !important;
+    color: #164A2C !important;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  }
+
+  .reference-home .grass-scroll {
+    margin-top: 30px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #E2F1DC !important;
+    gap: 10px !important;
+  }
+
+  .reference-home .grass-scroll span {
+    border-color: rgba(226, 241, 220, 0.65) !important;
+    color: #E2F1DC !important;
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  .reference-home .soil-story {
+    position: relative;
+    z-index: 2;
+    background: #24180F;
+    padding: 34px 20px 42px !important;
+    min-height: auto !important;
+  }
+
+  .reference-home .soil-story::before {
+    background: #24180F !important;
+  }
+
+  .reference-home .soil-title {
+    padding-bottom: 22px;
+    border-bottom: 1px solid rgba(188, 156, 108, 0.35);
+    margin-bottom: 6px;
+  }
+
+  .reference-home .soil-steps li:first-child {
+    border-top: 0 !important;
+    padding-top: 10px !important;
+  }
+}

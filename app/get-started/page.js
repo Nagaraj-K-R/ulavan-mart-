@@ -315,11 +315,11 @@ export default function GetStartedPage() {
               onClick={() => handleSelectRole(card.role)}
               className={`group bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-200/90 sm:border-2 shadow-xs sm:shadow-sm hover:shadow-xl ${card.borderAccent} transition-all duration-300 flex flex-col cursor-pointer hover:-translate-y-1 relative`}
             >
-              {/* Active Plan / Verification / Popular Badge (Desktop only on image; moved below photo on mobile so face is never covered) */}
+              {/* Active Plan / Verification / Popular Badge */}
               {card.isOnboarded ? (
-                <div className="hidden sm:block absolute sm:top-4 sm:right-4 z-20">
+                <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-white text-[11px] font-bold shadow-md tracking-wide ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-white text-[10px] sm:text-[11px] font-bold shadow-md tracking-wide ${
                       card.role === "seller" && !card.isApproved
                         ? card.isRejected
                           ? "bg-red-600"
@@ -332,19 +332,21 @@ export default function GetStartedPage() {
                       ? card.isRejected
                         ? "Verification Declined"
                         : "Under Admin Verification"
-                      : "Verified Plan Active"}
+                      : card.role === "seller" && card.isPaymentRequested
+                        ? "Payment Requested"
+                        : "Verified Plan Active"}
                   </span>
                 </div>
               ) : card.popularBadge ? (
-                <div className="hidden sm:block absolute sm:top-4 sm:right-4 z-20">
-                  <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#174B35] text-white text-[11px] font-bold shadow-md tracking-wide">
+                <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20">
+                  <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#174B35] text-white text-[10px] sm:text-[11px] font-bold shadow-md tracking-wide">
                     {card.popularBadge}
                   </span>
                 </div>
               ) : null}
 
               {/* Large Image Header */}
-              <div className="relative aspect-[16/10] sm:aspect-[16/11] w-full overflow-hidden bg-gray-100">
+              <div className="relative aspect-[16/11] w-full overflow-hidden bg-gray-100">
                 <Image
                   src={card.image}
                   alt={card.alt}
@@ -355,7 +357,7 @@ export default function GetStartedPage() {
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
                 <div className="absolute bottom-3 left-3.5 right-3.5 sm:bottom-3.5 sm:left-4 sm:right-4 text-white">
-                  <span className="hidden sm:block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+                  <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-200">
                     {card.badge}
                   </span>
                   <div className="flex items-baseline justify-between mt-0.5">
@@ -367,40 +369,9 @@ export default function GetStartedPage() {
               </div>
 
               {/* Content Body */}
-              <div className="p-4 sm:p-6 lg:p-7 flex-1 flex flex-col justify-between">
+              <div className="p-5 sm:p-6 lg:p-7 flex-1 flex flex-col justify-between">
                 <div>
-                  {/* Mobile-Only Status & Role Badge Bar (Neatly placed below photo so image is never obstructed) */}
-                  <div className="sm:hidden flex items-center justify-between gap-2 mb-3">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#174B35] bg-[#E8F0E3] px-2.5 py-1 rounded-lg border border-[#729B59]/30">
-                      {card.badge}
-                    </span>
-                    {card.isOnboarded ? (
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-white text-[10px] font-bold shadow-2xs tracking-wide shrink-0 ${
-                          card.role === "seller" && !card.isApproved
-                            ? card.isRejected
-                              ? "bg-red-600"
-                              : "bg-amber-500"
-                            : "bg-emerald-600"
-                        }`}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                        {card.role === "seller" && !card.isApproved
-                          ? card.isRejected
-                            ? "Verification Declined"
-                            : "Under Admin Verification"
-                          : card.role === "seller" && card.isPaymentRequested
-                            ? "Payment Requested"
-                            : "Verified Plan Active"}
-                      </span>
-                    ) : card.popularBadge ? (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#174B35] text-white text-[10px] font-bold shadow-2xs tracking-wide shrink-0">
-                        {card.popularBadge}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-gray-600 mb-3.5 sm:mb-5 leading-relaxed min-h-0 sm:min-h-[38px]">
+                  <p className="text-xs sm:text-sm text-gray-600 mb-4 sm:mb-5 leading-relaxed min-h-0 sm:min-h-[38px]">
                     {card.tagline}
                   </p>
 

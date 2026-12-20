@@ -10924,13 +10924,221 @@ footer .in {
   .rs .rh b {
     display: block !important;
     font-size: 19px !important;
-    margin-bottom: 3px !important;
+    margin-bottom: 0 !important;
   }
 
   .rs .rh span,
   .rs .rh small {
-    font-size: 12.5px !important;
+    display: none !important;
+  }
+
+  /* Compact mobile sizing for Saved Products & Notifications (img1, img2) */
+  .pibi-page-head {
+    padding: 14px 14px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .pibi-page-head h2 {
+    font-size: 16.5px !important;
+    line-height: 1.25 !important;
+  }
+
+  .pibi-page-head p {
+    font-size: 12px !important;
     line-height: 1.4 !important;
+    margin-top: 3px !important;
+  }
+
+  .pibi-empty-card {
+    padding: 24px 16px !important;
+    border-radius: 14px !important;
+  }
+
+  .pibi-empty-card > div:first-child {
+    width: 44px !important;
+    height: 44px !important;
+    margin-bottom: 10px !important;
+    font-size: 20px !important;
+  }
+
+  .pibi-empty-card h3 {
+    font-size: 15.5px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .pibi-empty-card p {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    margin-bottom: 14px !important;
+  }
+
+  .pibi-page-head .btn-primary-green,
+  .pibi-page-head .btn-secondary-green,
+  .pibi-empty-card .btn-primary-green,
+  .pibi-empty-card .btn-secondary-green {
+    padding: 8px 16px !important;
+    font-size: 12px !important;
+    border-radius: 999px !important;
+  }
+
+  .pibi-notif-card {
+    padding: 12px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
+  }
+
+  .pibi-notif-card b {
+    font-size: 13px !important;
+  }
+
+  .pibi-notif-card p {
+    font-size: 12px !important;
+  }
+
+  /* Compact mobile sizing for Plan & payments, Terms, Help & FAQs, and Profile */
+  #v:has(.mtr):has(.stats) h1,
+  #v:has(> .card > ol):not(:has(.mtr)) h1,
+  #v:has(> .card > details) h1 {
+    font-size: 18px !important;
+    margin: 4px 0 2px !important;
+  }
+
+  #v:has(.mtr):has(.stats) .sub,
+  #v:has(> .card > ol):not(:has(.mtr)) .sub,
+  #v:has(> .card > details) .sub {
+    font-size: 11.5px !important;
+    margin: 0 0 12px !important;
+  }
+
+  #v:has(.mtr):has(.stats) .card {
+    padding: 14px !important;
+    border-radius: 14px !important;
+    margin-bottom: 12px !important;
+  }
+
+  #v:has(.mtr):has(.stats) .stats {
+    gap: 8px !important;
+    margin-bottom: 12px !important;
+  }
+
+  #v:has(.mtr):has(.stats) .stats .card {
+    padding: 12px !important;
+    border-radius: 12px !important;
+    font-size: 11.5px !important;
+    gap: 4px !important;
+  }
+
+  #v:has(.mtr):has(.stats) .stats .card b {
+    font-size: 18px !important;
+  }
+
+  #v:has(.mtr):has(.stats) .btn.pr {
+    padding: 8px 14px !important;
+    font-size: 12px !important;
+    border-radius: 999px !important;
+  }
+
+  #v:has(.mtr):has(.stats) .mtr {
+    height: 7px !important;
+    margin: 10px 0 8px !important;
+  }
+
+  #v:has(.mtr):has(.stats) table th {
+    font-size: 11px !important;
+    padding: 8px 6px !important;
+  }
+
+  #v:has(.mtr):has(.stats) table td {
+    font-size: 11.5px !important;
+    padding: 10px 6px !important;
+  }
+
+  #v:has(.mtr):has(.stats),
+  #v:has(> .card > ol):not(:has(.mtr)),
+  #v:has(> .card > details),
+  .pibi-profile-wrap {
+    max-width: 100% !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+
+  #v:has(> .card > ol):not(:has(.mtr))>.card,
+  #v:has(> .card > details)>.card {
+    padding: 14px 16px !important;
+    border-radius: 14px !important;
+    margin-bottom: 14px !important;
+  }
+
+  #v:has(> .card > ol):not(:has(.mtr))>.card ol {
+    padding-left: 16px !important;
+  }
+
+  #v:has(> .card > ol):not(:has(.mtr))>.card li {
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    padding: 8px 0 !important;
+  }
+
+  #v:has(> .card > details)>.card summary {
+    font-size: 12.5px !important;
+    padding: 10px 0 !important;
+  }
+
+  #v:has(> .card > details)>.card details p {
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+  }
+
+  .pibi-profile-hero {
+    padding: 14px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
+  }
+
+  .pibi-profile-wrap .pibi-profile-avatar {
+    width: 42px !important;
+    height: 42px !important;
+    font-size: 15px !important;
+  }
+
+  .pibi-profile-hero h2 {
+    font-size: 16px !important;
+  }
+
+  .pibi-profile-hero p {
+    font-size: 11.5px !important;
+  }
+
+  .pibi-profile-wrap .btn-primary-green,
+  .pibi-profile-wrap .btn-secondary-green,
+  .pibi-profile-wrap .btn {
+    padding: 7px 10px !important;
+    font-size: 11px !important;
+    border-radius: 10px !important;
+  }
+
+  .pibi-profile-card {
+    padding: 14px !important;
+    border-radius: 14px !important;
+  }
+
+  .pibi-profile-card h3 {
+    font-size: 14.5px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .pibi-profile-card label {
+    font-size: 11.5px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .pibi-profile-card input,
+  .pibi-profile-card select {
+    padding: 8px 11px !important;
+    font-size: 12.5px !important;
+    border-radius: 10px !important;
   }
 
   .rs .so {
@@ -11930,13 +12138,176 @@ footer .in {
   border-color: #b7c6af;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
+  #hd.pre-onboard-hd {
+    padding: 0 10px !important;
+  }
 
-  .pibi-pre-get-started,
-  .pibi-pre-logout {
-    height: 34px;
-    padding: 0 12px;
-    font-size: 12px;
+  #hd.pre-onboard-hd .h1 {
+    flex-wrap: nowrap !important;
+    height: 56px !important;
+    min-height: 56px !important;
+    padding: 6px 0 !important;
+    gap: 6px !important;
+    justify-content: flex-start !important;
+  }
+
+  #hd.pre-onboard-hd .lgi {
+    order: 1 !important;
+    height: 28px !important;
+    width: auto !important;
+    flex-shrink: 0 !important;
+    margin-right: auto !important;
+  }
+
+  #hd.pre-onboard-hd .pibi-pre-tagline {
+    display: none !important;
+  }
+
+  #hd.pre-onboard-hd .loc2 {
+    order: 2 !important;
+    width: 34px !important;
+    min-width: 34px !important;
+    max-width: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    background: var(--lime) !important;
+    border: 0 !important;
+    color: #14452f !important;
+    display: inline-flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    flex: 0 0 34px !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    box-shadow: 0 2px 10px rgba(208, 244, 71, 0.45) !important;
+  }
+
+  #hd.pre-onboard-hd .loc2::before,
+  #hd.pre-onboard-hd .loc2::after,
+  #hd.pre-onboard-hd .loc2 b,
+  #hd.pre-onboard-hd .loc2 small,
+  #hd.pre-onboard-hd .loc2 span,
+  #hd.pre-onboard-hd .loc2 svg:not(:first-of-type),
+  #hd.pre-onboard-hd .loc2 > :not(:first-child) {
+    display: none !important;
+    content: none !important;
+  }
+
+  #hd.pre-onboard-hd .loc2 svg:first-of-type {
+    position: static !important;
+    display: block !important;
+    width: 17px !important;
+    height: 17px !important;
+    color: #14452f !important;
+    margin: 0 !important;
+    flex: none !important;
+  }
+
+  #hd.pre-onboard-hd .sb {
+    order: 3 !important;
+    position: relative !important;
+    width: 34px !important;
+    min-width: 34px !important;
+    max-width: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    margin-left: 0 !important;
+    border-radius: 999px !important;
+    background: var(--lime) !important;
+    border: 0 !important;
+    color: #14452f !important;
+    display: inline-flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    flex: 0 0 34px !important;
+    overflow: hidden !important;
+    box-shadow: 0 2px 10px rgba(208, 244, 71, 0.45) !important;
+  }
+
+  #hd.pre-onboard-hd .sb::before,
+  #hd.pre-onboard-hd .sb::after,
+  #hd.pre-onboard-hd .sb svg:not(:first-of-type) {
+    display: none !important;
+    content: none !important;
+  }
+
+  #hd.pre-onboard-hd .sb .sbx,
+  #hd.pre-onboard-hd .sb .si {
+    width: 100% !important;
+    height: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  #hd.pre-onboard-hd .sb .sbx > *:not(svg):not(input),
+  #hd.pre-onboard-hd .sb > *:not(svg):not(input):not(.sbx),
+  #hd.pre-onboard-hd .sb .x {
+    display: none !important;
+  }
+
+  #hd.pre-onboard-hd .sb svg:first-of-type {
+    position: absolute !important;
+    left: 50% !important;
+    top: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    display: block !important;
+    width: 17px !important;
+    height: 17px !important;
+    color: #14452f !important;
+    margin: 0 !important;
+    flex: none !important;
+    pointer-events: none !important;
+  }
+
+  #hd.pre-onboard-hd .sb input {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    opacity: 0 !important;
+    cursor: pointer !important;
+    padding: 0 !important;
+  }
+
+  #hd.pre-onboard-hd .pibi-pre-onboard-actions {
+    order: 4 !important;
+    gap: 6px !important;
+    flex-shrink: 0 !important;
+  }
+
+  #hd.pre-onboard-hd .pibi-pre-get-started {
+    height: 32px !important;
+    padding: 0 11px !important;
+    font-size: 11px !important;
+    background: #174B35 !important;
+    color: #FFFFFF !important;
+  }
+
+  #hd.pre-onboard-hd .pibi-pre-logout {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    border-radius: 50% !important;
+  }
+
+  #hd.pre-onboard-hd .pibi-pre-logout span {
+    display: none !important;
+  }
+
+  body:has(#hd.pre-onboard-hd) #bn2 {
+    display: none !important;
+  }
+
+  body:has(#hd.pre-onboard-hd) footer {
+    padding-bottom: 18px !important;
   }
 }
 
@@ -12410,8 +12781,9 @@ footer .in {
     overflow-y: auto;
     background: #ffffff !important;
     border: 1px solid #d6e8ca !important;
-    border-radius: 16px !important;
-    padding: 10px !important;
+    border-bottom: 0 !important;
+    border-radius: 16px 16px 0 0 !important;
+    padding: 12px 10px !important;
   }
 
   .pibi-enq-wrap.mob-chat-open .pibi-msg-row {
@@ -12452,10 +12824,12 @@ footer .in {
   }
 
   .pibi-enq-wrap.mob-chat-open .pibi-enq-reply {
-    background: #ffffff;
-    border-top: 1px solid #e6f0df;
-    padding: 10px 0 4px;
-    margin-top: 10px !important;
+    background: #ffffff !important;
+    border: 1px solid #d6e8ca !important;
+    border-top: 1px solid #e6f0df !important;
+    border-radius: 0 0 16px 16px !important;
+    padding: 10px !important;
+    margin-top: 0 !important;
     gap: 8px !important;
   }
 
@@ -12529,8 +12903,8 @@ footer .in {
     background: #ffffff !important;
   }
 
-  main {
-    padding-top: 62px !important;
+  main:has(#v) {
+    padding-top: 66px !important;
   }
 }
 

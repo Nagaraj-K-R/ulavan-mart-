@@ -43,7 +43,7 @@ export default function AudienceSection() {
             <div className={`audience-art ${card.suppliedFrame ? "audience-supplied-art" : ""}`}>
               {!card.suppliedFrame && <div className="audience-orbit" aria-hidden="true" />}
               <div className={card.suppliedFrame ? "audience-supplied-image" : "audience-circle"}><Image src={card.image} alt={card.alt} fill style={{objectPosition:card.imagePosition || "center"}} sizes="(max-width: 600px) 80vw, (max-width: 1023px) 45vw, 440px" className={card.suppliedFrame ? "object-contain" : "object-cover"} /></div>
-              {!card.embeddedCaption && <span className="audience-photo-caption">{card.categoryBadge}</span>}
+              <span className={`audience-photo-caption${card.embeddedCaption ? " audience-photo-caption-mob" : ""}`}>{card.categoryBadge}</span>
             </div>
           </article>)}
         </div>

@@ -133,12 +133,26 @@
    gap:24px;
    padding:28px clamp(12px, 6vw, 32px);
  }
- .works-demo-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
+ .works-demo-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
  .works-demo-tabs button {
+   width:100%;
+   height:64px;
+   min-height:64px;
    min-width:0;
-   padding-inline:2px;
+   padding:8px 3px;
+   gap:6px;
+   justify-content:center;
+   font-size:9.5px;
+   line-height:1.15;
+   border-radius:10px;
    text-align:center;
    overflow-wrap:anywhere;
+ }
+ .works-demo-tabs button span {
+   width:22px;
+   height:22px;
+   font-size:10px;
+   flex-shrink:0;
  }
  .works-journey { grid-template-columns:1fr; gap:24px; padding-left:25px; border-left:2px solid #b9cba5; margin-left:16px; }
  .works-milestone { height:0; }

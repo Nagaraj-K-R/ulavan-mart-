@@ -35,6 +35,7 @@
 .audience-row:hover .audience-circle img { transform:scale(1.04); }
 .audience-orbit { position:absolute; inset:0; border-radius:50%; border:1px dashed #afc893; background:#f1f5e9; }
 .audience-photo-caption { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); white-space:nowrap; padding:10px 20px; border-radius:999px; background:#174b35; color:white; font-size:11px; font-weight:700; box-shadow:0 5px 12px #174b351c; }
+.audience-photo-caption-mob { display:none; }
 
 /* Normal Row: Content from left (-36px), Art from right (+36px) */
 .audience-row:not(.audience-reverse) .audience-copy {
@@ -194,4 +195,5 @@
 .audience-copy .audience-action { margin-top:16px; }
 @media(max-width:600px) {
  .audience-row .audience-copy { padding:22px; border-radius:18px; }
+ .audience-photo-caption-mob { display:inline-block; bottom:2px; padding:11px 28px; min-width:165px; text-align:center; z-index:3; box-shadow:0 2px 6px #174b3518; }
 }

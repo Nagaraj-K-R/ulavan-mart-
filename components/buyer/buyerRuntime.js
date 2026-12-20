@@ -787,6 +787,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   var origNav = window.nav;
   window.nav = function () {
     if (typeof origNav === "function") origNav();
+    var sbMob = document.querySelector("#hd .sb");
+    var mobSearchBtnEl = document.getElementById("pibiMobSearchBtn");
+    if (sbMob && sbMob.classList.contains("mob-search-open") && S.page !== "discover") {
+      sbMob.classList.remove("mob-search-open");
+      if (mobSearchBtnEl) mobSearchBtnEl.classList.remove("on");
+    }
     var logoImg = document.querySelector("#hd .lgi");
     if (logoImg && logoImg.getAttribute("src") !== "/images/ulavan-mart-animated.gif") {
       logoImg.setAttribute("src", "/images/ulavan-mart-animated.gif");

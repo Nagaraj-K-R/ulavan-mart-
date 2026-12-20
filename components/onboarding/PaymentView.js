@@ -370,7 +370,7 @@ export default function PaymentView({
       {/* ======================================================== */}
       <div className="flex-1 w-full lg:h-full lg:overflow-y-auto pt-5 lg:pt-8 pb-10 lg:pb-36 px-4 sm:px-10 xl:px-16 flex flex-col lg:justify-between relative bg-transparent scroll-smooth">
         {/* Top Floating Actions: Home & Logout */}
-        <div className="mx-auto w-full max-w-2xl lg:max-w-none flex items-center justify-end gap-2.5 pb-4 lg:pb-6">
+        <div className={`mx-auto w-full max-w-2xl lg:max-w-none ${isUnlockMode ? "flex" : "hidden lg:flex"} items-center justify-end gap-2.5 pb-4 lg:pb-6`}>
           {isUnlockMode ? (
             <Link
               href="/seller/products/add"
@@ -382,7 +382,7 @@ export default function PaymentView({
             <button
               type="button"
               onClick={() => handleRoleToggle(isBuyer ? "seller" : "buyer")}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-xl text-[#174B35] bg-white/90 hover:bg-white border border-gray-200/90 transition-all duration-200 cursor-pointer shadow-2xs backdrop-blur-xs"
+              className="hidden lg:inline-flex px-3.5 py-1.5 text-xs font-semibold rounded-xl text-[#174B35] bg-white/90 hover:bg-white border border-gray-200/90 transition-all duration-200 cursor-pointer shadow-2xs backdrop-blur-xs"
             >
               View {isBuyer ? "Seller" : "Buyer"} Screen
             </button>

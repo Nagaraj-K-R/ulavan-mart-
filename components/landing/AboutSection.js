@@ -139,7 +139,7 @@ export default function AboutSection() {
               <div className="absolute -bottom-8 -left-8 w-64 h-64 rounded-full bg-[#174B35]/10 blur-xl -z-10 pointer-events-none" />
 
               {/* Main Image: Farming Community in Terraced Fields */}
-              <div className="relative rounded-3xl overflow-hidden shadow-xl border-4 border-white bg-white group aspect-[16/10]">
+              <div className="relative rounded-3xl overflow-hidden shadow-xl border-4 border-white bg-white group aspect-[16/10] max-sm:mr-4">
                 <Image
                   src="/images/photographs/paddy-planting-supplied.png"
                   alt="Farmers planting rice seedlings together in a paddy field"

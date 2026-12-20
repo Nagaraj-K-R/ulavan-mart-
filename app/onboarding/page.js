@@ -2592,7 +2592,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       {/* ======================================================== */}
       {/* RIGHT PANEL: Form Controls on Shared Nature BG         */}
       {/* ======================================================== */}
-      <div ref={rightPanelRef} className="flex-1 w-full lg:h-full lg:overflow-y-auto pt-5 lg:pt-8 pb-10 lg:pb-36 px-4 sm:px-10 xl:px-16 flex flex-col lg:justify-between relative bg-transparent scroll-smooth">
+      <div ref={rightPanelRef} className="flex-1 w-full lg:h-full lg:overflow-y-auto pt-4 sm:pt-6 lg:pt-8 pb-8 lg:pb-36 px-3.5 sm:px-10 xl:px-16 flex flex-col lg:justify-between relative bg-transparent scroll-smooth">
         {/* Top Floating Actions: Home, Logout & User Avatar */}
         <div className="hidden lg:flex items-center justify-end gap-2.5 pb-6">
           {isUnlockMode && (
@@ -2672,14 +2672,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {currentStep === 1 && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Header with User Icon Badge matching reference image */}
-              <div className="flex items-start gap-3.5">
-                <div className="w-11 h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                   </svg>
                 </div>
-                <div>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight">
+                <div className="min-w-0">
+                  <h2 className="text-xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight leading-snug">
                     {role === "buyer"
                       ? "Buyer profile"
                       : isUnlockMode
@@ -2701,7 +2701,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 <div className="space-y-6">
                   {/* Dynamic Searchable Buyer Classification Dropdown (scales cleanly for any number of Admin categories) */}
                   <div className="relative">
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
                       <label htmlFor="buyer-classification" className="block text-sm font-bold text-gray-800">
                         Buyer Classification <span className="text-red-500">*</span>
                       </label>
@@ -3663,7 +3663,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 </button>
                 <Link
                   href={isUnlockMode ? "/seller/products/add" : "/get-started"}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] sm:border sm:border-gray-200 sm:bg-white"
+                  className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35]"
                 >
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10 5-7 7 7 7M3 12h18" />
@@ -3680,14 +3680,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {effectiveCurrentStep === 2 && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Header with Document Badge */}
-              <div className="flex items-start gap-3.5">
-                <div className="w-11 h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                 </div>
-                <div>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight">
+                <div className="min-w-0">
+                  <h2 className="text-xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight leading-snug">
                     {activeDocRulesMap.size === 0
                       ? "Verification Documents (Not Required)"
                       : Array.from(activeDocRulesMap.values()).some(Boolean)
@@ -3925,7 +3925,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                   <button
                     type="button"
                     onClick={() => handleStepClick(1)}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] sm:border sm:border-gray-200 sm:bg-white"
+                    className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35]"
                   >
                     <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10 5-7 7 7 7M3 12h18" />
@@ -3944,14 +3944,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {effectiveCurrentStep === 3 && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Header with Profile Icon Badge */}
-              <div className="flex items-start gap-3.5">
-                <div className="w-11 h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
-                  <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                   </svg>
                 </div>
-                <div>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight">
+                <div className="min-w-0">
+                  <h2 className="text-xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight leading-snug">
                     Review &amp; Finalize Registration
                   </h2>
                   <p className="text-xs sm:text-sm font-medium text-gray-600 mt-1">
@@ -3963,7 +3963,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               <div className="space-y-4">
                 {/* Account Credentials Card (Buyer only) */}
                 {role !== "seller" && (
-                  <div className="p-5 sm:p-6 rounded-3xl bg-white border border-gray-200/80 shadow-2xs space-y-4">
+                  <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-white border border-gray-200/80 shadow-2xs space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-gray-100">
                       <span className="text-sm sm:text-base font-bold text-gray-900">
                         Account credentials
@@ -4365,7 +4365,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 <button
                   type="button"
                   onClick={() => handleStepClick(hasRequiredDocuments ? 2 : 1)}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] sm:border sm:border-gray-200 sm:bg-white cursor-pointer"
+                  className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] cursor-pointer"
                 >
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10 5-7 7 7 7M3 12h18" />
@@ -4382,24 +4382,24 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {currentStep === 4 && !isUnlockMode && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Stage Header matching Steps 1-3 */}
-              <div className="flex items-start gap-3.5">
-                <div className="w-11 h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#174B35] text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
                   {isSellerStep4Approved ? (
-                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 13l4 4L19 7" />
                     </svg>
                   ) : isSellerStep4Declined ? (
-                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M6 18L18 6M6 6l12 12" />
                     </svg>
                   ) : (
-                    <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
                     </svg>
                   )}
                 </div>
-                <div>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight">
+                <div className="min-w-0">
+                  <h2 className="text-xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight leading-snug">
                     {isSellerStep4Approved
                       ? "Admin Approval Complete!"
                       : isSellerStep4Declined
@@ -4418,7 +4418,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
               {/* Status Banner Card */}
               <div
-                className={`rounded-3xl p-5 border shadow-2xs space-y-4 ${isSellerStep4Approved
+                className={`rounded-2xl sm:rounded-3xl p-4 sm:p-5 border shadow-2xs space-y-4 ${isSellerStep4Approved
                     ? "bg-[#EDF7EE] border-[#CBE5D0]"
                     : isSellerStep4Declined
                       ? "bg-red-50 border-red-200"
@@ -4592,7 +4592,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
                 <Link
                   href="/get-started"
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] sm:border sm:border-gray-200 sm:bg-white"
+                  className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf]"
                 >
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10 5-7 7 7 7M3 12h18" />
