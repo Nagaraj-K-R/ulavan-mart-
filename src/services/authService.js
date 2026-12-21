@@ -348,11 +348,133 @@ export const fetchLiveUser = async (tokenOverride) => {
   }
 };
 
+export const requestForgotPasswordOtp = async (email) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) {
+    return { success: false, message: 'Email address is required.' };
+  }
+  const baseUrl = getBaseUrl();
+  try {
+    const response = await requestWithTimeout(`${baseUrl}${API_ENDPOINTS.FORGOT_PASSWORD}`, {
+      method: 'POST',
+      body: JSON.stringify({ email: cleanEmail }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.success === false) {
+      return {
+        success: false,
+        message: data?.message || data?.error || 'Could not send reset code.',
+      };
+    }
+    return {
+      success: true,
+      message:
+        data.message ||
+        'If an account exists for this email, a 6-digit reset code has been sent.',
+    };
+  } catch (err) {
+    return {
+      success: false,
+      message: err.message || 'Network error while requesting password reset.',
+    };
+  }
+};
+
+export const resetPasswordWithOtp = async ({ email, code, newPassword }) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanCode = String(code || '').replace(/\D/g, '').trim();
+  if (!cleanEmail || cleanCode.length !== 6) {
+    return { success: false, message: 'Please enter the 6-digit verification code.' };
+  }
+  if (!newPassword || newPassword.length < 8) {
+    return { success: false, message: 'New password must be at least 8 characters long.' };
+  }
+  const baseUrl = getBaseUrl();
+  try {
+    const response = await requestWithTimeout(`${baseUrl}${API_ENDPOINTS.RESET_PASSWORD}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        email: cleanEmail,
+        code: cleanCode,
+        otp: cleanCode,
+        newPassword,
+      }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.success === false) {
+      return {
+        success: false,
+        message: data?.message || data?.error || 'Could not reset password.',
+      };
+    }
+    return {
+      success: true,
+      message: data.message || 'Password updated successfully! You can now sign in.',
+    };
+  } catch (err) {
+    return {
+      success: false,
+      message: err.message || 'Network error while resetting password.',
+    };
+  }
+};
+
+export const changeAccountPassword = async (
+  { currentPassword, newPassword, confirmPassword },
+  tokenOverride
+) => {
+  const token = tokenOverride || sessionCache.token;
+  if (!token) {
+    return { success: false, message: 'Please sign in again to change your password.' };
+  }
+  const baseUrl = getBaseUrl();
+  const endpoints = [
+    `${baseUrl}${API_ENDPOINTS.SELLER_CHANGE_PASSWORD}`,
+    `${baseUrl}${API_ENDPOINTS.CHANGE_PASSWORD}`,
+  ];
+
+  let lastMessage = 'Unable to change password. Please verify your current password.';
+  for (const endpoint of endpoints) {
+    try {
+      const response = await requestWithTimeout(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword: confirmPassword ?? newPassword,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (response.ok && data && data.success !== false) {
+        return {
+          success: true,
+          message: data.message || 'Password updated successfully.',
+        };
+      }
+      if (data?.message || data?.error) {
+        lastMessage = data.message || data.error;
+      }
+      if (response.status !== 404 && response.status !== 405) {
+        break;
+      }
+    } catch (err) {
+      lastMessage = err.message || lastMessage;
+    }
+  }
+  return { success: false, message: lastMessage };
+};
+
 export default {
   loginUser,
   registerUser,
   verifyEmailOtp,
   resendEmailOtp,
+  requestForgotPasswordOtp,
+  resetPasswordWithOtp,
+  changeAccountPassword,
   fetchLiveUser,
   getSessionCache,
   clearSessionCache,

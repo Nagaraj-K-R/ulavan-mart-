@@ -82,6 +82,14 @@ export const API_ENDPOINTS = {
   REGISTER: '/api/auth/register',
   VERIFY_OTP: '/api/auth/email/verify',
   RESEND_OTP: '/api/auth/email/resend',
+  FORGOT_PASSWORD: '/api/auth/forgot-password',
+  RESET_PASSWORD: '/api/auth/reset-password',
+  CHANGE_PASSWORD: '/api/auth/change-password',
+
+  // Buyer & Seller Marketplace Endpoints
+  SELLER_CHANGE_PASSWORD: '/api/v1/seller/change-password',
+  BUYER_QUANTITY_ACCESS: '/api/v1/buyer/quantity-access',
+  PAYMENT_PLANS: '/api/v1/payments/plans',
 
   // User onboarding status / profile check (from backend branch: src/routes/user.routes.js)
   USER_ME: '/api/v1/user/me',

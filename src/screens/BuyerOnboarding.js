@@ -19,7 +19,15 @@ import {
   resolveSellerVerificationDocuments,
 } from '../services/categorySyncService';
 import { sellerPlan } from '../services/sellerOnboarding';
-import { saveSellerUploadedDocsCache } from '../services/sellerPortalApi';
+import {
+  fetchLiveMembershipPlans,
+  saveSellerUploadedDocsCache,
+} from '../services/sellerPortalApi';
+import {
+  INDIAN_STATES,
+  getDistrictOptions,
+  findStateForDistrict,
+} from '../utils/indiaLocations';
 
 const STEP_ICONS = [
   require('../../assets/images/onboarding-step-1.png'),
@@ -30,16 +38,6 @@ const STEP_ICONS = [
 ];
 
 const steps = ['Profile', 'Documents', 'Review', 'Approval', 'Payment'];
-const districts = [
-  'Ariyalur', 'Chengalpattu', 'Chennai', 'Coimbatore', 'Cuddalore',
-  'Dharmapuri', 'Dindigul', 'Erode', 'Kallakurichi', 'Kanchipuram',
-  'Kanyakumari', 'Karur', 'Krishnagiri', 'Madurai', 'Mayiladuthurai',
-  'Nagapattinam', 'Namakkal', 'Nilgiris', 'Perambalur', 'Pudukkottai',
-  'Ramanathapuram', 'Ranipet', 'Salem', 'Sivaganga', 'Tenkasi',
-  'Thanjavur', 'Theni', 'Thoothukudi', 'Tiruchirappalli', 'Tirunelveli',
-  'Tirupathur', 'Tiruppur', 'Tiruvallur', 'Tiruvannamalai', 'Tiruvarur',
-  'Vellore', 'Viluppuram', 'Virudhunagar'
-];
 const types = ['Individual', 'Business', 'Manufacturer', 'Reseller', 'Other'];
 const proofs = [
   ['Identity Proof (Aadhaar Card / Voter ID / PAN)', 'Government identity proof of the account owner or registered business.', 'ID_PROOF'],
@@ -78,7 +76,7 @@ function Action({ children, onPress, secondary, disabled }) {
   );
 }
 
-function Field({ label, value, onChangeText, placeholder, numeric, required, select }) {
+function Field({ label, value, onChangeText, placeholder, numeric, maxLength, required, select }) {
   return (
     <View style={s.field}>
       <Text style={s.label}>
@@ -87,7 +85,9 @@ function Field({ label, value, onChangeText, placeholder, numeric, required, sel
       </Text>
       {select ? (
         <Pressable style={[s.input, s.row]} accessibilityRole="button" accessibilityLabel={label} onPress={select}>
-          <Text style={s.value}>{value || 'Select an option'}</Text>
+          <Text style={[s.value, !value && { color: '#85909c' }]}>
+            {value || placeholder || 'Select an option'}
+          </Text>
           <Text style={s.chevron}>⌄</Text>
         </Pressable>
       ) : (
@@ -99,7 +99,7 @@ function Field({ label, value, onChangeText, placeholder, numeric, required, sel
           placeholderTextColor="#85909c"
           placeholder={placeholder}
           keyboardType={numeric ? 'number-pad' : 'default'}
-          maxLength={numeric ? 6 : undefined}
+          maxLength={maxLength ?? (numeric ? 6 : undefined)}
         />
       )}
     </View>
@@ -213,8 +213,8 @@ function getClassificationReviewRows({
   complianceQuestions = [],
   answers = {},
 }) {
-  const locationLabel = isSeller ? 'Farm / Unit Location' : 'Operating District';
-  const locationValue = `${profile.district || 'Tamil Nadu'}, Tamil Nadu`;
+  const locationLabel = isSeller ? 'Farm / Unit Location' : 'Operating Location';
+  const locationValue = [profile.district, profile.state].filter(Boolean).join(', ') || '—';
   const addressParts = [profile.address, profile.city, profile.pinCode].filter(Boolean);
   const rows = [];
 
@@ -258,6 +258,11 @@ function getClassificationReviewRows({
     }
   }
 
+  rows.push({
+    label: 'Aadhaar Number',
+    value: profile.aadhaarNumber || '—',
+    icon: 'card',
+  });
   rows.push({ label: locationLabel, value: locationValue, icon: 'pin' });
   if (addressParts.length > 0) {
     rows.push({ label: 'Street Address', value: addressParts.join(', '), icon: 'home' });
@@ -269,6 +274,7 @@ export default function BuyerOnboarding({
   user,
   token,
   isSeller = false,
+  initialStep = 1,
   unlockCategory = null,
   isUnlockMode = false,
   onChangeRole,
@@ -276,8 +282,19 @@ export default function BuyerOnboarding({
   onLogout,
   onComplete,
 }) {
+  const initialApproved = !isUnlockMode && Boolean(isSeller ? user?.sellerApproved : user?.buyerApproved);
   const initialOnboarded = !isUnlockMode && Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded);
-  const [step, setStep] = useState(initialOnboarded ? 3 : 0);
+  const resolvedStartStep = (() => {
+    const reqStep = Number(initialStep || 1);
+    if (reqStep >= 1 && reqStep <= 5 && reqStep > 1) {
+      return Math.min(4, Math.max(0, reqStep - 1));
+    }
+    if (initialApproved) return 4;
+    if (initialOnboarded) return 3;
+    return 0;
+  })();
+  const [step, setStep] = useState(resolvedStartStep);
+  const [livePlanPrices, setLivePlanPrices] = useState({ sellerAnnual: 365, buyerAnnual: 365 });
   const [approvalInfo, setApprovalInfo] = useState({
     onboarded: Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded),
     approved: Boolean(isSeller ? user?.sellerApproved : user?.buyerApproved),
@@ -287,16 +304,30 @@ export default function BuyerOnboarding({
     categoryRequest: null,
     refreshing: false,
   });
+  const initialDistrict =
+    (isSeller ? user?.sellerData?.district : user?.buyerData?.district) || '';
+  const initialState =
+    (isSeller ? user?.sellerData?.state : user?.buyerData?.state) ||
+    findStateForDistrict(initialDistrict) ||
+    '';
   const [profile, setProfile] = useState({
     name: user?.name || '',
     email: user?.email || '',
     mobile: user?.mobile || '',
-    buyerType: 'Individual',
+    aadhaarNumber:
+      (isSeller ? user?.sellerData?.aadhaarNumber : user?.buyerData?.aadhaarNumber) ||
+      user?.aadhaarNumber ||
+      '',
+    buyerType: user?.buyerData?.buyerType || 'Individual',
     sellerType: user?.sellerData?.sellerType || '',
-    address: user?.sellerData?.farmAddress || '',
-    district: isSeller ? (user?.sellerData?.district || '') : 'Coimbatore',
-    city: isSeller ? (user?.sellerData?.village || '') : '',
-    pinCode: isSeller ? (user?.sellerData?.pinCode || '') : '',
+    address:
+      (isSeller ? user?.sellerData?.farmAddress : user?.buyerData?.address) || '',
+    state: initialState,
+    district: initialDistrict,
+    city:
+      (isSeller ? user?.sellerData?.village : user?.buyerData?.city) || '',
+    pinCode:
+      (isSeller ? user?.sellerData?.pinCode : user?.buyerData?.pinCode) || '',
   });
   const [sellerBusinessName, setSellerBusinessName] = useState(
     user?.sellerData?.farmerFarmName ||
@@ -327,6 +358,7 @@ export default function BuyerOnboarding({
   const [uploadingDocs, setUploadingDocs] = useState({});
   const [certified, setCertified] = useState(false);
   const [selector, setSelector] = useState(null);
+  const [selectorSearch, setSelectorSearch] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState(null);
@@ -338,6 +370,19 @@ export default function BuyerOnboarding({
   const scroller = useRef(null);
 
   const activeToken = token || getSessionCache()?.token || null;
+
+  useEffect(() => {
+    fetchLiveMembershipPlans(activeToken)
+      .then((res) => {
+        if (res?.success) {
+          setLivePlanPrices({
+            sellerAnnual: res.sellerAnnual || 365,
+            buyerAnnual: res.buyerAnnual || 365,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [activeToken]);
   const draftStorageKey = `@ulavan_onboarding_draft_v1_${isSeller ? 'seller' : 'buyer'}_${String(
     user?.id || user?.email || 'guest'
   ).toLowerCase()}`;
@@ -445,10 +490,28 @@ export default function BuyerOnboarding({
         );
 
         if (localDraft || hasRemoteData) {
+          const restoredDistrict =
+            localDraft?.profile?.district ||
+            remoteRoleData?.district ||
+            profile.district;
+          const restoredState =
+            localDraft?.profile?.state ||
+            remoteRoleData?.state ||
+            findStateForDistrict(restoredDistrict) ||
+            profile.state;
           const mergedProfile = {
             name: localDraft?.profile?.name || remoteUser?.name || profile.name,
             email: localDraft?.profile?.email || remoteUser?.email || profile.email,
             mobile: localDraft?.profile?.mobile || remoteUser?.mobile || profile.mobile,
+            aadhaarNumber: String(
+              localDraft?.profile?.aadhaarNumber ||
+                remoteRoleData?.aadhaarNumber ||
+                remoteUser?.aadhaarNumber ||
+                profile.aadhaarNumber ||
+                ''
+            )
+              .replace(/\D/g, '')
+              .slice(0, 12),
             buyerType:
               localDraft?.profile?.buyerType ||
               remoteRoleData?.buyerType ||
@@ -462,10 +525,8 @@ export default function BuyerOnboarding({
               remoteRoleData?.farmAddress ||
               remoteRoleData?.address ||
               profile.address,
-            district:
-              localDraft?.profile?.district ||
-              remoteRoleData?.district ||
-              profile.district,
+            state: restoredState,
+            district: restoredDistrict,
             city:
               localDraft?.profile?.city ||
               remoteRoleData?.village ||
@@ -599,7 +660,10 @@ export default function BuyerOnboarding({
       ? getSelectedComplianceQuestions(
           [selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code],
           activeBuyerCategories
-        )
+        ).filter((q) => {
+          const text = `${q?.key || ''} ${q?.question || ''} ${q?.followUpKey || ''} ${q?.followUpLabel || ''}`.toLowerCase();
+          return !text.includes('gst');
+        })
       : [];
   const activeRoleForms = [];
   const activeFormsList = [];
@@ -611,7 +675,14 @@ export default function BuyerOnboarding({
   const selectedField = selectedComplianceSelect
     ? { label: selectedComplianceSelect.question, options: selectedComplianceSelect.options }
     : null;
-  const options = selectedField?.options || (selector === 'district' ? districts : roleOptions);
+  const districtOptions = getDistrictOptions(profile.state, profile.district);
+  const options =
+    selectedField?.options ||
+    (selector === 'state'
+      ? INDIAN_STATES
+      : selector === 'district'
+        ? districtOptions
+        : roleOptions);
   const buyerProofs = !isSeller
     ? resolveBuyerVerificationDocuments({
         buyerType: selectedBuyerCategoryObj?.name || selectedBuyerCategoryObj?.code || profile.buyerType,
@@ -649,8 +720,11 @@ export default function BuyerOnboarding({
         ? [unlockCategory]
         : sellerTypes;
 
+  const unitPlanPrice = isSeller
+    ? livePlanPrices.sellerAnnual || 365
+    : livePlanPrices.buyerAnnual || 365;
   const roleCount = isSeller ? Math.max(1, effectivePayableSellerCategories.length) : 1;
-  const totalAmount = roleCount * 365;
+  const totalAmount = roleCount * unitPlanPrice;
   const planName = isSeller ? sellerPlan.name : titles[4];
   const classification = isSeller ? 'Seller Classification' : 'Buyer Classification';
   const buyerDocHeading =
@@ -718,6 +792,7 @@ export default function BuyerOnboarding({
   function back() {
     if (busy || receipt) return;
     if (step === 0) onChangeRole ? onChangeRole() : null;
+    else if (step === 2 && !isUnlockMode && activeProofs.length === 0) go(0);
     else go(step - 1);
   }
 
@@ -770,6 +845,20 @@ export default function BuyerOnboarding({
       if (sellerTypes.length === 0) {
         return setError('Please select at least one Seller Classification / Category.');
       }
+      if (sellerTypes.some((t) => String(t || '').trim().toLowerCase() === 'other')) {
+        if (!String(answers.otherCategoryName || '').trim()) {
+          return setError("Please enter your Proposed Classification Name for 'Other'.");
+        }
+        if (!String(answers.otherCategoryDescription || answers.otherActivity || '').trim()) {
+          return setError('Please describe your products or business activity.');
+        }
+        if (
+          answers.otherIsGst === 'Yes' &&
+          !/^[0-9A-Z]{15}$/i.test(String(answers.otherGstin || '').trim())
+        ) {
+          return setError('Please enter a valid 15-character GSTIN.');
+        }
+      }
       for (const q of complianceQuestions) {
         const val = String(answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '')).trim();
         if (q.required && !val) {
@@ -811,13 +900,23 @@ export default function BuyerOnboarding({
         if (!String(answers.otherCategoryDescription || answers.otherPurpose || '').trim()) {
           return setError('Please describe your buying / sourcing activity for Admin verification.');
         }
-        if (answers.otherIsGst === 'Yes' && !/^[0-9A-Z]{15}$/i.test(String(answers.otherGstin || '').trim())) {
-          return setError('Please enter a valid 15-character GSTIN.');
-        }
       }
     }
-    if (!profile.district) return setError('Select your operating district.');
-    if (profile.pinCode && !/^[1-9][0-9]{5}$/.test(profile.pinCode)) return setError('Enter a valid six-digit PIN code.');
+    if (!/^\d{12}$/.test(String(profile.aadhaarNumber || '').replace(/\D/g, ''))) {
+      return setError('Please enter a valid 12-digit Aadhaar Number.');
+    }
+    if (!String(profile.address || '').trim()) {
+      return setError('Please enter your street address.');
+    }
+    if (!String(profile.state || '').trim()) {
+      return setError('Please select your state.');
+    }
+    if (!String(profile.district || '').trim()) {
+      return setError(isSeller ? 'Please select your farm/operating district.' : 'Please select your operating district.');
+    }
+    if (profile.pinCode && !/^[1-9][0-9]{5}$/.test(String(profile.pinCode).trim())) {
+      return setError('Enter a valid six-digit PIN code.');
+    }
     if (activeToken) {
       const buyerOnboardingDetails = { ...answers };
       for (const q of complianceQuestions) {
@@ -833,6 +932,7 @@ export default function BuyerOnboarding({
         : {
             ...profile,
             ...answers,
+            aadhaarNumber: String(profile.aadhaarNumber || '').replace(/\D/g, '').slice(0, 12),
             businessName: showBuyerBusinessNameField
               ? String(answers.businessName || '').trim() || profile.name
               : profile.name,
@@ -843,7 +943,7 @@ export default function BuyerOnboarding({
           };
       post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => {});
     }
-    go(1);
+    go(activeProofs.length > 0 ? 1 : 2);
   }
 
   function continueDocuments() {
@@ -895,6 +995,7 @@ export default function BuyerOnboarding({
         const buyerPayload = {
           ...buyerProfile,
           ...answers,
+          aadhaarNumber: String(profile.aadhaarNumber || '').replace(/\D/g, '').slice(0, 12),
           businessName: showBuyerBusinessNameField
             ? String(answers.businessName || '').trim() || user?.name || profile.name
             : user?.name || profile.name,
@@ -1029,6 +1130,8 @@ export default function BuyerOnboarding({
       unlockedCategories: sellerTypes,
       roleCount,
       totalAmount,
+      aadhaarNumber: String(profile.aadhaarNumber || '').replace(/\D/g, '').slice(0, 12),
+      state: profile.state,
       district: profile.district,
       village: profile.city,
       farmAddress: profile.address,
@@ -1091,9 +1194,10 @@ export default function BuyerOnboarding({
       ...(syncedLiveUser || {}),
     };
     if (isSeller) {
-      const sellerNorm = String(syncedLiveUser?.sellerStatus || '').toLowerCase();
+      const sellerNorm = String(syncedLiveUser?.sellerStatus || baseUser?.sellerStatus || '').toLowerCase();
       const sellerApproved =
         syncedLiveUser?.sellerApproved === true ||
+        baseUser?.sellerApproved === true ||
         ['approved', 'active'].includes(sellerNorm);
       const uploadedDocsRecords = Object.values(files).filter(Boolean);
       const mergedDocsList =
@@ -1122,9 +1226,10 @@ export default function BuyerOnboarding({
       };
     }
 
-    const buyerNorm = String(syncedLiveUser?.buyerStatus || '').toLowerCase();
+    const buyerNorm = String(syncedLiveUser?.buyerStatus || baseUser?.buyerStatus || '').toLowerCase();
     const buyerApproved =
       syncedLiveUser?.buyerApproved === true ||
+      baseUser?.buyerApproved === true ||
       ['approved', 'active'].includes(buyerNorm);
     return {
       ...baseUser,
@@ -1338,6 +1443,8 @@ export default function BuyerOnboarding({
                   answers={answers}
                   onAnswerChange={editAnswer}
                   farmAddress={profile.address}
+                  aadhaarNumber={profile.aadhaarNumber || ''}
+                  state={profile.state}
                   district={profile.district}
                   village={profile.city}
                   pinCode={profile.pinCode}
@@ -1347,10 +1454,23 @@ export default function BuyerOnboarding({
                     else if (locField === 'pinCode') edit('pinCode', val);
                     else edit(locField, val);
                   }}
-                  onOpenDistrictPicker={() => setSelector('district')}
+                  onOpenStatePicker={() => {
+                    setSelectorSearch('');
+                    setSelector('state');
+                  }}
+                  onOpenDistrictPicker={() => {
+                    setSelectorSearch('');
+                    if (!profile.state) {
+                      setError('Please select your State first.');
+                      setSelector('state');
+                    } else {
+                      setSelector('district');
+                    }
+                  }}
                   onOpenPricingModal={() => setShowMultiRoleModal(true)}
                   isSyncingCategories={isSyncingCategories}
                   categorySyncSource={categorySyncSource}
+                  planPricePerCategory={unitPlanPrice}
                   onRefreshCategories={syncAdminCategories}
                 />
               ) : (
@@ -1505,46 +1625,50 @@ export default function BuyerOnboarding({
                           editAnswer('otherPurpose', v);
                         }}
                       />
-                      <View style={s.field}>
-                        <Text style={s.label}>Are you GST Registered?</Text>
-                        <View style={s.radioRow}>
-                          {['Yes', 'No'].map((option) => (
-                            <Pressable
-                              key={option}
-                              accessibilityRole="radio"
-                              style={s.radioOption}
-                              onPress={() => editAnswer('otherIsGst', option)}
-                            >
-                              <Text style={s.radioMark}>{(answers.otherIsGst || 'No') === option ? '◉' : '○'}</Text>
-                              <Text style={s.value}>{option}</Text>
-                            </Pressable>
-                          ))}
-                        </View>
-                      </View>
-                      {answers.otherIsGst === 'Yes' && (
-                        <Field
-                          label="GSTIN"
-                          required
-                          placeholder="e.g. 33AABCU9603R1ZM"
-                          value={answers.otherGstin || ''}
-                          onChangeText={(v) => editAnswer('otherGstin', v.toUpperCase())}
-                        />
-                      )}
                     </View>
                   )}
 
-                  <Text style={s.section}>Location Details</Text>
+                  <Text style={s.section}>Identity &amp; Location</Text>
+                  <Field
+                    label="Aadhaar Number (12 Digits)"
+                    required
+                    numeric
+                    maxLength={12}
+                    placeholder="Enter 12-digit Aadhaar number"
+                    value={profile.aadhaarNumber || ''}
+                    onChangeText={v => edit('aadhaarNumber', String(v || '').replace(/\D/g, '').slice(0, 12))}
+                  />
                   <Field
                     label="Street Address"
+                    required
                     placeholder="e.g. Shop No. 12, Main Bazaar"
                     value={profile.address}
                     onChangeText={v => edit('address', v)}
                   />
                   <Field
-                    label="District (Tamil Nadu)"
+                    label="State"
                     required
+                    placeholder="Select State"
+                    value={profile.state}
+                    select={() => {
+                      setSelectorSearch('');
+                      setSelector('state');
+                    }}
+                  />
+                  <Field
+                    label="District"
+                    required
+                    placeholder={profile.state ? 'Select District' : 'Select State first'}
                     value={profile.district}
-                    select={() => setSelector('district')}
+                    select={() => {
+                      setSelectorSearch('');
+                      if (!profile.state) {
+                        setError('Please select your State first.');
+                        setSelector('state');
+                      } else {
+                        setSelector('district');
+                      }
+                    }}
                   />
                   <Field
                     label="City / Town"
@@ -1556,8 +1680,9 @@ export default function BuyerOnboarding({
                     label="PIN Code"
                     placeholder="e.g. 642001"
                     numeric
+                    maxLength={6}
                     value={profile.pinCode}
-                    onChangeText={v => edit('pinCode', v)}
+                    onChangeText={v => edit('pinCode', String(v || '').replace(/\D/g, '').slice(0, 6))}
                   />
                 </>
               )}
@@ -1872,7 +1997,11 @@ export default function BuyerOnboarding({
                       </>
                     ) : (
                       <>
+                        <Action onPress={() => onComplete?.(postPayPayload)}>
+                          {isSeller ? 'Open Seller Dashboard →' : 'Explore Marketplace →'}
+                        </Action>
                         <Action
+                          secondary
                           onPress={() =>
                             onComplete?.({
                               ...postPayPayload,
@@ -1880,10 +2009,7 @@ export default function BuyerOnboarding({
                             })
                           }
                         >
-                          Continue to Marketplace Roles →
-                        </Action>
-                        <Action secondary onPress={() => onComplete?.(postPayPayload)}>
-                          {isSeller ? 'Open Workspace Dashboard →' : 'Explore Marketplace →'}
+                          Role Switcher (Buyer / Seller)
                         </Action>
                       </>
                     )}
@@ -1898,7 +2024,9 @@ export default function BuyerOnboarding({
                     <Text style={s.price}>₹{totalAmount}</Text>
                   </View>
                   <Text style={[s.muted, { textAlign: 'right' }]}>
-                    {isSeller && roleCount > 1 ? `/ Year (${roleCount} roles × ₹365)` : '/ Year (₹1.00/day)'}
+                    {isSeller && roleCount > 1
+                      ? `/ Year (${roleCount} roles × ₹${unitPlanPrice})`
+                      : `/ Year (₹${(totalAmount / 365).toFixed(2)}/day)`}
                   </Text>
                   <Text style={s.planTitle}>
                     {isSeller ? sellerPlan.title : 'Verified Buyer Platform Access'}
@@ -1920,7 +2048,7 @@ export default function BuyerOnboarding({
                   <Text style={s.cardTitle}>Payment Summary</Text>
                   <View style={s.summary}>
                     <Text style={s.muted}>
-                      {isSeller ? `Seller Classifications (${roleCount} × ₹365)` : 'Annual Membership (365 Days)'}
+                      {isSeller ? `Seller Classifications (${roleCount} × ₹${unitPlanPrice})` : 'Annual Membership (365 Days)'}
                     </Text>
                     <Text style={s.label}>₹{totalAmount}</Text>
                   </View>
@@ -1959,11 +2087,21 @@ export default function BuyerOnboarding({
                     ? 'Syncing saved data…'
                     : isUploadingAny
                       ? 'Uploading document…'
-                      : ['Continue to documents', 'Continue to review', 'Submit for Admin Approval'][step] + '  →'}
+                      : [
+                          activeProofs.length > 0 ? 'Continue to documents' : 'Continue to review',
+                          'Continue to review',
+                          'Submit for Admin Approval',
+                        ][step] + '  →'}
                 </Action>
               )}
               <Action secondary disabled={busy} onPress={back}>
-                ←  {['Change Role', 'Back to profile', 'Back to Documents', 'Back to Review', 'Back to Approval'][step]}
+                ←  {[
+                  'Change Role',
+                  'Back to profile',
+                  activeProofs.length > 0 ? 'Back to Documents' : 'Back to profile',
+                  'Back to Review',
+                  'Back to Approval',
+                ][step]}
               </Action>
               {step === 4 && <Text style={s.center}>🔒 Encrypted &amp; Secure Payment</Text>}
             </View>
@@ -1971,19 +2109,38 @@ export default function BuyerOnboarding({
         </View>
       </ScrollView>
 
-      {/* Selector Modal for District & Classification */}
+      {/* Selector Modal for State, District & Classification */}
       <Modal
         transparent
         visible={!!selector}
         animationType="fade"
-        onRequestClose={() => setSelector(null)}
+        onRequestClose={() => {
+          setSelectorSearch('');
+          setSelector(null);
+        }}
       >
         <View style={s.shade}>
           <View style={s.menu}>
             <Text style={s.cardTitle}>
-              {selectedField?.label || (selector === 'district' ? 'Select Operating District' : classification)}
+              {selectedField?.label ||
+                (selector === 'state'
+                  ? 'Select State'
+                  : selector === 'district'
+                    ? profile.state
+                      ? `Select District (${profile.state})`
+                      : 'Select Operating District'
+                    : classification)}
             </Text>
-            <ScrollView style={{ maxHeight: 350 }}>
+            {(selector === 'state' || selector === 'district') && (
+              <TextInput
+                style={[s.input, { marginBottom: 4 }]}
+                placeholder={selector === 'state' ? 'Search state...' : 'Search district...'}
+                placeholderTextColor="#85909c"
+                value={selectorSearch}
+                onChangeText={setSelectorSearch}
+              />
+            )}
+            <ScrollView style={{ maxHeight: 350 }} keyboardShouldPersistTaps="handled">
               {selector === 'buyerType' ? (
                 activeBuyerCategories.map((cat, idx) => {
                   const optLabel = cat.name || cat.code;
@@ -2001,6 +2158,7 @@ export default function BuyerOnboarding({
                       style={[s.option, isSel && { backgroundColor: '#ECFDF5', borderRadius: 10, paddingHorizontal: 10 }]}
                       onPress={() => {
                         edit('buyerType', optVal);
+                        setSelectorSearch('');
                         setSelector(null);
                       }}
                     >
@@ -2016,22 +2174,62 @@ export default function BuyerOnboarding({
                   );
                 })
               ) : (
-                options.map(option => (
-                  <Pressable
-                    key={option}
-                    style={s.option}
-                    onPress={() => {
-                      if (selectedField) editAnswer(selector, option);
-                      else edit(selector, option);
-                      setSelector(null);
-                    }}
-                  >
-                    <Text style={s.value}>{option}</Text>
-                  </Pressable>
-                ))
+                options
+                  .filter((opt) =>
+                    !selectorSearch.trim() ||
+                    String(opt).toLowerCase().includes(selectorSearch.trim().toLowerCase())
+                  )
+                  .map(option => {
+                    const isActiveOpt =
+                      selector === 'state'
+                        ? profile.state === option
+                        : selector === 'district'
+                          ? profile.district === option
+                          : selectedField
+                            ? answers[selector] === option
+                            : false;
+                    return (
+                      <Pressable
+                        key={option}
+                        style={[
+                          s.option,
+                          isActiveOpt && { backgroundColor: '#ECFDF5', borderRadius: 10, paddingHorizontal: 10 },
+                        ]}
+                        onPress={() => {
+                          if (selector === 'state') {
+                            const nextOpts = getDistrictOptions(option);
+                            setProfile(prev => ({
+                              ...prev,
+                              state: option,
+                              district: nextOpts.includes(prev.district) ? prev.district : '',
+                            }));
+                            setError('');
+                          } else if (selectedField) {
+                            editAnswer(selector, option);
+                          } else {
+                            edit(selector, option);
+                          }
+                          setSelectorSearch('');
+                          setSelector(null);
+                        }}
+                      >
+                        <Text style={[s.value, isActiveOpt && { color: green, fontWeight: '700' }]}>
+                          {option}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
               )}
             </ScrollView>
-            <Action secondary onPress={() => setSelector(null)}>Cancel</Action>
+            <Action
+              secondary
+              onPress={() => {
+                setSelectorSearch('');
+                setSelector(null);
+              }}
+            >
+              Cancel
+            </Action>
           </View>
         </View>
       </Modal>
@@ -2055,9 +2253,9 @@ export default function BuyerOnboarding({
               Seller Classifications that match your business.
             </Text>
             <View style={s.multiModalPriceBox}>
-              <Text style={s.multiModalPriceText}>₹365 per category / month</Text>
+              <Text style={s.multiModalPriceText}>₹{unitPlanPrice} per category / year</Text>
               <Text style={s.multiModalPriceSub}>
-                {sellerTypes.length} {sellerTypes.length === 1 ? 'category' : 'categories'} selected • Total: ₹{(sellerTypes.length * 365).toLocaleString('en-IN')} / month
+                {sellerTypes.length} {sellerTypes.length === 1 ? 'category' : 'categories'} selected • Total: ₹{(sellerTypes.length * unitPlanPrice).toLocaleString('en-IN')} / year
               </Text>
             </View>
             <Pressable

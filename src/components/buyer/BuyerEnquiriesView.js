@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
@@ -10,12 +11,90 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import BuyerFooter from './BuyerFooter';
 import {
   BUYER_THEME,
-  formatDateShort,
   formatEnquiryStatus,
-  formatTimeShort,
+  getCategoryFallbackImage,
+  getProductImages,
 } from './buyerHelpers';
+
+function formatWebsiteDate(dt) {
+  if (!dt) return 'Recent';
+  try {
+    return new Date(dt).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return 'Recent';
+  }
+}
+
+function formatWebsiteTime(dt) {
+  if (!dt) return 'Just now';
+  try {
+    return new Date(dt)
+      .toLocaleTimeString('en-IN', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      })
+      .toLowerCase();
+  } catch {
+    return 'Just now';
+  }
+}
+
+function SearchGlyph({ color = '#586B5E' }) {
+  return (
+    <View style={ic.searchWrap}>
+      <View style={[ic.searchCircle, { borderColor: color }]} />
+      <View style={[ic.searchHandle, { backgroundColor: color }]} />
+    </View>
+  );
+}
+
+function StoreGlyph({ color = '#4F9A2A' }) {
+  return (
+    <View style={ic.storeWrap}>
+      <View style={[ic.storeRoof, { borderColor: color }]} />
+      <View style={[ic.storeBody, { borderColor: color }]}>
+        <View style={[ic.storeDoor, { borderColor: color }]} />
+      </View>
+    </View>
+  );
+}
+
+function HomeGlyph({ color = '#2D7A3A' }) {
+  return (
+    <View style={ic.homeWrap}>
+      <View style={[ic.homeRoof, { borderColor: color }]} />
+      <View style={[ic.homeBase, { borderColor: color }]}>
+        <View style={[ic.homeDoor, { borderColor: color }]} />
+      </View>
+    </View>
+  );
+}
+
+function CalendarGlyph({ color = '#2D7A3A' }) {
+  return (
+    <View style={[ic.calBox, { borderColor: color }]}>
+      <View style={[ic.calTopBar, { backgroundColor: color }]} />
+    </View>
+  );
+}
+
+function ChatGlyph({ color = '#174B35' }) {
+  return (
+    <View style={ic.chatWrap}>
+      <View style={[ic.chatBubble, { borderColor: color }]}>
+        <View style={[ic.chatLine, { backgroundColor: color }]} />
+      </View>
+    </View>
+  );
+}
 
 export default function BuyerEnquiriesView({
   enquiries = [],
@@ -27,6 +106,7 @@ export default function BuyerEnquiriesView({
   onSendReply,
   onOpenProduct,
   onOpenDiscover,
+  onOpenPlan,
   refreshing = false,
   onRefresh,
 }) {
@@ -34,6 +114,8 @@ export default function BuyerEnquiriesView({
   const [searchQ, setSearchQ] = useState('');
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
+  const [lastHighlightedId, setLastHighlightedId] = useState(null);
+  const convScrollRef = useRef(null);
 
   const threads = useMemo(() => {
     return [...enquiries]
@@ -50,8 +132,8 @@ export default function BuyerEnquiriesView({
           ...e,
           statusLabel,
           lastPreview: lastMsg?.message || e.message || '',
-          lastTime: formatTimeShort(lastMsg?.createdAt || e.updatedAt || e.createdAt),
-          dateStr: formatDateShort(e.updatedAt || e.createdAt),
+          lastTime: formatWebsiteTime(lastMsg?.createdAt || e.updatedAt || e.createdAt),
+          dateStr: formatWebsiteDate(e.updatedAt || e.createdAt),
           msgs,
         };
       });
@@ -72,7 +154,8 @@ export default function BuyerEnquiriesView({
       if (filterStatus === 'Sent' && t.statusLabel === 'Responded') return false;
       if (filterStatus === 'Responded' && t.statusLabel !== 'Responded') return false;
       if (q) {
-        const hay = `${t.sellerName || ''} ${t.productTitle || ''} ${t.productCategory || ''} ${t.lastPreview}`.toLowerCase();
+        const hay =
+          `${t.sellerName || ''} ${t.productTitle || ''} ${t.productCategory || ''} ${t.lastPreview}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -84,9 +167,17 @@ export default function BuyerEnquiriesView({
     return threads.find((t) => String(t.id) === String(activeEnquiryId)) || null;
   }, [threads, activeEnquiryId]);
 
+  useEffect(() => {
+    if (activeThread) {
+      setTimeout(() => {
+        convScrollRef.current?.scrollToEnd({ animated: true });
+      }, 60);
+    }
+  }, [activeThread?.id, activeThread?.msgs?.length]);
+
   const handleSend = async (customText) => {
     const text = String(customText ?? replyText).trim();
-    if (!text || !activeThread) return;
+    if (!text || !activeThread || sending) return;
     setSending(true);
     const ok = await onSendReply?.(activeThread.id, text);
     setSending(false);
@@ -95,545 +186,978 @@ export default function BuyerEnquiriesView({
     }
   };
 
+  // Screen 2: Single-Thread Conversation View (matches Website Mobile View)
   if (activeThread) {
-    const quickChips = [
-      'Share best price',
-      'Send certificate details',
-      'Can you send a sample?',
-      `Delivery to ${selectedLocation !== 'All India' ? selectedLocation : 'my city'}`,
-    ];
-    const matchedProd = products.find((p) => String(p.id) === String(activeThread.productId));
+    const matchedProd = products.find(
+      (p) => String(p.id) === String(activeThread.productId)
+    );
+    const prodImgs = matchedProd ? getProductImages(matchedProd) : [];
+    const thumbSource = prodImgs[0]
+      ? { uri: prodImgs[0] }
+      : activeThread.productImage
+        ? { uri: activeThread.productImage }
+        : getCategoryFallbackImage(activeThread.productCategory, 0);
+
+    const displayMessages =
+      activeThread.msgs.length > 0
+        ? activeThread.msgs
+        : activeThread.message
+          ? [
+              {
+                id: `${activeThread.id}_init`,
+                senderRole: 'BUYER',
+                senderName: buyerName,
+                message: activeThread.message,
+                createdAt: activeThread.createdAt,
+              },
+            ]
+          : [];
+
+    const sellerTitle = activeThread.sellerName || 'Verified Seller';
+    const prodTitle = activeThread.productTitle || 'Product';
+    const catLabel = activeThread.productCategory || 'Agricultural Produce';
 
     return (
       <KeyboardAvoidingView
-        style={styles.container}
+        style={styles.screenWrap}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={80}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
       >
-        <View style={styles.chatTopBar}>
+        <View style={styles.chatHeaderRow}>
           <TouchableOpacity
-            style={styles.backPill}
+            style={styles.backCircleBtn}
             onPress={() => onSelectEnquiry?.(null)}
+            activeOpacity={0.8}
+            accessibilityLabel="Back to enquiries"
           >
-            <Text style={styles.backPillText}>← Chats</Text>
+            <Text style={styles.backCircleChevron}>‹</Text>
           </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.chatSellerName} numberOfLines={1}>
-              {activeThread.sellerName || 'Verified Seller'}
-            </Text>
-            <Text style={styles.chatMetaLine} numberOfLines={1}>
-              {activeThread.productTitle || 'Product'} · {activeThread.statusLabel}
-            </Text>
-          </View>
-          {matchedProd && (
-            <TouchableOpacity
-              style={styles.viewProdBtn}
-              onPress={() => onOpenProduct?.(matchedProd)}
-            >
-              <Text style={styles.viewProdBtnText}>View</Text>
-            </TouchableOpacity>
-          )}
         </View>
 
-        <View style={styles.metaStrip}>
-          <View style={styles.metaCell}>
-            <Text style={styles.metaLabel}>Product</Text>
-            <Text style={styles.metaVal} numberOfLines={1}>
-              {activeThread.productTitle || 'Produce'}
-            </Text>
-          </View>
-          <View style={styles.metaCell}>
-            <Text style={styles.metaLabel}>Category</Text>
-            <Text style={styles.metaVal} numberOfLines={1}>
-              {activeThread.productCategory || 'Agri'}
-            </Text>
-          </View>
-          <View style={styles.metaCell}>
-            <Text style={styles.metaLabel}>Updated</Text>
-            <Text style={styles.metaVal}>{activeThread.dateStr}</Text>
-          </View>
-        </View>
-
-        <ScrollView
-          style={styles.messagesScroll}
-          contentContainerStyle={styles.messagesContent}
-        >
-          {activeThread.msgs.length === 0 ? (
-            <View style={styles.msgCardBuyer}>
-              <Text style={styles.msgSender}>{buyerName}</Text>
-              <Text style={styles.msgBody}>{activeThread.message}</Text>
+        <View style={styles.chatBodyWrap}>
+          {/* Product Summary Card */}
+          <TouchableOpacity
+            style={styles.prodSummaryCard}
+            activeOpacity={matchedProd ? 0.85 : 1}
+            onPress={() => {
+              if (matchedProd) onOpenProduct?.(matchedProd);
+            }}
+          >
+            <View style={styles.prodThumbBox}>
+              <Image
+                source={thumbSource}
+                style={styles.prodThumbImg}
+                resizeMode="cover"
+              />
             </View>
-          ) : (
-            activeThread.msgs.map((m, idx) => {
-              const isSeller = String(m.senderRole || '').toUpperCase() === 'SELLER';
-              return (
-                <View
-                  key={m.id || idx}
-                  style={isSeller ? styles.msgCardSeller : styles.msgCardBuyer}
-                >
-                  <View style={styles.msgHeaderRow}>
-                    <Text style={styles.msgSender}>
-                      {isSeller ? activeThread.sellerName || 'Seller' : buyerName}
-                    </Text>
-                    <Text style={styles.msgTime}>{formatTimeShort(m.createdAt)}</Text>
-                  </View>
-                  <Text style={styles.msgBody}>{m.message}</Text>
-                </View>
-              );
-            })
-          )}
-        </ScrollView>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.quickChipsRow}
-        >
-          {quickChips.map((chip) => (
+            <View style={styles.prodInfoCol}>
+              <Text style={styles.prodCardTitle} numberOfLines={1}>
+                {prodTitle}
+              </Text>
+              <Text style={styles.prodCardMeta} numberOfLines={2}>
+                Category:{' '}
+                <Text style={styles.prodCardMetaBold}>{catLabel}</Text>
+              </Text>
+              <View style={styles.prodUpdRow}>
+                <CalendarGlyph color="#2D7A3A" />
+                <Text style={styles.prodCardMeta}>
+                  Updated:{' '}
+                  <Text style={styles.prodCardMetaBold}>
+                    {activeThread.dateStr}
+                  </Text>
+                </Text>
+              </View>
+            </View>
             <TouchableOpacity
-              key={chip}
-              style={styles.quickChip}
-              onPress={() => handleSend(chip)}
+              style={styles.prodArrowCircle}
+              onPress={() => {
+                if (matchedProd) {
+                  onOpenProduct?.(matchedProd);
+                } else {
+                  onOpenDiscover?.();
+                }
+              }}
+              activeOpacity={0.8}
+              accessibilityLabel="View product"
             >
-              <Text style={styles.quickChipText}>{chip}</Text>
+              <Text style={styles.prodArrowTxt}>›</Text>
             </TouchableOpacity>
-          ))}
-        </ScrollView>
+          </TouchableOpacity>
 
-        <View style={styles.replyBar}>
+          {/* Conversation Heading */}
+          <View style={styles.convTitleRow}>
+            <ChatGlyph color="#174B35" />
+            <Text style={styles.convTitleTxt}>Enquiry Conversation</Text>
+          </View>
+
+          {/* Outer White Conversation Container */}
+          <View style={styles.convOuterBox}>
+            <ScrollView
+              ref={convScrollRef}
+              style={styles.convScroll}
+              contentContainerStyle={styles.convInner}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {displayMessages.length === 0 ? (
+                <Text style={styles.emptyMsgTxt}>
+                  No messages yet. Start the conversation below.
+                </Text>
+              ) : (
+                displayMessages.map((m, idx) => {
+                  const isBuyer =
+                    String(m.senderRole || '').toUpperCase() === 'BUYER';
+                  const senderLabel = isBuyer ? buyerName : sellerTitle;
+                  const timeLabel = formatWebsiteTime(m.createdAt);
+                  return (
+                    <View key={m.id || idx} style={styles.msgRow}>
+                      <View style={styles.msgAvatarCircle}>
+                        <HomeGlyph color="#2D7A3A" />
+                      </View>
+                      <View
+                        style={[
+                          styles.msgCard,
+                          isBuyer ? styles.msgCardMe : styles.msgCardSeller,
+                        ]}
+                      >
+                        <View style={styles.msgHeadRow}>
+                          <Text
+                            style={[
+                              styles.msgSenderTxt,
+                              { color: isBuyer ? '#11472C' : '#1B5E3A' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {senderLabel}
+                          </Text>
+                          <View style={styles.msgTimeWrap}>
+                            <Text style={styles.msgTimeTxt}>{timeLabel}</Text>
+                            <Text
+                              style={[
+                                styles.dblChkTxt,
+                                isBuyer && styles.dblChkBlue,
+                              ]}
+                            >
+                              ✓✓
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={styles.msgBodyTxt}>
+                          {String(m.message || '')}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+
+        {/* Bottom Composer */}
+        <View style={styles.composerBar}>
           <TextInput
-            style={styles.replyInput}
-            placeholder={`Message ${activeThread.sellerName || 'Seller'}...`}
-            placeholderTextColor={BUYER_THEME.textMuted}
+            style={styles.composerInput}
+            placeholder="Type a message..."
+            placeholderTextColor="#8B9B91"
             value={replyText}
             onChangeText={setReplyText}
+            onSubmitEditing={() => handleSend()}
+            returnKeyType="send"
           />
           <TouchableOpacity
-            style={styles.sendBtn}
+            style={[
+              styles.sendBtn,
+              (!replyText.trim() || sending) && styles.sendBtnDisabled,
+            ]}
+            disabled={!replyText.trim() || sending}
             onPress={() => handleSend()}
-            disabled={sending || !replyText.trim()}
+            activeOpacity={0.85}
           >
-            <Text style={styles.sendBtnText}>{sending ? '...' : 'Send'}</Text>
+            <Text style={styles.sendPlaneIcon}>➤</Text>
+            <Text style={styles.sendBtnTxt}>{sending ? '...' : 'Send'}</Text>
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
     );
   }
 
+  // Screen 1: Thread List View + BuyerFooter (matches Website Mobile View)
   return (
     <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.listContent}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      style={styles.screenWrap}
+      contentContainerStyle={styles.listScrollContent}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+      }
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
     >
-      {/* Filter Pills */}
-      <View style={styles.pillsRow}>
-        {[
-          { key: 'All', label: `All (${threads.length})` },
-          { key: 'Sent', label: `Sent (${sentCount})` },
-          { key: 'Responded', label: `Responded (${respCount})` },
-        ].map((p) => {
-          const on = filterStatus === p.key;
-          return (
-            <TouchableOpacity
-              key={p.key}
-              style={[styles.filterPill, on && styles.filterPillOn]}
-              onPress={() => setFilterStatus(p.key)}
-            >
-              <Text style={[styles.filterPillText, on && styles.filterPillTextOn]}>
-                {p.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* Search */}
-      <View style={styles.searchWrap}>
-        <Text style={styles.searchIcon}>🔍</Text>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search by Seller or product"
-          placeholderTextColor={BUYER_THEME.textMuted}
-          value={searchQ}
-          onChangeText={setSearchQ}
-        />
-      </View>
-
-      {filteredThreads.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Text style={styles.emptyIcon}>💬</Text>
-          <Text style={styles.emptyTitle}>
-            {threads.length === 0 ? 'No enquiries yet' : 'No matching chats found'}
-          </Text>
-          <Text style={styles.emptySub}>
-            Browse verified seller products and start a direct chat.
-          </Text>
-          <TouchableOpacity style={styles.exploreBtn} onPress={onOpenDiscover}>
-            <Text style={styles.exploreBtnText}>Explore Products →</Text>
-          </TouchableOpacity>
+      <View style={styles.listTopPad}>
+        {/* Segmented Filter Pill Bar */}
+        <View style={styles.segmentedBar}>
+          {[
+            { key: 'All', label: `All (${threads.length})` },
+            { key: 'Sent', label: `Sent (${sentCount})` },
+            { key: 'Responded', label: `Responded (${respCount})` },
+          ].map((tab) => {
+            const active = filterStatus === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={[styles.segBtn, active && styles.segBtnActive]}
+                onPress={() => setFilterStatus(tab.key)}
+                activeOpacity={0.85}
+              >
+                <Text
+                  style={[styles.segBtnTxt, active && styles.segBtnTxtActive]}
+                  numberOfLines={1}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-      ) : (
-        filteredThreads.map((t) => {
-          const isResp = t.statusLabel === 'Responded';
-          return (
+
+        {/* Rounded Search Bar */}
+        <View style={styles.searchPill}>
+          <SearchGlyph color="#586B5E" />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search by Seller or product"
+            placeholderTextColor="#8B9B91"
+            value={searchQ}
+            onChangeText={setSearchQ}
+          />
+          {searchQ.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQ('')}>
+              <Text style={styles.searchClear}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Thread List Outer White Container */}
+        {threads.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <View style={styles.emptyIconCircle}>
+              <Text style={{ fontSize: 24 }}>💬</Text>
+            </View>
+            <Text style={styles.emptyTitle}>No enquiries yet</Text>
+            <Text style={styles.emptySub}>
+              Browse verified seller products and start a direct chat.
+            </Text>
             <TouchableOpacity
-              key={t.id}
-              style={styles.threadCard}
-              onPress={() => onSelectEnquiry?.(t.id)}
+              style={styles.exploreBtn}
+              onPress={onOpenDiscover}
               activeOpacity={0.85}
             >
-              <View style={styles.threadTop}>
-                <Text style={styles.threadSeller} numberOfLines={1}>
-                  {t.sellerName || 'Verified Seller'}
-                </Text>
-                <Text style={styles.threadTime}>{t.lastTime}</Text>
-              </View>
-              <Text style={styles.threadProd} numberOfLines={1}>
-                {t.productTitle || 'Product'}
-              </Text>
-              <Text style={styles.threadPreview} numberOfLines={1}>
-                {t.lastPreview}
-              </Text>
-              <View style={styles.threadTags}>
-                <View style={[styles.stPill, isResp ? styles.stResp : styles.stSent]}>
-                  <Text style={[styles.stText, isResp ? styles.stTextResp : styles.stTextSent]}>
-                    {t.statusLabel}
-                  </Text>
-                </View>
-                <View style={styles.catTag}>
-                  <Text style={styles.catTagText}>{t.productCategory || 'Agri'}</Text>
-                </View>
-              </View>
+              <Text style={styles.exploreBtnTxt}>Explore Products →</Text>
             </TouchableOpacity>
-          );
-        })
-      )}
+          </View>
+        ) : (
+          <View style={styles.listOuterCard}>
+            {filteredThreads.length === 0 ? (
+              <Text style={styles.noMatchTxt}>No matching chats found.</Text>
+            ) : (
+              filteredThreads.map((t, idx) => {
+                const isResponded = t.statusLabel === 'Responded';
+                const isHighlighted = lastHighlightedId
+                  ? String(lastHighlightedId) === String(t.id)
+                  : idx === 0;
+                return (
+                  <TouchableOpacity
+                    key={t.id}
+                    style={[
+                      styles.threadCard,
+                      isHighlighted && styles.threadCardHighlighted,
+                    ]}
+                    activeOpacity={0.82}
+                    onPress={() => {
+                      setLastHighlightedId(t.id);
+                      onSelectEnquiry?.(t.id);
+                    }}
+                  >
+                    <View style={styles.threadStoreIconBox}>
+                      <StoreGlyph color="#4F9A2A" />
+                    </View>
+                    <View style={styles.threadBody}>
+                      <View style={styles.threadTopRow}>
+                        <Text style={styles.threadSellerTxt} numberOfLines={1}>
+                          {t.sellerName || 'Verified Seller'}
+                        </Text>
+                        <Text style={styles.threadTimeTxt}>{t.lastTime}</Text>
+                      </View>
+                      <Text style={styles.threadProdTxt} numberOfLines={1}>
+                        {t.productTitle || 'Product'}
+                      </Text>
+                      {!!t.lastPreview && (
+                        <View style={styles.threadPrevRow}>
+                          <Text style={styles.threadPreviewTxt} numberOfLines={1}>
+                            {t.lastPreview}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.dblChkTxt,
+                              isResponded && styles.dblChkBlue,
+                            ]}
+                          >
+                            ✓✓
+                          </Text>
+                        </View>
+                      )}
+                      <View style={styles.threadTagRow}>
+                        <View
+                          style={[
+                            styles.statusPill,
+                            isResponded
+                              ? styles.statusPillResp
+                              : styles.statusPillNew,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusPillTxt,
+                              isResponded
+                                ? styles.statusPillTxtResp
+                                : styles.statusPillTxtNew,
+                            ]}
+                          >
+                            {t.statusLabel}
+                          </Text>
+                        </View>
+                        <View style={styles.catTag}>
+                          <Text style={styles.catTagTxt} numberOfLines={1}>
+                            {t.productCategory || 'Agricultural Produce'}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </View>
+        )}
+      </View>
+
+      <View style={styles.footerWrap}>
+        <BuyerFooter
+          onOpenDiscover={onOpenDiscover}
+          onOpenEnquiries={() => {}}
+          onOpenPlan={onOpenPlan}
+        />
+      </View>
     </ScrollView>
   );
 }
 
+const ic = StyleSheet.create({
+  searchWrap: {
+    width: 15,
+    height: 15,
+    position: 'relative',
+  },
+  searchCircle: {
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 1.7,
+    position: 'absolute',
+    top: 1,
+    left: 1,
+  },
+  searchHandle: {
+    width: 5,
+    height: 1.8,
+    borderRadius: 1,
+    position: 'absolute',
+    bottom: 2,
+    right: 1,
+    transform: [{ rotate: '45deg' }],
+  },
+  storeWrap: {
+    width: 16,
+    height: 15,
+    alignItems: 'center',
+  },
+  storeRoof: {
+    width: 15,
+    height: 5,
+    borderWidth: 1.6,
+    borderTopLeftRadius: 2,
+    borderTopRightRadius: 2,
+    marginBottom: -1,
+  },
+  storeBody: {
+    width: 13,
+    height: 10,
+    borderWidth: 1.6,
+    borderBottomLeftRadius: 1.5,
+    borderBottomRightRadius: 1.5,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  storeDoor: {
+    width: 5,
+    height: 5,
+    borderWidth: 1.3,
+    borderBottomWidth: 0,
+  },
+  homeWrap: {
+    width: 14,
+    height: 14,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  homeRoof: {
+    width: 9,
+    height: 9,
+    borderTopWidth: 1.6,
+    borderLeftWidth: 1.6,
+    transform: [{ rotate: '45deg' }],
+    marginBottom: -5,
+  },
+  homeBase: {
+    width: 11,
+    height: 8,
+    borderWidth: 1.5,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: 1.5,
+    borderBottomRightRadius: 1.5,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  homeDoor: {
+    width: 4,
+    height: 4.5,
+    borderWidth: 1.2,
+    borderBottomWidth: 0,
+  },
+  calBox: {
+    width: 12,
+    height: 12,
+    borderWidth: 1.4,
+    borderRadius: 2.5,
+    overflow: 'hidden',
+  },
+  calTopBar: {
+    width: '100%',
+    height: 3.5,
+  },
+  chatWrap: {
+    width: 16,
+    height: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatBubble: {
+    width: 15,
+    height: 12,
+    borderWidth: 1.6,
+    borderRadius: 4,
+    borderBottomLeftRadius: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatLine: {
+    width: 7,
+    height: 1.5,
+    borderRadius: 1,
+  },
+});
+
 const styles = StyleSheet.create({
-  container: {
+  screenWrap: {
     flex: 1,
     backgroundColor: BUYER_THEME.bg,
   },
-  listContent: {
+  listScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    paddingBottom: 16,
+  },
+  listTopPad: {
     padding: 14,
-    paddingBottom: 24,
   },
-  pillsRow: {
+  segmentedBar: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 16,
+    padding: 4,
+    gap: 4,
+    shadowColor: '#11472C',
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  filterPill: {
+  segBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segBtnActive: {
+    backgroundColor: '#174B35',
+  },
+  segBtnTxt: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#152B1E',
+  },
+  segBtnTxtActive: {
+    color: '#FFFFFF',
+  },
+  searchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#D6E8CA',
     borderRadius: 999,
     paddingHorizontal: 14,
-    paddingVertical: 7,
-  },
-  filterPillOn: {
-    backgroundColor: BUYER_THEME.primary,
-    borderColor: BUYER_THEME.primary,
-  },
-  filterPillText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: BUYER_THEME.primaryDark,
-  },
-  filterPillTextOn: {
-    color: '#FFFFFF',
-  },
-  searchWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D6E8CA',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    marginBottom: 12,
-  },
-  searchIcon: {
-    fontSize: 15,
-    marginRight: 8,
+    height: 40,
+    marginTop: 10,
+    marginBottom: 14,
+    gap: 8,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: 10,
-    fontSize: 13.5,
-    color: BUYER_THEME.text,
+    fontSize: 12.5,
+    color: '#152B1E',
+    paddingVertical: 0,
+  },
+  searchClear: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#6B7280',
+    paddingHorizontal: 4,
+  },
+  listOuterCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#D6E8CA',
+    borderRadius: 18,
+    padding: 10,
+    gap: 10,
+    shadowColor: '#11472C',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  noMatchTxt: {
+    padding: 20,
+    textAlign: 'center',
+    color: '#586B5E',
+    fontSize: 13,
   },
   threadCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
     borderWidth: 1,
-    borderColor: '#D6E8CA',
-    marginBottom: 10,
+    borderColor: '#E1EED8',
+    borderRadius: 14,
+    padding: 11,
   },
-  threadTop: {
+  threadCardHighlighted: {
+    backgroundColor: '#EEF8E7',
+    borderColor: '#B7DB9E',
+    borderLeftWidth: 3.5,
+    borderLeftColor: '#174B35',
+  },
+  threadStoreIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: '#EDF7E6',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  threadBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  threadTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
   },
-  threadSeller: {
-    fontSize: 14.5,
+  threadSellerTxt: {
+    fontSize: 13.5,
     fontWeight: '800',
-    color: BUYER_THEME.primaryDark,
+    color: '#0B311E',
     flex: 1,
   },
-  threadTime: {
-    fontSize: 11.5,
-    color: BUYER_THEME.textMuted,
+  threadTimeTxt: {
+    fontSize: 11,
+    color: '#586B5E',
+    fontWeight: '500',
   },
-  threadProd: {
-    fontSize: 13,
+  threadProdTxt: {
+    fontSize: 12.5,
     fontWeight: '700',
-    color: BUYER_THEME.primary,
+    color: '#1B5E3A',
     marginTop: 2,
   },
-  threadPreview: {
-    fontSize: 12.5,
-    color: BUYER_THEME.textMuted,
-    marginVertical: 6,
-  },
-  threadTags: {
+  threadPrevRow: {
     flexDirection: 'row',
-    gap: 6,
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 3,
+    marginBottom: 7,
   },
-  stPill: {
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+  threadPreviewTxt: {
+    flex: 1,
+    fontSize: 12,
+    color: '#4B5E52',
   },
-  stSent: {
-    backgroundColor: '#FEF3C7',
-  },
-  stResp: {
-    backgroundColor: '#DCFCE7',
-  },
-  stText: {
+  dblChkTxt: {
     fontSize: 11,
     fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: -1,
   },
-  stTextSent: {
-    color: '#92400E',
+  dblChkBlue: {
+    color: '#2563EB',
   },
-  stTextResp: {
-    color: '#15803D',
+  msgTimeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
-  catTag: {
-    backgroundColor: '#F3FAEC',
+  threadTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  statusPill: {
     borderRadius: 999,
     paddingHorizontal: 9,
     paddingVertical: 3,
+    borderWidth: 1,
   },
-  catTagText: {
-    fontSize: 11,
+  statusPillResp: {
+    backgroundColor: '#F3F9EE',
+    borderColor: '#D5E5C7',
+  },
+  statusPillNew: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+  },
+  statusPillTxt: {
+    fontSize: 10.5,
     fontWeight: '700',
-    color: BUYER_THEME.primary,
+  },
+  statusPillTxtResp: {
+    color: '#174B35',
+  },
+  statusPillTxtNew: {
+    color: '#92400E',
+  },
+  catTag: {
+    backgroundColor: '#F3F9EE',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    maxWidth: '72%',
+  },
+  catTagTxt: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#174B35',
   },
   emptyCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
-    padding: 24,
+    padding: 26,
     alignItems: 'center',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#D6E8CA',
   },
-  emptyIcon: {
-    fontSize: 32,
-    marginBottom: 8,
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#EBF8E1',
+    borderWidth: 2,
+    borderColor: '#9AE060',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
   },
   emptyTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: BUYER_THEME.primaryDark,
+    color: '#0B311E',
     marginBottom: 4,
   },
   emptySub: {
     fontSize: 13,
-    color: BUYER_THEME.textMuted,
+    color: '#586B5E',
     textAlign: 'center',
-    marginBottom: 14,
+    marginBottom: 16,
+    lineHeight: 19,
   },
   exploreBtn: {
-    backgroundColor: '#3C931B',
+    backgroundColor: '#4F9E1E',
     borderRadius: 999,
     paddingHorizontal: 18,
     paddingVertical: 10,
   },
-  exploreBtnText: {
+  exploreBtnTxt: {
     color: '#FFFFFF',
+    fontSize: 13,
     fontWeight: '800',
-    fontSize: 13.5,
   },
-  chatTopBar: {
+  footerWrap: {
+    paddingHorizontal: 14,
+  },
+
+  // Screen 2: Chat View
+  chatHeaderRow: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  backCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F0F8E8',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backCircleChevron: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#14361F',
+    lineHeight: 24,
+    marginTop: -2,
+    marginLeft: -1,
+  },
+  chatBodyWrap: {
+    flex: 1,
+    paddingHorizontal: 14,
+  },
+  prodSummaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 16,
     paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#D6E8CA',
+    paddingHorizontal: 12,
+    marginBottom: 12,
+    shadowColor: '#11472C',
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  prodThumbBox: {
+    width: 58,
+    height: 58,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#F4FAF0',
+    borderWidth: 1,
+    borderColor: '#E3F0DA',
+  },
+  prodThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  prodInfoCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  prodCardTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0B311E',
+  },
+  prodCardMeta: {
+    fontSize: 11.5,
+    color: '#586B5E',
+  },
+  prodCardMetaBold: {
+    fontWeight: '700',
+    color: '#0B311E',
+  },
+  prodUpdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 1,
+  },
+  prodArrowCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F0F8E8',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prodArrowTxt: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#174B35',
+    lineHeight: 22,
+    marginTop: -2,
+    marginLeft: 1,
+  },
+  convTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginBottom: 8,
+  },
+  convTitleTxt: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0B311E',
+  },
+  convOuterBox: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  convScroll: {
+    flex: 1,
+  },
+  convInner: {
+    padding: 10,
     gap: 10,
   },
-  backPill: {
-    backgroundColor: '#F3FAEC',
-    borderWidth: 1,
-    borderColor: '#CBE0BF',
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+  emptyMsgTxt: {
+    textAlign: 'center',
+    color: '#586B5E',
+    fontSize: 13,
+    paddingVertical: 20,
   },
-  backPillText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: BUYER_THEME.primaryDark,
-  },
-  chatSellerName: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: BUYER_THEME.primaryDark,
-  },
-  chatMetaLine: {
-    fontSize: 12,
-    color: BUYER_THEME.textMuted,
-  },
-  viewProdBtn: {
-    backgroundColor: '#EBF8E1',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  viewProdBtnText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: BUYER_THEME.primary,
-  },
-  metaStrip: {
+  msgRow: {
     flexDirection: 'row',
-    backgroundColor: '#F6FBF2',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E1EEDB',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    alignItems: 'flex-start',
     gap: 8,
   },
-  metaCell: {
-    flex: 1,
-  },
-  metaLabel: {
-    fontSize: 10.5,
-    color: BUYER_THEME.textMuted,
-    fontWeight: '600',
-  },
-  metaVal: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: BUYER_THEME.primaryDark,
-  },
-  messagesScroll: {
-    flex: 1,
-  },
-  messagesContent: {
-    padding: 12,
-    gap: 8,
-  },
-  msgCardBuyer: {
-    alignSelf: 'flex-end',
-    maxWidth: '84%',
-    backgroundColor: '#DDFB6F',
-    borderWidth: 1,
-    borderColor: '#BFE449',
+  msgAvatarCircle: {
+    width: 28,
+    height: 28,
     borderRadius: 14,
-    padding: 10,
+    backgroundColor: '#EDF7E6',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  msgCard: {
+    flex: 1,
+    borderRadius: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderWidth: 1,
+  },
+  msgCardMe: {
+    backgroundColor: '#E2F7D3',
+    borderColor: '#C2E6AA',
   },
   msgCardSeller: {
-    alignSelf: 'flex-start',
-    maxWidth: '84%',
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D6E8CA',
-    borderRadius: 14,
-    padding: 10,
+    borderColor: '#DFEAE0',
   },
-  msgHeaderRow: {
+  msgHeadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 10,
-    marginBottom: 3,
-  },
-  msgSender: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    color: BUYER_THEME.primaryDark,
-  },
-  msgTime: {
-    fontSize: 10.5,
-    color: BUYER_THEME.textMuted,
-  },
-  msgBody: {
-    fontSize: 13.5,
-    color: BUYER_THEME.text,
-    lineHeight: 19,
-  },
-  quickChipsRow: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    gap: 6,
-    maxHeight: 44,
-  },
-  quickChip: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBE0BF',
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-  },
-  quickChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: BUYER_THEME.primary,
-  },
-  replyBar: {
-    flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  msgSenderTxt: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    flex: 1,
+  },
+  msgTimeTxt: {
+    fontSize: 10.5,
+    color: '#586B5E',
+  },
+  msgBodyTxt: {
+    fontSize: 12.5,
+    color: '#152B1E',
+    lineHeight: 18,
+  },
+  composerBar: {
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#D6E8CA',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderTopColor: '#E6F0DF',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
-  replyInput: {
+  composerInput: {
     flex: 1,
-    backgroundColor: '#F6FBF2',
-    borderWidth: 1,
+    backgroundColor: '#F7FBF4',
+    borderWidth: 1.5,
     borderColor: '#D6E8CA',
-    borderRadius: 999,
-    paddingHorizontal: 14,
+    borderRadius: 12,
+    paddingHorizontal: 12,
     paddingVertical: 9,
-    fontSize: 13.5,
-    color: BUYER_THEME.text,
+    fontSize: 12.5,
+    color: '#152B1E',
   },
   sendBtn: {
-    backgroundColor: '#3C931B',
-    borderRadius: 999,
-    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#4F9E1E',
+    borderRadius: 12,
+    paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  sendBtnText: {
+  sendBtnDisabled: {
+    opacity: 0.5,
+  },
+  sendPlaneIcon: {
     color: '#FFFFFF',
-    fontWeight: '800',
-    fontSize: 13.5,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  sendBtnTxt: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
 });
-

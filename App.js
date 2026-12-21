@@ -9,6 +9,7 @@ import {
   SellerPortal,
 } from './src/screens';
 import Colors from './src/theme/colors';
+import { getAdaptiveSafeInsets } from './src/utils/safeArea';
 import BuyerOnboarding from './src/screens/BuyerOnboarding';
 import { clearSessionCache } from './src/services/authService';
 import { resolveRoleApproval } from './src/services/approvalStatus';
@@ -24,20 +25,30 @@ LogBox.ignoreLogs([
  */
 export default function App() {
   // Mobile app opens to landing page as default
-  const [activeScreen, setActiveScreen] = useState('landing'); // 'landing' | 'login' | 'register' | 'get-started' | 'home'
+  const [activeScreen, setActiveScreen] = useState('landing'); // 'landing' | 'login' | 'register' | 'get-started' | 'buyer-explore' | 'seller-home' | 'buyer-onboarding' | 'seller-onboarding' | 'seller-dashboard' | 'home'
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [registeredParam, setRegisteredParam] = useState(false);
   const [prefilledEmail, setPrefilledEmail] = useState('');
   const [resumeRole, setResumeRole] = useState(null);
   const [unlockCategory, setUnlockCategory] = useState(null);
+  const [onboardingStep, setOnboardingStep] = useState(1);
 
   // Ensures non-authenticated users land on 'landing' screen unless navigating to public screens
-  const currentView = !user && !['landing', 'login', 'register', 'get-started', 'buyer-onboarding', 'seller-onboarding'].includes(activeScreen)
-    ? 'landing'
-    : activeScreen;
+  const currentView =
+    !user &&
+    ![
+      'landing',
+      'login',
+      'register',
+      'get-started',
+      'buyer-onboarding',
+      'seller-onboarding',
+    ].includes(activeScreen)
+      ? 'landing'
+      : activeScreen;
 
-  const handleNavigateToRegister = (role) => {
+  const handleNavigateToRegister = () => {
     setRegisteredParam(false);
     setActiveScreen('register');
   };
@@ -53,7 +64,14 @@ export default function App() {
 
   const handleNavigateToGetStarted = () => {
     setUnlockCategory(null);
+    setOnboardingStep(1);
     setActiveScreen('get-started');
+  };
+
+  const handleNavigateToOnboarding = (role, step = 1, targetCategory = null) => {
+    setUnlockCategory(typeof targetCategory === 'string' && targetCategory ? targetCategory : null);
+    setOnboardingStep(Number(step) > 0 ? Number(step) : 1);
+    setActiveScreen(role === 'seller' ? 'seller-onboarding' : 'buyer-onboarding');
   };
 
   const handleRegisterSuccess = (email) => {
@@ -66,7 +84,7 @@ export default function App() {
     setUser(userData);
     setToken(authToken);
     setRegisteredParam(false);
-    setActiveScreen(resumeRole ? resumeRole + '-onboarding' : 'get-started');
+    setActiveScreen(resumeRole ? `${resumeRole}-onboarding` : 'get-started');
     setResumeRole(null);
   };
 
@@ -78,11 +96,47 @@ export default function App() {
       activeRole: role,
     };
     setUser(mergedUser);
-    if (payload?.redirectTo === 'get-started' || resolveRoleApproval(mergedUser, role).blocked) {
+
+    if (payload?.redirectTo === 'get-started') {
       setActiveScreen('get-started');
       return;
     }
-    setActiveScreen(role === 'seller' ? 'seller-dashboard' : 'home');
+    if (payload?.redirectTo === 'buyer-explore') {
+      setActiveScreen('buyer-explore');
+      return;
+    }
+    if (payload?.redirectTo === 'seller-home') {
+      setActiveScreen('seller-home');
+      return;
+    }
+    if (payload?.redirectTo === 'buyer-onboarding' || payload?.redirectTo === 'seller-onboarding') {
+      handleNavigateToOnboarding(
+        payload.redirectTo === 'seller-onboarding' ? 'seller' : 'buyer',
+        payload.step || 1
+      );
+      return;
+    }
+
+    const approval = resolveRoleApproval(mergedUser, role);
+    if (role === 'seller') {
+      if (approval.paid && !approval.isRejected && !approval.isSuspended) {
+        setActiveScreen('seller-dashboard');
+      } else if (approval.blocked) {
+        setActiveScreen('get-started');
+      } else {
+        setActiveScreen('seller-home');
+      }
+      return;
+    }
+
+    // Buyer
+    if (mergedUser?.buyerPaid) {
+      setActiveScreen('home');
+    } else if (approval.isRejected || approval.isSuspended) {
+      setActiveScreen('get-started');
+    } else {
+      setActiveScreen('buyer-explore');
+    }
   };
 
   const handleLogout = () => {
@@ -90,6 +144,7 @@ export default function App() {
     setToken(null);
     setRegisteredParam(false);
     setUnlockCategory(null);
+    setOnboardingStep(1);
     setActiveScreen('landing');
   };
 
@@ -98,7 +153,9 @@ export default function App() {
       <StatusBar
         barStyle="dark-content"
         backgroundColor={
-          currentView === 'landing' || currentView === 'get-started' || currentView === 'seller-dashboard'
+          ['landing', 'get-started', 'seller-dashboard', 'seller-home', 'buyer-explore'].includes(
+            currentView
+          )
             ? '#FFFFFF'
             : Colors.background
         }
@@ -120,20 +177,22 @@ export default function App() {
             onNavigateToLogin={handleNavigateToLogin}
             onNavigateToRegister={handleNavigateToRegister}
             onSelectRole={(role, liveData) => handleSelectRoleFromGetStarted(role, liveData)}
-            onNavigateToOnboarding={(role) => {
-              setActiveScreen(role === 'seller' ? 'seller-onboarding' : 'buyer-onboarding');
-            }}
+            onNavigateToOnboarding={(role, step = 1) => handleNavigateToOnboarding(role, step)}
             onUserUpdated={(updatedUser) =>
               setUser((prev) => ({ ...(prev || {}), ...updatedUser }))
             }
-            onLogout={handleLogout}
+            onLogout={() => {
+              clearSessionCache();
+              handleLogout();
+            }}
           />
         )}
 
         {['buyer-onboarding', 'seller-onboarding'].includes(currentView) && (
           <BuyerOnboarding
-            key={`${currentView}-${unlockCategory || 'base'}`}
+            key={`${currentView}-${unlockCategory || 'base'}-${onboardingStep}`}
             isSeller={currentView === 'seller-onboarding'}
+            initialStep={onboardingStep}
             unlockCategory={unlockCategory}
             isUnlockMode={Boolean(unlockCategory)}
             user={user}
@@ -141,11 +200,18 @@ export default function App() {
             onChangeRole={handleNavigateToGetStarted}
             onSwitchRole={() => {
               setUnlockCategory(null);
-              setActiveScreen(currentView === 'seller-onboarding' ? 'buyer-onboarding' : 'seller-onboarding');
+              setOnboardingStep(1);
+              setActiveScreen(
+                currentView === 'seller-onboarding' ? 'buyer-onboarding' : 'seller-onboarding'
+              );
             }}
-            onLogout={() => { clearSessionCache(); handleLogout(); }}
+            onLogout={() => {
+              clearSessionCache();
+              handleLogout();
+            }}
             onComplete={(payload) => {
               setUnlockCategory(null);
+              setOnboardingStep(1);
               handleSelectRoleFromGetStarted(
                 currentView === 'seller-onboarding' ? 'seller' : 'buyer',
                 payload
@@ -154,15 +220,18 @@ export default function App() {
           />
         )}
 
-        {currentView === 'seller-dashboard' && (
+        {['seller-dashboard', 'seller-home'].includes(currentView) && (
           <SellerPortal
+            preOnboardOnly={currentView === 'seller-home'}
             user={user}
             token={token}
-            onLogout={handleLogout}
+            onLogout={() => {
+              clearSessionCache();
+              handleLogout();
+            }}
             onNavigateToGetStarted={handleNavigateToGetStarted}
-            onOpenSellerOnboarding={(targetCategory = null) => {
-              setUnlockCategory(typeof targetCategory === 'string' ? targetCategory : null);
-              setActiveScreen('seller-onboarding');
+            onOpenSellerOnboarding={(targetCategory = null, step = 1) => {
+              handleNavigateToOnboarding('seller', step, targetCategory);
             }}
             onUserUpdated={(updatedUser) =>
               setUser((prev) => ({ ...(prev || {}), ...updatedUser }))
@@ -188,12 +257,17 @@ export default function App() {
           />
         )}
 
-        {currentView === 'home' && (
+        {['home', 'buyer-explore'].includes(currentView) && (
           <HomeScreen
+            preOnboardOnly={currentView === 'buyer-explore'}
             user={user}
             token={token}
-            onLogout={handleLogout}
+            onLogout={() => {
+              clearSessionCache();
+              handleLogout();
+            }}
             onNavigateToGetStarted={handleNavigateToGetStarted}
+            onNavigateToOnboarding={(step = 1) => handleNavigateToOnboarding('buyer', step)}
             onUserUpdated={(updatedUser) =>
               setUser((prev) => ({ ...(prev || {}), ...updatedUser }))
             }
@@ -204,11 +278,14 @@ export default function App() {
   );
 }
 
+const ADAPTIVE_INSETS = getAdaptiveSafeInsets();
+
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0,
+    backgroundColor: '#FFFFFF',
+    paddingTop: ADAPTIVE_INSETS.top,
+    paddingBottom: ADAPTIVE_INSETS.bottom,
   },
   container: {
     flex: 1,

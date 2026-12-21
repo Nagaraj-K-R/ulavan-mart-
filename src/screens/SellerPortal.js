@@ -20,6 +20,7 @@ import {
   SellerTopHeader,
 } from '../components/seller/SellerUiKit';
 import ApprovalGateView from '../components/ApprovalGateView';
+import { BrandLogo } from '../components/landing/LandingNavbar';
 import SellerDashboardView from '../components/seller/SellerDashboardView';
 import SellerHomeView from '../components/seller/SellerHomeView';
 import SellerProductsView from '../components/seller/SellerProductsView';
@@ -31,6 +32,7 @@ import SellerProfileView from '../components/seller/SellerProfileView';
 import {
   buildSellerProfileSummary,
   deleteSellerProduct,
+  fetchLiveMembershipPlans,
   fetchMarketplaceProducts,
   fetchSellerDashboard,
   fetchSellerEnquiries,
@@ -39,6 +41,7 @@ import {
   fetchSellerPlans,
   fetchSellerProducts,
   fetchSellerUnlockedCategories,
+  grantBuyerReviewAccess,
   markSellerNotificationsRead,
   normalizeSellerEnquiry,
   normalizeSellerNotification,
@@ -54,6 +57,7 @@ import {
 } from '../services/categorySyncService';
 
 export default function SellerPortal({
+  preOnboardOnly = false,
   user,
   token,
   onLogout,
@@ -69,6 +73,7 @@ export default function SellerPortal({
   const [liveUser, setLiveUser] = useState(user);
   const [dashboardData, setDashboardData] = useState(null);
   const [planInfo, setPlanInfo] = useState(null);
+  const [livePlanPrice, setLivePlanPrice] = useState(365);
   const [products, setProducts] = useState([]);
   const [marketplaceProducts, setMarketplaceProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -80,7 +85,9 @@ export default function SellerPortal({
 
   const [editingProduct, setEditingProduct] = useState(null);
   const [unlockCategoryTarget, setUnlockCategoryTarget] = useState(null);
+  const [verifyPhonePrompt, setVerifyPhonePrompt] = useState(false);
   const [productStatusFilter, setProductStatusFilter] = useState('All statuses');
+  const [activeEnquiryId, setActiveEnquiryId] = useState(null);
   const [todayKey, setTodayKey] = useState(() => new Date().toDateString());
   const [localActivatedAt, setLocalActivatedAt] = useState(null);
 
@@ -158,6 +165,7 @@ export default function SellerPortal({
         liveUserRes,
         dashRes,
         planRes,
+        livePlansRes,
         prodRes,
         liveClassRes,
         enqRes,
@@ -169,6 +177,7 @@ export default function SellerPortal({
         fetchLiveUser(activeToken),
         fetchSellerDashboard(activeToken, mergedUser),
         fetchSellerPlans(activeToken),
+        fetchLiveMembershipPlans(activeToken).catch(() => null),
         fetchSellerProducts({}, activeToken, sellerId),
         syncSellerCategories(),
         fetchSellerEnquiries(sellerId, activeToken),
@@ -177,6 +186,9 @@ export default function SellerPortal({
         fetchSellerUnlockedCategories(activeToken, sellerId).catch(() => ({ categories: [] })),
         fetchMarketplaceProducts({}, activeToken).catch(() => []),
       ]);
+      if (livePlansRes?.success && livePlansRes.sellerAnnual) {
+        setLivePlanPrice(livePlansRes.sellerAnnual);
+      }
 
       const unlockedNames = Array.isArray(unlockedRes?.categories)
         ? unlockedRes.categories
@@ -284,18 +296,25 @@ export default function SellerPortal({
 
   const navigate = useCallback((tab) => {
     if (tab !== 'addProduct') setEditingProduct(null);
+    if (tab !== 'enquiries' || activeTab === 'enquiries') {
+      setActiveEnquiryId(null);
+    }
     if (tab === 'products') setProductStatusFilter('All statuses');
     setActiveTab(tab);
     if (['addProduct', 'products', 'profile'].includes(tab)) {
       syncSellerCategories();
     }
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [syncSellerCategories]);
+  }, [syncSellerCategories, activeTab]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (drawerOpen) {
         setDrawerOpen(false);
+        return true;
+      }
+      if (activeTab === 'enquiries' && activeEnquiryId) {
+        setActiveEnquiryId(null);
         return true;
       }
       if (activeTab === 'addProduct') {
@@ -309,7 +328,7 @@ export default function SellerPortal({
       return false;
     });
     return () => sub.remove();
-  }, [drawerOpen, activeTab, navigate]);
+  }, [drawerOpen, activeTab, activeEnquiryId, navigate]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -338,6 +357,63 @@ export default function SellerPortal({
   const newEnqCount = enquiries.filter((e) => e.status === 'New').length;
   const sellerApproval = resolveRoleApproval(mergedUser, 'seller');
 
+  if (preOnboardOnly) {
+    const preStep =
+      sellerApproval.approved && !sellerApproval.paid
+        ? 5
+        : sellerApproval.onboarded && !sellerApproval.approved
+          ? 4
+          : 1;
+    const preCtaLabel =
+      sellerApproval.approved && !sellerApproval.paid
+        ? 'Pay Membership →'
+        : sellerApproval.onboarded && !sellerApproval.approved
+          ? 'Check Verification'
+          : 'Start selling →';
+    return (
+      <View style={s.screen}>
+        <View style={s.preSellerHeader}>
+          <BrandLogo style={{ width: 132, height: 40 }} />
+          <View style={s.preSellerActions}>
+            <TouchableOpacity
+              style={s.preHomePill}
+              onPress={onNavigateToGetStarted}
+              activeOpacity={0.8}
+            >
+              <Text style={s.preHomePillText}>⌂ Roles</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={s.preCtaPill}
+              onPress={() => onOpenSellerOnboarding?.(null, preStep)}
+              activeOpacity={0.85}
+            >
+              <Text style={s.preCtaPillText}>{preCtaLabel}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={s.preHomePill}
+              onPress={handleLogout}
+              activeOpacity={0.8}
+            >
+              <Text style={s.preHomePillText}>Logout</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+        <ScrollView
+          ref={scrollRef}
+          style={s.scroll}
+          contentContainerStyle={s.scrollContentFullBleed}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        >
+          <SellerHomeView
+            profile={profile}
+            planPrice={livePlanPrice}
+            onNavigate={() => onOpenSellerOnboarding?.(null, preStep)}
+          />
+        </ScrollView>
+      </View>
+    );
+  }
+
   if (sellerApproval.blocked) {
     return (
       <ApprovalGateView
@@ -364,6 +440,50 @@ export default function SellerPortal({
         onNavigate={navigate}
       />
 
+      {activeTab === 'enquiries' ? (
+        <SellerEnquiriesView
+          enquiries={enquiries}
+          products={products}
+          sellerName={profile.businessName || mergedUser?.name || 'You'}
+          activeEnquiryId={activeEnquiryId}
+          onSelectEnquiry={setActiveEnquiryId}
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
+          onSendResponse={async (id, text) => {
+            const res = await respondToSellerEnquiry(
+              id,
+              text,
+              activeToken,
+              profile.id
+            );
+            setEnquiries((prev) =>
+              prev.map((item) =>
+                item.id === id ? { ...item, status: 'Replied' } : item
+              )
+            );
+            if (res.success) await syncAllSellerData();
+          }}
+          onToggleReviewAccess={async (id, allowReview) => {
+            const res = await grantBuyerReviewAccess(
+              id,
+              allowReview,
+              activeToken,
+              profile.id
+            );
+            if (res?.success) {
+              setEnquiries((prev) =>
+                prev.map((item) =>
+                  item.id === id
+                    ? { ...item, reviewAccessGranted: Boolean(allowReview) }
+                    : item
+                )
+              );
+              await syncAllSellerData();
+            }
+            return res;
+          }}
+        />
+      ) : (
       <ScrollView
         ref={scrollRef}
         style={s.scroll}
@@ -379,6 +499,7 @@ export default function SellerPortal({
         {activeTab === 'home' && (
           <SellerHomeView
             profile={profile}
+            planPrice={livePlanPrice}
             categories={categories}
             products={marketplaceProducts.length > 0 ? marketplaceProducts : products}
             onNavigate={navigate}
@@ -447,6 +568,7 @@ export default function SellerPortal({
         {activeTab === 'addProduct' && (
           <SellerAddProductView
             editingProduct={editingProduct}
+            planPrice={livePlanPrice}
             profile={profile}
             categories={categories}
             categoriesLoading={categoriesLoading}
@@ -454,6 +576,11 @@ export default function SellerPortal({
             onRetryCategories={syncSellerCategories}
             token={activeToken}
             sellerId={profile.id}
+            onScrollToTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+            onVerifyPhone={() => {
+              setVerifyPhonePrompt(true);
+              navigate('profile');
+            }}
             onSaved={async () => {
               setEditingProduct(null);
               await syncAllSellerData();
@@ -470,29 +597,10 @@ export default function SellerPortal({
           />
         )}
 
-        {activeTab === 'enquiries' && (
-          <SellerEnquiriesView
-            enquiries={enquiries}
-            onSendResponse={async (id, text) => {
-              const res = await respondToSellerEnquiry(
-                id,
-                text,
-                activeToken,
-                profile.id
-              );
-              setEnquiries((prev) =>
-                prev.map((item) =>
-                  item.id === id ? { ...item, status: 'Replied' } : item
-                )
-              );
-              if (res.success) await syncAllSellerData();
-            }}
-          />
-        )}
-
         {(activeTab === 'subscription' || activeTab === 'billing') && (
           <SellerSubscriptionView
             mode={activeTab}
+            planPrice={livePlanPrice}
             initialUnlockCategory={unlockCategoryTarget}
             profile={profile}
             paymentHistory={paymentHistory}
@@ -528,18 +636,28 @@ export default function SellerPortal({
           <SellerNotificationsView
             notifications={notifications}
             onMarkAllRead={async () => {
+              const allIds = notifications.map((n) => n.id).filter(Boolean);
               setNotifications((prev) =>
                 prev.map((n) => ({ ...n, unread: false }))
               );
-              await markSellerNotificationsRead(activeToken, profile.id);
+              await markSellerNotificationsRead(activeToken, profile.id, {
+                ids: allIds,
+              });
             }}
-            onToggleRead={(id) =>
+            onToggleRead={async (id) => {
+              const target = notifications.find((n) => n.id === id);
+              const nextUnread = target ? !target.unread : false;
               setNotifications((prev) =>
                 prev.map((n) =>
-                  n.id === id ? { ...n, unread: !n.unread } : n
+                  n.id === id ? { ...n, unread: nextUnread } : n
                 )
-              )
-            }
+              );
+              await markSellerNotificationsRead(
+                activeToken,
+                profile.id,
+                nextUnread ? { unreadIds: [id] } : { ids: [id] }
+              );
+            }}
           />
         )}
 
@@ -549,19 +667,30 @@ export default function SellerPortal({
             profile={profile}
             user={mergedUser}
             token={activeToken}
+            verifyPhonePrompt={verifyPhonePrompt}
             categories={categories}
             categoriesLoading={categoriesLoading}
             categoriesError={categoriesError}
             onRetryCategories={syncSellerCategories}
-            onNavigateTab={(tab) => navigate(tab)}
+            onNavigateTab={(tab) => {
+              setVerifyPhonePrompt(false);
+              navigate(tab);
+            }}
             onUnlockMore={() => navigate('subscription')}
             onProfileSaved={async (updatedForm) => {
+              if (updatedForm.phoneVerified) setVerifyPhonePrompt(false);
               setLiveUser((prev) => ({
                 ...(prev || {}),
                 email: updatedForm.email || prev?.email,
                 mobile:
                   String(updatedForm.phone || '').replace(/\D/g, '') ||
                   prev?.mobile,
+                ...(updatedForm.phoneVerified !== undefined
+                  ? {
+                      phoneVerified: Boolean(updatedForm.phoneVerified),
+                      mobileVerified: Boolean(updatedForm.phoneVerified),
+                    }
+                  : {}),
                 useAsBuyerToo: updatedForm.useAsBuyerToo,
                 showPhoneToBuyers: updatedForm.showPhoneToBuyers,
                 notificationChannels: updatedForm.notificationChannels,
@@ -582,6 +711,9 @@ export default function SellerPortal({
                   onboardingDetails: updatedForm.onboardingDetails,
                   complianceAnswers: updatedForm.complianceAnswers,
                   gstin: updatedForm.gstin,
+                  ...(updatedForm.phoneVerified !== undefined
+                    ? { phoneVerified: Boolean(updatedForm.phoneVerified) }
+                    : {}),
                 },
               }));
               await syncAllSellerData();
@@ -591,6 +723,7 @@ export default function SellerPortal({
           />
         )}
       </ScrollView>
+      )}
 
       {/* Bottom Sticky Seller Bar — matches Website Mobile View */}
       <View style={s.bottomBar}>
@@ -677,12 +810,12 @@ const s = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 14,
     paddingTop: 18,
-    paddingBottom: Platform.OS === 'android' ? 84 : 74,
+    paddingBottom: 24,
   },
   scrollContentFullBleed: {
     paddingHorizontal: 0,
     paddingTop: 0,
-    paddingBottom: Platform.OS === 'android' ? 80 : 70,
+    paddingBottom: 20,
   },
   bottomBar: {
     flexDirection: 'row',
@@ -691,8 +824,8 @@ const s = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E2ECE0',
-    paddingTop: 6,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 52,
+    paddingTop: 8,
+    paddingBottom: 8,
     paddingHorizontal: 6,
   },
   bottomItem: {
@@ -751,5 +884,44 @@ const s = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 9,
     fontWeight: '800',
+  },
+  preSellerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2ECE0',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  preSellerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  preHomePill: {
+    backgroundColor: '#F3FAEC',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  preHomePillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: SELLER_DARK_GREEN,
+  },
+  preCtaPill: {
+    backgroundColor: SELLER_GREEN,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  preCtaPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });

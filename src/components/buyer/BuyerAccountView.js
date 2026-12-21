@@ -12,12 +12,18 @@ import {
   View,
 } from 'react-native';
 import { BUYER_THEME, formatDateShort } from './buyerHelpers';
+import {
+  INDIAN_STATES,
+  getDistrictOptions,
+  findStateForDistrict,
+} from '../../utils/indiaLocations';
 
 const BUYER_TYPES = ['Individual', 'Business', 'Manufacturer', 'Reseller', 'Other'];
 
 export default function BuyerAccountView({
   user,
   buyerProfile,
+  planPrices = { buyerAnnual: 365, buyerTopup10: 2 },
   sellersUsedCount = 0,
   slotsLimit = 10,
   daysRemaining = 365,
@@ -37,18 +43,28 @@ export default function BuyerAccountView({
   const [businessName, setBusinessName] = useState('');
   const [buyerType, setBuyerType] = useState('Individual');
   const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
   const [district, setDistrict] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [gstin, setGstin] = useState('');
   const [saving, setSaving] = useState(false);
   const [infoModal, setInfoModal] = useState(null); // 'help' | 'terms' | null
+  const [locPicker, setLocPicker] = useState(null); // 'state' | 'district' | null
+  const [locSearch, setLocSearch] = useState('');
 
   useEffect(() => {
+    const nextDist = buyerProfile?.district || user?.buyerData?.district || '';
+    const nextState =
+      buyerProfile?.state ||
+      user?.buyerData?.state ||
+      findStateForDistrict(nextDist) ||
+      '';
     setBusinessName(buyerProfile?.businessName || user?.name || '');
-    setBuyerType(buyerProfile?.buyerType || 'Individual');
-    setCity(buyerProfile?.city || '');
-    setDistrict(buyerProfile?.district || '');
-    setPinCode(buyerProfile?.pinCode || '');
+    setBuyerType(buyerProfile?.buyerType || user?.buyerData?.buyerType || 'Individual');
+    setCity(buyerProfile?.city || user?.buyerData?.city || '');
+    setStateName(nextState);
+    setDistrict(nextDist);
+    setPinCode(buyerProfile?.pinCode || user?.buyerData?.pinCode || '');
     setGstin(buyerProfile?.gstin || '');
   }, [buyerProfile, user]);
 
@@ -70,9 +86,10 @@ export default function BuyerAccountView({
       businessName: businessName.trim(),
       buyerType,
       city: city.trim(),
+      state: stateName.trim(),
       district: district.trim(),
       pinCode: pinCode.trim(),
-      gstin: gstin.trim(),
+      ...(buyerType !== 'Individual' ? { gstin: gstin.trim() } : {}),
     });
     setSaving(false);
     if (ok) {
@@ -178,28 +195,60 @@ export default function BuyerAccountView({
               editable={false}
             />
 
-            <Text style={styles.label}>City / Town</Text>
-            <TextInput style={styles.input} value={city} onChangeText={setCity} />
+            <Text style={styles.label}>State</Text>
+            <TouchableOpacity
+              style={styles.selectInput}
+              onPress={() => {
+                setLocSearch('');
+                setLocPicker('state');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.selectText, !stateName && styles.selectPlaceholder]}>
+                {stateName || 'Select State'}
+              </Text>
+              <Text style={styles.selectChevron}>⌄</Text>
+            </TouchableOpacity>
 
             <Text style={styles.label}>District</Text>
-            <TextInput style={styles.input} value={district} onChangeText={setDistrict} />
+            <TouchableOpacity
+              style={[styles.selectInput, !stateName && styles.inputReadonly]}
+              onPress={() => {
+                setLocSearch('');
+                setLocPicker(stateName ? 'district' : 'state');
+              }}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.selectText, !district && styles.selectPlaceholder]}>
+                {district || (stateName ? 'Select District' : 'Select State first')}
+              </Text>
+              <Text style={styles.selectChevron}>⌄</Text>
+            </TouchableOpacity>
+
+            <Text style={styles.label}>City / Town</Text>
+            <TextInput style={styles.input} value={city} onChangeText={setCity} />
 
             <Text style={styles.label}>PIN Code</Text>
             <TextInput
               style={styles.input}
               keyboardType="numeric"
+              maxLength={6}
               value={pinCode}
-              onChangeText={setPinCode}
+              onChangeText={(txt) => setPinCode(String(txt || '').replace(/\D/g, '').slice(0, 6))}
             />
 
-            <Text style={styles.label}>GSTIN (Business Only)</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="33XXXXX0000X1Z5"
-              placeholderTextColor={BUYER_THEME.textMuted}
-              value={gstin}
-              onChangeText={setGstin}
-            />
+            {buyerType !== 'Individual' && (
+              <>
+                <Text style={styles.label}>GSTIN (Business Only)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="33XXXXX0000X1Z5"
+                  placeholderTextColor={BUYER_THEME.textMuted}
+                  value={gstin}
+                  onChangeText={setGstin}
+                />
+              </>
+            )}
 
             <TouchableOpacity
               style={styles.saveBtn}
@@ -248,8 +297,8 @@ export default function BuyerAccountView({
               >
                 <Text style={styles.saveBtnText}>
                   {isExpired
-                    ? 'Renew Annual Plan (₹365) →'
-                    : '+ Add 10 More Sellers (₹10) →'}
+                    ? `Renew Annual Plan (₹${Number(planPrices?.buyerAnnual || 365)}) →`
+                    : `+ Add 2 More Sellers (₹${Number(planPrices?.buyerTopup10 || 2)}) →`}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -356,9 +405,9 @@ export default function BuyerAccountView({
                 </Text>
                 <Text style={styles.faqQ}>How do Seller Slots work?</Text>
                 <Text style={styles.faqA}>
-                  Your ₹365 Annual Buyer Plan includes 10 Seller slots valid for 365 days.
+                  Your ₹{Number(planPrices?.buyerAnnual || 365)} Annual Buyer Plan includes 10 Seller slots valid for 365 days.
                   Messaging the same seller again does not consume another slot. You can
-                  add 10 more slots anytime for ₹10.
+                  add 2 more slots anytime for ₹{Number(planPrices?.buyerTopup10 || 2)}.
                 </Text>
                 <Text style={styles.faqQ}>When can I write a product review?</Text>
                 <Text style={styles.faqA}>
@@ -376,13 +425,88 @@ export default function BuyerAccountView({
                 </Text>
                 <Text style={styles.faqQ}>Buyer Access Plan & Renewals</Text>
                 <Text style={styles.faqA}>
-                  Annual plan fees and ₹10 slot expansions are processed securely via
+                  Annual plan fees and ₹{Number(planPrices?.buyerTopup10 || 2)} slot expansions are processed securely via
                   Razorpay and reflected immediately in your account.
                 </Text>
               </View>
             )}
           </ScrollView>
         </SafeAreaView>
+      </Modal>
+
+      {/* State / District Picker Modal */}
+      <Modal
+        visible={!!locPicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setLocSearch('');
+          setLocPicker(null);
+        }}
+      >
+        <View style={styles.locShade}>
+          <View style={styles.locSheet}>
+            <View style={styles.locSheetHead}>
+              <Text style={styles.locSheetTitle}>
+                {locPicker === 'state'
+                  ? 'Select State'
+                  : stateName
+                    ? `Select District (${stateName})`
+                    : 'Select District'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setLocSearch('');
+                  setLocPicker(null);
+                }}
+              >
+                <Text style={styles.closeX}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder={locPicker === 'state' ? 'Search state...' : 'Search district...'}
+              placeholderTextColor={BUYER_THEME.textMuted}
+              value={locSearch}
+              onChangeText={setLocSearch}
+            />
+            <ScrollView style={{ maxHeight: 340 }} keyboardShouldPersistTaps="handled">
+              {(locPicker === 'state'
+                ? INDIAN_STATES
+                : getDistrictOptions(stateName, district)
+              )
+                .filter(
+                  (opt) =>
+                    !locSearch.trim() ||
+                    opt.toLowerCase().includes(locSearch.trim().toLowerCase())
+                )
+                .map((opt) => {
+                  const isSel = locPicker === 'state' ? stateName === opt : district === opt;
+                  return (
+                    <TouchableOpacity
+                      key={opt}
+                      style={[styles.locOptionRow, isSel && styles.locOptionRowActive]}
+                      onPress={() => {
+                        if (locPicker === 'state') {
+                          const nextOpts = getDistrictOptions(opt);
+                          setStateName(opt);
+                          if (!nextOpts.includes(district)) setDistrict('');
+                        } else {
+                          setDistrict(opt);
+                        }
+                        setLocSearch('');
+                        setLocPicker(null);
+                      }}
+                    >
+                      <Text style={[styles.locOptionText, isSel && styles.locOptionTextActive]}>
+                        {opt}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </ScrollView>
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -511,6 +635,74 @@ const styles = StyleSheet.create({
   inputReadonly: {
     backgroundColor: '#F3F4F6',
     color: '#6B7280',
+  },
+  selectInput: {
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#FAFDFA',
+    marginBottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  selectText: {
+    fontSize: 13.5,
+    color: BUYER_THEME.text,
+    fontWeight: '600',
+    flex: 1,
+  },
+  selectPlaceholder: {
+    color: BUYER_THEME.textMuted,
+    fontWeight: '400',
+  },
+  selectChevron: {
+    fontSize: 15,
+    color: BUYER_THEME.primaryDark,
+    marginLeft: 8,
+  },
+  locShade: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  locSheet: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    maxHeight: '80%',
+  },
+  locSheetHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  locSheetTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
+  },
+  locOptionRow: {
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  locOptionRowActive: {
+    backgroundColor: '#ECFDF5',
+    borderRadius: 10,
+  },
+  locOptionText: {
+    fontSize: 14,
+    color: BUYER_THEME.text,
+  },
+  locOptionTextActive: {
+    color: BUYER_THEME.primary,
+    fontWeight: '800',
   },
   typeChipsRow: {
     gap: 8,

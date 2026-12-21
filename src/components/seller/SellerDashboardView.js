@@ -16,7 +16,14 @@ import {
 import { buildPipelineStages, parseValidDate } from '../../services/sellerPortalApi';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ANALYTICS_RANGES = ['1D', '7D', '30D'];
+
+function formatHourBucketLabel(date) {
+  const h = date.getHours();
+  if (h === 0) return '12am';
+  if (h === 12) return '12pm';
+  return h < 12 ? `${h}am` : `${h - 12}pm`;
+}
 
 function buildRealAnalyticsSeries({
   range = '7D',
@@ -26,10 +33,28 @@ function buildRealAnalyticsSeries({
 }) {
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+  const MS_PER_HOUR = 60 * 60 * 1000;
+  const MS_PER_DAY = 24 * MS_PER_HOUR;
 
   let buckets = [];
-  if (range === '7D') {
+  if (range === '1D') {
+    const alignedEnd = new Date(now);
+    alignedEnd.setMinutes(0, 0, 0);
+    alignedEnd.setTime(alignedEnd.getTime() + MS_PER_HOUR);
+    for (let slot = 5; slot >= 0; slot--) {
+      const end = alignedEnd.getTime() - slot * 4 * MS_PER_HOUR;
+      const start = end - 4 * MS_PER_HOUR;
+      const endDt = new Date(end);
+      buckets.push({
+        label: slot === 0 ? 'Now' : formatHourBucketLabel(endDt),
+        start,
+        end: end - 1,
+        views: 0,
+        enquiries: 0,
+        listings: 0,
+      });
+    }
+  } else if (range === '7D') {
     for (let offset = 6; offset >= 0; offset--) {
       const start = todayStart - offset * MS_PER_DAY;
       const end = start + MS_PER_DAY - 1;
@@ -43,36 +68,21 @@ function buildRealAnalyticsSeries({
         listings: 0,
       });
     }
-  } else if (range === '30D') {
-    for (let w = 0; w < 4; w++) {
-      const startOffset = w === 0 ? 29 : (3 - w) * 7 + 6;
-      const endOffset = (3 - w) * 7;
-      const start = todayStart - startOffset * MS_PER_DAY;
-      const end = todayStart - endOffset * MS_PER_DAY + MS_PER_DAY - 1;
-      buckets.push({
-        label: `W${w + 1}`,
-        start,
-        end,
-        views: 0,
-        enquiries: 0,
-        listings: 0,
-      });
-    }
   } else {
-    // 12M grouped into 6 consecutive 2-month periods ending this month
-    for (let p = 5; p >= 0; p--) {
-      const endMonthIdx = now.getMonth() - p * 2;
-      const startDate = new Date(now.getFullYear(), endMonthIdx - 1, 1);
-      const endDate = new Date(now.getFullYear(), endMonthIdx + 1, 0, 23, 59, 59, 999);
-      buckets.push({
-        label: MONTHS[((endMonthIdx % 12) + 12) % 12],
-        start: startDate.getTime(),
-        end: endDate.getTime(),
-        views: 0,
-        enquiries: 0,
-        listings: 0,
-      });
-    }
+    const windowSpecs = [
+      { label: 'Wk 1', startOffset: 29, endOffset: 21 },
+      { label: 'Wk 2', startOffset: 20, endOffset: 14 },
+      { label: 'Wk 3', startOffset: 13, endOffset: 7 },
+      { label: 'This Wk', startOffset: 6, endOffset: 0 },
+    ];
+    buckets = windowSpecs.map((w) => ({
+      label: w.label,
+      start: todayStart - w.startOffset * MS_PER_DAY,
+      end: todayStart - w.endOffset * MS_PER_DAY + MS_PER_DAY - 1,
+      views: 0,
+      enquiries: 0,
+      listings: 0,
+    }));
   }
 
   const placeInBucket = (dateVal, updater) => {
@@ -182,7 +192,7 @@ function PerformanceChartCard({
         <Text style={s.sectionTitle}>Storefront Activity</Text>
 
         <View style={s.rangeSwitch}>
-          {['7D', '30D', '12M'].map((key) => {
+          {ANALYTICS_RANGES.map((key) => {
             const activeRange = range === key;
             return (
               <TouchableOpacity

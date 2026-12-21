@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -6,11 +6,56 @@ import {
   TouchableOpacity,
   StyleSheet,
 } from 'react-native';
+import { fetchLiveMembershipPlans } from '../../services/sellerPortalApi';
 
 const BUYER_PLAN_ICON = require('../../../assets/images/buyer-plan-icon.png');
 const SELLER_PLAN_ICON = require('../../../assets/images/seller-plan-icon.png');
 
 export default function PlansSection({ onNavigateToRegister }) {
+  const [livePlans, setLivePlans] = useState({
+    buyerAnnual: 365,
+    sellerAnnual: 365,
+    buyerTopup10: 2,
+    buyerPlan: null,
+    sellerPlan: null,
+  });
+
+  useEffect(() => {
+    fetchLiveMembershipPlans()
+      .then((res) => {
+        if (res?.success) {
+          setLivePlans({
+            buyerAnnual: res.buyerAnnual || 365,
+            sellerAnnual: res.sellerAnnual || 365,
+            buyerTopup10: res.buyerTopup10 || 2,
+            buyerPlan: res.buyerAnnualPlan || null,
+            sellerPlan: res.sellerPlan || null,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const buyerFeatures =
+    Array.isArray(livePlans.buyerPlan?.features) && livePlans.buyerPlan.features.length > 0
+      ? livePlans.buyerPlan.features
+      : [
+          'Access to 10 sellers',
+          'Discover agricultural products',
+          'Send enquiries directly to sellers',
+        ];
+  const sellerFeatures =
+    Array.isArray(livePlans.sellerPlan?.features) && livePlans.sellerPlan.features.length > 0
+      ? livePlans.sellerPlan.features.map((f) =>
+          String(f).replace(/₹\d+/g, `₹${livePlans.sellerAnnual}`)
+        )
+      : [
+          `You can select multiple classifications. A ₹${livePlans.sellerAnnual} fee applies to each selected classification.`,
+          'Create your seller profile',
+          'Submit products for approval',
+          'Be discovered by potential buyers',
+        ];
+
   return (
     <View style={styles.container}>
       {/* Header */}
@@ -33,51 +78,38 @@ export default function PlansSection({ onNavigateToRegister }) {
                 resizeMode="contain"
               />
             </View>
-            <Text style={styles.planTitle}>Buyer access</Text>
+            <Text style={styles.planTitle}>
+              {livePlans.buyerPlan?.name || 'Buyer access'}
+            </Text>
           </View>
 
           <Text style={styles.planDesc}>
-            Find produce and connect with agricultural suppliers.
+            {livePlans.buyerPlan?.description ||
+              'Find produce and connect with agricultural suppliers.'}
           </Text>
 
           <View style={styles.priceRow}>
             <Text style={styles.priceSymbol}>₹</Text>
-            <Text style={styles.priceValue}>365</Text>
+            <Text style={styles.priceValue}>{livePlans.buyerAnnual}</Text>
           </View>
 
           {/* Benefits */}
           <View style={styles.benefitsList}>
-            <View style={styles.benefitRow}>
-              <View style={[styles.checkCircle, styles.buyerCheck]}>
-                <Text style={styles.checkText}>✓</Text>
+            {buyerFeatures.map((feat) => (
+              <View key={feat} style={styles.benefitRow}>
+                <View style={[styles.checkCircle, styles.buyerCheck]}>
+                  <Text style={styles.checkText}>✓</Text>
+                </View>
+                <Text style={styles.benefitText}>{feat}</Text>
               </View>
-              <Text style={styles.benefitText}>Access to 10 sellers</Text>
-            </View>
-
-            <View style={styles.benefitRow}>
-              <View style={[styles.checkCircle, styles.buyerCheck]}>
-                <Text style={styles.checkText}>✓</Text>
-              </View>
-              <Text style={styles.benefitText}>
-                Discover agricultural products
-              </Text>
-            </View>
-
-            <View style={styles.benefitRow}>
-              <View style={[styles.checkCircle, styles.buyerCheck]}>
-                <Text style={styles.checkText}>✓</Text>
-              </View>
-              <Text style={styles.benefitText}>
-                Send enquiries directly to sellers
-              </Text>
-            </View>
+            ))}
           </View>
 
           {/* Extra Box */}
           <View style={[styles.extraBox, styles.buyerExtra]}>
             <Text style={styles.extraTitle}>Need more connections?</Text>
             <Text style={styles.extraDesc}>
-              ₹10 adds access to another 10 sellers.
+              ₹{livePlans.buyerTopup10} adds access to another 2 sellers.
             </Text>
           </View>
 
@@ -101,56 +133,34 @@ export default function PlansSection({ onNavigateToRegister }) {
                 resizeMode="contain"
               />
             </View>
-            <Text style={styles.planTitle}>Seller plan</Text>
+            <Text style={styles.planTitle}>
+              {livePlans.sellerPlan?.name || 'Seller plan'}
+            </Text>
           </View>
 
           <Text style={[styles.planDesc, styles.sellerDesc]}>
-            Showcase your products and reach interested buyers.
+            {livePlans.sellerPlan?.description ||
+              'Showcase your products and reach interested buyers.'}
           </Text>
 
           <View style={styles.priceRow}>
             <Text style={styles.priceSymbol}>₹</Text>
-            <Text style={styles.priceValue}>365</Text>
-            <Text style={styles.pricePeriod}>/ month</Text>
+            <Text style={styles.priceValue}>{livePlans.sellerAnnual}</Text>
+            <Text style={styles.pricePeriod}>/ year</Text>
           </View>
 
           {/* Benefits */}
           <View style={styles.benefitsList}>
-            <View style={styles.benefitRow}>
-              <View style={[styles.checkCircle, styles.sellerCheck]}>
-                <Text style={styles.sellerCheckText}>✓</Text>
+            {sellerFeatures.map((feat) => (
+              <View key={feat} style={styles.benefitRow}>
+                <View style={[styles.checkCircle, styles.sellerCheck]}>
+                  <Text style={styles.sellerCheckText}>✓</Text>
+                </View>
+                <Text style={[styles.benefitText, styles.sellerBenefitText]}>
+                  {feat}
+                </Text>
               </View>
-              <Text style={[styles.benefitText, styles.sellerBenefitText]}>
-                You can select multiple classifications. A ₹365 fee applies to each selected classification.
-              </Text>
-            </View>
-
-            <View style={styles.benefitRow}>
-              <View style={[styles.checkCircle, styles.sellerCheck]}>
-                <Text style={styles.sellerCheckText}>✓</Text>
-              </View>
-              <Text style={[styles.benefitText, styles.sellerBenefitText]}>
-                Create your seller profile
-              </Text>
-            </View>
-
-            <View style={styles.benefitRow}>
-              <View style={[styles.checkCircle, styles.sellerCheck]}>
-                <Text style={styles.sellerCheckText}>✓</Text>
-              </View>
-              <Text style={[styles.benefitText, styles.sellerBenefitText]}>
-                Submit products for approval
-              </Text>
-            </View>
-
-            <View style={styles.benefitRow}>
-              <View style={[styles.checkCircle, styles.sellerCheck]}>
-                <Text style={styles.sellerCheckText}>✓</Text>
-              </View>
-              <Text style={[styles.benefitText, styles.sellerBenefitText]}>
-                Be discovered by potential buyers
-              </Text>
-            </View>
+            ))}
           </View>
 
           {/* Extra Box */}
@@ -257,6 +267,8 @@ const styles = StyleSheet.create({
     height: 28,
   },
   planTitle: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 25,
     fontWeight: '800',
     color: '#174B35',

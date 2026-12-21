@@ -41,48 +41,65 @@ function authHeaders(tokenOverride, sellerIdOverride) {
   return headers;
 }
 
-async function apiRequest(path, { method = 'GET', body, token, sellerId, timeoutMs = 12000 } = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+async function apiRequest(path, { method = 'GET', body, token, sellerId, timeoutMs = 15000 } = {}) {
   const url = `${getBaseUrl()}${path}`;
+  const isGet = String(method || 'GET').toUpperCase() === 'GET';
 
-  try {
-    const res = await fetch(url, {
-      method,
-      headers: authHeaders(token, sellerId),
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+  const execOnce = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: authHeaders(token, sellerId),
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
 
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        return {
+          success: true,
+          status: res.status,
+          data: json?.data !== undefined ? json.data : json,
+          raw: json,
+        };
+      }
+
       return {
-        success: true,
+        success: false,
         status: res.status,
-        data: json?.data !== undefined ? json.data : json,
+        error: json?.message || json?.error || `Request failed (${res.status})`,
+        data: null,
         raw: json,
       };
+    } catch (err) {
+      clearTimeout(timer);
+      return {
+        success: false,
+        status: 0,
+        error: err.name === 'AbortError'
+          ? 'Connection timed out while contacting backend.'
+          : err.message || 'Network request failed.',
+        data: null,
+      };
     }
+  };
 
-    return {
-      success: false,
-      status: res.status,
-      error: json?.message || json?.error || `Request failed (${res.status})`,
-      data: null,
-      raw: json,
-    };
-  } catch (err) {
-    clearTimeout(timer);
-    return {
-      success: false,
-      status: 0,
-      error: err.name === 'AbortError'
-        ? 'Connection timed out while contacting backend.'
-        : err.message || 'Network request failed.',
-      data: null,
-    };
+  let result = await execOnce();
+  const isTransient =
+    !result.success &&
+    (result.status === 0 ||
+      result.status >= 502 ||
+      (isGet && result.status >= 500) ||
+      (result.status === 500 && /failed query:\s*select/i.test(String(result.error || ''))));
+
+  if (isTransient) {
+    await new Promise((r) => setTimeout(r, 350));
+    result = await execOnce();
   }
+  return result;
 }
 
 export function formatListingStatus(status) {
@@ -438,8 +455,8 @@ export function buildSellerProfileSummary(
       '',
     address: dashProfile.farmAddress || sessionSellerData.farmAddress || '',
     city: dashProfile.village || sessionSellerData.village || '',
-    district: dashProfile.district || sessionSellerData.district || 'Coimbatore',
-    state: dashProfile.state || sessionSellerData.state || 'Tamil Nadu',
+    district: dashProfile.district || sessionSellerData.district || '',
+    state: dashProfile.state || sessionSellerData.state || '',
     pinCode: dashProfile.pinCode || sessionSellerData.pinCode || '',
     onboardingDetails:
       dashProfile.onboardingDetails ||
@@ -478,6 +495,13 @@ export function buildSellerProfileSummary(
           : true,
     emailVerified: user?.isVerified !== false,
     mobileVerified: Boolean(user?.mobileVerified),
+    phoneVerified: Boolean(
+      user?.phoneVerified ||
+        user?.mobileVerified ||
+        dashProfile?.phoneVerified ||
+        dashSeller?.phoneVerified ||
+        sessionSellerData?.phoneVerified
+    ),
     notificationChannels: user?.notificationChannels || {
       inApp: true,
       email: true,
@@ -991,9 +1015,13 @@ export async function fetchLatestSellerDocs(
 
 export async function fetchSellerDashboard(token, user) {
   const sellerId = user?.id || user?.userId;
+  const tzOffset = new Date().getTimezoneOffset();
   const [liveUserRes, dashRes, sellerProfileRes, cachedDocs] = await Promise.all([
     token ? fetchLiveUser(token) : Promise.resolve(null),
-    apiRequest('/api/v1/seller/dashboard', { token, sellerId }),
+    apiRequest(`/api/v1/seller/dashboard?range=7D&tzOffset=${encodeURIComponent(tzOffset)}`, {
+      token,
+      sellerId,
+    }),
     token
       ? apiRequest('/api/v1/seller/profile', { token, sellerId, timeoutMs: 6500 })
       : Promise.resolve(null),
@@ -1043,12 +1071,54 @@ export async function fetchSellerPlans(token) {
   return null;
 }
 
+export async function fetchLiveMembershipPlans(token) {
+  const res = await apiRequest('/api/v1/payments/plans', { token });
+  const plans = res?.raw?.plans || res?.data?.plans || (Array.isArray(res?.data) ? res.data : []);
+  const list = Array.isArray(plans) ? plans : [];
+  const sellerPlan = list.find((p) => String(p.id || p.planId || '').toUpperCase().includes('SELLER'));
+  const buyerAnnualPlan = list.find(
+    (p) =>
+      String(p.id || p.planId || '').toUpperCase() === 'BUYER_ANNUAL' ||
+      String(p.id || p.planId || '').toUpperCase().includes('BUYER_ANNUAL')
+  );
+  const buyerTopupPlan = list.find(
+    (p) =>
+      String(p.id || p.planId || '').toUpperCase() === 'BUYER_TOPUP_10' ||
+      String(p.id || p.planId || '').toUpperCase().includes('TOPUP')
+  );
+
+  const extractRupees = (plan, fallback) => {
+    if (!plan) return fallback;
+    if (plan.amountRupees !== undefined && Number(plan.amountRupees) > 0) {
+      return Number(plan.amountRupees);
+    }
+    if (plan.price !== undefined && Number(plan.price) > 0) {
+      return Number(plan.price);
+    }
+    if (plan.amountPaise !== undefined && Number(plan.amountPaise) > 0) {
+      return Math.round(Number(plan.amountPaise) / 100);
+    }
+    return fallback;
+  };
+
+  return {
+    success: Boolean(res?.success),
+    plans: list,
+    sellerAnnual: extractRupees(sellerPlan, 365),
+    buyerAnnual: extractRupees(buyerAnnualPlan, 365),
+    buyerTopup10: extractRupees(buyerTopupPlan, 2),
+    sellerPlan: sellerPlan || null,
+    buyerAnnualPlan: buyerAnnualPlan || null,
+    buyerTopupPlan: buyerTopupPlan || null,
+  };
+}
+
 export function normalizeSellerProduct(p) {
   const primaryImg = p.images?.find((img) => img.isPrimary) || p.images?.[0];
   const originStr =
     p.originLocation?.placeOfOrigin ||
     p.originLocation?.productionLocation ||
-    'Tamil Nadu';
+    'India';
   const moqStr = p.moq?.quantity
     ? `${p.moq.quantity} ${p.moq.unit || 'kg'}`
     : '1 kg';
@@ -1155,58 +1225,68 @@ export async function uploadProductMedia(asset, kind = 'image', token, sellerId)
     uploadName += mimeType === 'application/pdf' ? '.pdf' : '.jpg';
   }
 
-  const formData = new FormData();
-  if (sellerId) formData.append('sellerId', String(sellerId));
+  const attemptUpload = () => {
+    const formData = new FormData();
+    if (sellerId) formData.append('sellerId', String(sellerId));
 
-  if (Platform.OS === 'web' && asset.file) {
-    formData.append('file', asset.file, uploadName);
-  } else {
-    formData.append('file', {
-      uri: asset.uri,
-      type: mimeType,
-      name: uploadName,
-    });
-  }
-
-  return new Promise((resolve) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${getBaseUrl()}${endpointPath}`);
-    xhr.timeout = 30000;
-    xhr.setRequestHeader('Accept', 'application/json');
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    if (sellerId) {
-      xhr.setRequestHeader('x-seller-id', String(sellerId));
-      xhr.setRequestHeader('x-user-id', String(sellerId));
+    if (Platform.OS === 'web' && asset.file) {
+      formData.append('file', asset.file, uploadName);
+    } else {
+      formData.append('file', {
+        uri: asset.uri,
+        type: mimeType,
+        name: uploadName,
+      });
     }
 
-    xhr.onload = () => {
-      let json = null;
-      try {
-        json = JSON.parse(xhr.responseText || 'null');
-      } catch {
-        json = null;
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${getBaseUrl()}${endpointPath}`);
+      xhr.timeout = 30000;
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      if (sellerId) {
+        xhr.setRequestHeader('x-seller-id', String(sellerId));
+        xhr.setRequestHeader('x-user-id', String(sellerId));
       }
-      const uploadedUrl = json?.data?.url || json?.url;
-      if (xhr.status >= 200 && xhr.status < 300 && json?.success !== false && uploadedUrl) {
-        resolve({ success: true, url: uploadedUrl, data: json.data || json });
-      } else {
-        resolve({
-          success: false,
-          error: json?.message || json?.error || `Upload failed (${xhr.status})`,
-        });
-      }
-    };
 
-    xhr.onerror = () => {
-      resolve({ success: false, error: 'Network error while uploading file.' });
-    };
+      xhr.onload = () => {
+        let json = null;
+        try {
+          json = JSON.parse(xhr.responseText || 'null');
+        } catch {
+          json = null;
+        }
+        const uploadedUrl = json?.data?.url || json?.url;
+        if (xhr.status >= 200 && xhr.status < 300 && json?.success !== false && uploadedUrl) {
+          resolve({ success: true, url: uploadedUrl, data: json.data || json });
+        } else {
+          resolve({
+            success: false,
+            status: xhr.status,
+            error: json?.message || json?.error || `Upload failed (${xhr.status})`,
+          });
+        }
+      };
 
-    xhr.ontimeout = () => {
-      resolve({ success: false, error: 'File upload timed out.' });
-    };
+      xhr.onerror = () => {
+        resolve({ success: false, status: 0, error: 'Network error while uploading file.' });
+      };
 
-    xhr.send(formData);
-  });
+      xhr.ontimeout = () => {
+        resolve({ success: false, status: 0, error: 'File upload timed out.' });
+      };
+
+      xhr.send(formData);
+    });
+  };
+
+  let res = await attemptUpload();
+  if (!res.success && (res.status === 0 || res.status >= 500)) {
+    await new Promise((r) => setTimeout(r, 500));
+    res = await attemptUpload();
+  }
+  return res;
 }
 
 export async function saveSellerProduct(formData, { isDraft = false, editId = null, token, sellerId }) {
@@ -1331,6 +1411,60 @@ export async function saveSellerProduct(formData, { isDraft = false, editId = nu
   });
 }
 
+export async function sendSellerPhoneOtp(phone, token) {
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  if (digits.length < 10) {
+    return { success: false, error: 'Please enter a valid 10-digit mobile number.' };
+  }
+  const res = await apiRequest('/api/v1/seller/mobile/send-otp', {
+    method: 'POST',
+    body: { phone: digits },
+    token,
+  });
+  if (!res?.success) {
+    return {
+      success: false,
+      error: res?.error || res?.raw?.message || 'Failed to send OTP. Please try again.',
+      raw: res?.raw,
+    };
+  }
+  return {
+    success: true,
+    message:
+      res?.data?.message ||
+      res?.raw?.message ||
+      `Verification code sent to +91 ${digits}. Enter OTP to verify.`,
+  };
+}
+
+export async function verifySellerPhoneOtp(phone, otp, token) {
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  const code = String(otp || '').replace(/\D/g, '').trim();
+  if (digits.length < 10) {
+    return { success: false, error: 'Please enter a valid 10-digit mobile number.' };
+  }
+  if (code.length !== 6) {
+    return { success: false, error: 'Please enter the 6-digit verification code.' };
+  }
+  const res = await apiRequest('/api/v1/seller/mobile/verify-otp', {
+    method: 'POST',
+    body: { phone: digits, otp: code },
+    token,
+  });
+  if (!res?.success) {
+    return {
+      success: false,
+      error: res?.error || res?.raw?.message || 'Invalid or expired OTP. Please try again.',
+      raw: res?.raw,
+    };
+  }
+  return {
+    success: true,
+    phone: digits,
+    backendSynced: true,
+  };
+}
+
 export async function toggleSellerProductStatus(productId, newStatus, token, sellerId) {
   return apiRequest(`/api/v1/seller/products/${encodeURIComponent(productId)}/status`, {
     method: 'PATCH',
@@ -1391,10 +1525,10 @@ export async function updateSellerProfileOnBackend(updates, existingUser, token)
     otherSellerName: businessName,
     email: updates.email,
     mobile: String(updates.phone || '').replace(/\D/g, ''),
-    district: updates.district || updates.city || 'Coimbatore',
+    district: updates.district || updates.city || '',
     village: updates.city || '',
     farmAddress: updates.address || '',
-    state: updates.state || 'Tamil Nadu',
+    state: updates.state || '',
     pinCode: updates.pinCode || '',
     farmerCrops: Array.isArray(updates.categories) ? updates.categories : [],
     otherActivity: updates.businessDetails || '',
@@ -1509,15 +1643,20 @@ export function normalizeSellerEnquiry(e, idx = 0) {
     id: e?.id || `enq-${idx}`,
     buyerName: e?.buyerName || 'Buyer',
     buyerMobile: e?.buyerMobile || '',
+    buyerEmail: e?.buyerEmail || '',
+    buyerLocation: e?.buyerLocation || e?.deliveryLocation || 'India',
     buyerType: e?.buyerType || 'Verified Buyer',
+    productId: e?.productId || '',
     productName: e?.productTitle || e?.productName || 'Produce Requirement',
-    enquiryType: e?.enquiryType || 'Enquiry',
+    productImage: e?.productImage || '',
+    enquiryType: e?.enquiryType || e?.productCategory || 'Enquiry',
     status: normalizedStatus,
     message: e?.message || '',
     messages: Array.isArray(e?.messages) ? e.messages : [],
     quantityRequired: e?.quantity || e?.requestedQuantity || e?.quantityRequired || '',
     targetPrice: e?.targetPrice || '',
     intendedUse: e?.intendedUse || e?.deliveryLocation || '',
+    reviewAccessGranted: hasReviewAccessFromEnquiry(e),
     createdAt: e?.createdAt || e?.updatedAt || null,
     timeAgo:
       e?.timeAgo ||
@@ -1526,6 +1665,15 @@ export function normalizeSellerEnquiry(e, idx = 0) {
       ? new Date(e.createdAt).toLocaleDateString('en-IN')
       : 'Recent',
   };
+}
+
+export async function grantBuyerReviewAccess(enquiryId, allowReview = true, token, sellerId) {
+  return apiRequest(`/api/v1/enquiries/${encodeURIComponent(enquiryId)}/review-access`, {
+    method: 'PATCH',
+    body: { allowReview: Boolean(allowReview) },
+    token,
+    sellerId,
+  });
 }
 
 export async function fetchSellerEnquiries(sellerId, token) {
@@ -1645,6 +1793,14 @@ export async function fetchMarketplaceProductById(productId, token) {
     product: res.data?.product || res.raw?.product || res.data || null,
     error: res.error || '',
   };
+}
+
+export async function unlockBuyerSellerAccess({ sellerId, productId } = {}, token) {
+  return apiRequest('/api/v1/buyer/sellers/unlock', {
+    method: 'POST',
+    body: { sellerId, productId },
+    token,
+  });
 }
 
 export async function fetchBuyerAccess(token) {
@@ -1841,7 +1997,35 @@ export async function uploadReviewImage(asset, token) {
 }
 
 export async function fetchHeroBanners(token) {
-  const res = await apiRequest('/api/v1/hero-banners', { token });
+  const webBase = getWebBaseUrl();
+  const fetchWebHeroUiConfig = async () => {
+    if (!webBase || typeof fetch !== 'function') return null;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
+    try {
+      const r = await fetch(`${webBase}/api/hero-ui-config`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+        },
+        signal: controller ? controller.signal : undefined,
+      });
+      if (!r.ok) return null;
+      const j = await r.json().catch(() => null);
+      return j?.success && j?.config ? j.config : null;
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  const [res, webUiConfig] = await Promise.all([
+    apiRequest('/api/v1/hero-banners', { token }),
+    fetchWebHeroUiConfig(),
+  ]);
+
   const raw = res.raw || res.data || {};
   const banners = Array.isArray(raw?.banners)
     ? raw.banners
@@ -1849,12 +2033,20 @@ export async function fetchHeroBanners(token) {
       ? res.data.banners
       : [];
   const defaultSlides = raw?.defaultSlides || res.data?.defaultSlides || {};
-  const pageTheme = raw?.pageTheme || res.data?.pageTheme || null;
+  const baseTheme = raw?.pageTheme || res.data?.pageTheme || {};
+  const mergedTheme =
+    baseTheme || webUiConfig
+      ? {
+          ...baseTheme,
+          ...(webUiConfig || {}),
+        }
+      : null;
+
   return {
-    success: Boolean(res.success),
+    success: Boolean(res.success || webUiConfig),
     banners,
     defaultSlides,
-    pageTheme,
+    pageTheme: mergedTheme,
     error: res.error || '',
   };
 }
@@ -1885,20 +2077,36 @@ export function hasReviewAccessFromEnquiry(enquiry) {
   );
 }
 
+export function getWebBaseUrl() {
+  const explicit = String(process.env.EXPO_PUBLIC_WEB_URL || '').trim();
+  if (explicit) return explicit.replace(/\/+$/, '');
+  return getBaseUrl().replace(/:\d+$/, ':3000');
+}
+
 export function resolveMediaUrl(rawUrl) {
   const u = String(rawUrl || '').trim();
   if (!u) return '';
   if (/^(https?:|data:|file:|content:)/i.test(u)) return u;
+  if (u.startsWith('/images/')) {
+    return `${getWebBaseUrl()}${u}`;
+  }
   if (u.startsWith('/')) {
     return `${getBaseUrl()}${u}`;
   }
   return `${getBaseUrl()}/${u}`;
 }
 
-export async function markSellerNotificationsRead(token, sellerId) {
-  return apiRequest('/api/v1/seller/notifications/read-all', {
-    method: 'POST',
-    body: {},
+export async function markSellerNotificationsRead(
+  token,
+  sellerId,
+  { ids = [], unreadIds = [] } = {}
+) {
+  return apiRequest('/api/v1/seller/notifications/read', {
+    method: 'PATCH',
+    body: {
+      ids: Array.isArray(ids) ? ids : [],
+      unreadIds: Array.isArray(unreadIds) ? unreadIds : [],
+    },
     token,
     sellerId,
   });
@@ -2021,5 +2229,16 @@ export async function confirmBuyerMoqUpgrade(token) {
   } catch (err) {
     return { success: false, data: null, error: err?.message || 'Network error' };
   }
+}
+
+export async function recordBuyerQuantityAccess(
+  { buyerType = '', selectedRange = '', maxKg = null, productId = null } = {},
+  token
+) {
+  return apiRequest('/api/v1/buyer/quantity-access', {
+    method: 'POST',
+    body: { buyerType, selectedRange, maxKg, productId },
+    token,
+  });
 }
 

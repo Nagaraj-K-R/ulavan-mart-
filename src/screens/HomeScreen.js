@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, SafeAreaView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ServerConfigModal } from '../components';
 import ApprovalGateView from '../components/ApprovalGateView';
@@ -37,9 +37,11 @@ import {
   fetchBuyerProfile,
   fetchBuyerSavedProducts,
   fetchHeroBanners,
+  fetchLiveMembershipPlans,
   fetchMarketplaceProducts,
   fetchProductReviews,
   hasReviewAccessFromEnquiry,
+  recordBuyerQuantityAccess,
   replyToEnquiryAsBuyer,
   submitBuyerEnquiry,
   toggleBuyerSavedProduct,
@@ -50,12 +52,15 @@ import {
 } from '../services/sellerPortalApi';
 
 const SEEN_NOTIFS_KEY = '@ulavan_buyer_seen_notifs_v1';
+const BUYER_HOME_CACHE_KEY = '@ulavan_buyer_home_cache_v1';
 
 export default function HomeScreen({
+  preOnboardOnly = false,
   user,
   token,
   onLogout,
   onNavigateToGetStarted,
+  onNavigateToOnboarding,
   onUserUpdated,
 }) {
   const [activeTab, setActiveTab] = useState('home'); // 'home' | 'discover' | 'saved' | 'enquiries' | 'account'
@@ -67,6 +72,8 @@ export default function HomeScreen({
   // Core Buyer Portal Data
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [buyerCategoriesMeta, setBuyerCategoriesMeta] = useState([]);
+  const [livePlanPrices, setLivePlanPrices] = useState({ buyerAnnual: 365, buyerTopup10: 2 });
   const [heroBanners, setHeroBanners] = useState([]);
   const [defaultSlides, setDefaultSlides] = useState({});
   const [pageTheme, setPageTheme] = useState(null);
@@ -79,18 +86,29 @@ export default function HomeScreen({
   const [seenNotifsMap, setSeenNotifsMap] = useState({});
 
   // Filters & Navigation
+  const [selectedLocations, setSelectedLocations] = useState([]);
   const [selectedLocation, setSelectedLocation] = useState('All India');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedSellerId, setSelectedSellerId] = useState(null);
+  const [selectedSellerName, setSelectedSellerName] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [activeEnquiryId, setActiveEnquiryId] = useState(null);
   const [notifsOpen, setNotifsOpen] = useState(false);
+  const [searchFocusTick, setSearchFocusTick] = useState(0);
 
   // Razorpay Checkout Orders
   const [topupOrder, setTopupOrder] = useState(null);
   const [renewalOrder, setRenewalOrder] = useState(null);
 
   const activeToken = token || getSessionCache()?.token || '';
+  const onUserUpdatedRef = useRef(onUserUpdated);
+  const didApplyDefaultLocRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+
+  useEffect(() => {
+    onUserUpdatedRef.current = onUserUpdated;
+  }, [onUserUpdated]);
 
   useEffect(() => {
     setLiveUser(user);
@@ -102,15 +120,41 @@ export default function HomeScreen({
         if (raw) setSeenNotifsMap(JSON.parse(raw));
       })
       .catch(() => {});
+
+    AsyncStorage.getItem(BUYER_HOME_CACHE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const cached = JSON.parse(raw);
+        if (Array.isArray(cached?.products) && cached.products.length > 0) {
+          setProducts((prev) => (prev.length > 0 ? prev : cached.products));
+        }
+        if (Array.isArray(cached?.categories) && cached.categories.length > 0) {
+          setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
+        }
+        if (Array.isArray(cached?.heroBanners) && cached.heroBanners.length > 0) {
+          setHeroBanners((prev) => (prev.length > 0 ? prev : cached.heroBanners));
+        }
+        if (cached?.defaultSlides && Object.keys(cached.defaultSlides).length > 0) {
+          setDefaultSlides((prev) => (Object.keys(prev).length > 0 ? prev : cached.defaultSlides));
+        }
+        if (cached?.pageTheme) {
+          setPageTheme((prev) => prev || cached.pageTheme);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const syncBuyerPortalData = useCallback(async () => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
     setRefreshing(true);
     try {
       const [
         userRes,
         mktRes,
         clsRes,
+        buyerClsRes,
+        plansRes,
         bannerRes,
         enqRes,
         savedRes,
@@ -119,73 +163,131 @@ export default function HomeScreen({
         payRes,
       ] = await Promise.all([
         activeToken ? fetchLiveUser(activeToken).catch(() => null) : Promise.resolve(null),
-        fetchMarketplaceProducts({}, activeToken).catch(() => ({ products: [] })),
+        fetchMarketplaceProducts({}, activeToken).catch(() => ({ success: false, products: [] })),
         fetchLiveClassifications({ role: 'seller', token: activeToken }).catch(() => null),
-        fetchHeroBanners(activeToken).catch(() => ({ banners: [], defaultSlides: {} })),
-        activeToken ? fetchBuyerEnquiries(activeToken).catch(() => ({ enquiries: [] })) : Promise.resolve({ enquiries: [] }),
-        activeToken ? fetchBuyerSavedProducts(activeToken).catch(() => ({ saved: [] })) : Promise.resolve({ saved: [] }),
-        activeToken ? fetchBuyerAccess(activeToken).catch(() => ({ access: null })) : Promise.resolve({ access: null }),
-        activeToken ? fetchBuyerProfile(activeToken).catch(() => ({ profile: null })) : Promise.resolve({ profile: null }),
-        activeToken ? fetchBuyerPaymentHistory(activeToken).catch(() => ({ payments: [] })) : Promise.resolve({ payments: [] }),
+        fetchLiveClassifications({ role: 'buyer', token: activeToken }).catch(() => null),
+        fetchLiveMembershipPlans(activeToken).catch(() => null),
+        fetchHeroBanners(activeToken).catch(() => ({ success: false, banners: [], defaultSlides: {} })),
+        activeToken && !preOnboardOnly ? fetchBuyerEnquiries(activeToken).catch(() => ({ success: false, enquiries: [] })) : Promise.resolve({ success: false, enquiries: [] }),
+        activeToken && !preOnboardOnly ? fetchBuyerSavedProducts(activeToken).catch(() => ({ success: false, saved: [] })) : Promise.resolve({ success: false, saved: [] }),
+        activeToken && !preOnboardOnly ? fetchBuyerAccess(activeToken).catch(() => ({ success: false, access: null })) : Promise.resolve({ success: false, access: null }),
+        activeToken ? fetchBuyerProfile(activeToken).catch(() => ({ success: false, profile: null })) : Promise.resolve({ success: false, profile: null }),
+        activeToken && !preOnboardOnly ? fetchBuyerPaymentHistory(activeToken).catch(() => ({ success: false, payments: [] })) : Promise.resolve({ success: false, payments: [] }),
       ]);
 
       if (userRes?.success && userRes.data) {
         setLiveUser((prev) => ({ ...(prev || {}), ...userRes.data }));
-        onUserUpdated?.(userRes.data);
+        onUserUpdatedRef.current?.(userRes.data);
       }
-      const nextProducts = Array.isArray(mktRes?.products) ? mktRes.products : [];
-      setProducts(nextProducts);
 
-      if (clsRes?.success && Array.isArray(clsRes.activeCategories)) {
-        setCategories(clsRes.activeCategories);
+      const nextProducts =
+        mktRes?.success && Array.isArray(mktRes.products) ? mktRes.products : null;
+      if (nextProducts !== null) {
+        setProducts(nextProducts);
       }
-      setHeroBanners(Array.isArray(bannerRes?.banners) ? bannerRes.banners : []);
-      setDefaultSlides(bannerRes?.defaultSlides || {});
-      if (bannerRes?.pageTheme) setPageTheme(bannerRes.pageTheme);
-      setEnquiries(Array.isArray(enqRes?.enquiries) ? enqRes.enquiries : []);
 
-      const rawSaved = Array.isArray(savedRes?.saved) ? savedRes.saved : [];
-      setSavedProductIds(
-        rawSaved.map((item) => (typeof item === 'string' ? item : item?.id)).filter(Boolean)
-      );
-
-      if (accRes?.access) setBuyerAccess(accRes.access);
-      if (profRes?.profile) {
-        setBuyerProfile(profRes.profile);
-        if (selectedLocation === 'All India') {
-          const profCity = profRes.profile.city || profRes.profile.district;
-          if (profCity) setSelectedLocation(profCity);
-        }
+      const nextCategories =
+        clsRes?.success && Array.isArray(clsRes.activeCategories) ? clsRes.activeCategories : null;
+      if (nextCategories !== null) {
+        setCategories(nextCategories);
       }
-      setPaymentHistory(Array.isArray(payRes?.payments) ? payRes.payments : []);
-
-      // Hydrate live product ratings
-      if (nextProducts.length > 0) {
-        Promise.all(
-          nextProducts.slice(0, 30).map((p) =>
-            fetchProductReviews(p.id, activeToken)
-              .then((r) => (r.success ? { id: p.id, ...r } : null))
-              .catch(() => null)
-          )
-        ).then((results) => {
-          const map = {};
-          for (const item of results) {
-            if (item?.id) {
-              map[item.id] = {
-                averageRating: item.averageRating,
-                totalCount: item.totalCount,
-              };
-            }
-          }
-          if (Object.keys(map).length > 0) {
-            setRatingsMap((prev) => ({ ...prev, ...map }));
-          }
+      if (buyerClsRes?.success && Array.isArray(buyerClsRes.allCategories)) {
+        setBuyerCategoriesMeta(buyerClsRes.allCategories);
+      }
+      if (plansRes?.success) {
+        setLivePlanPrices({
+          buyerAnnual: plansRes.buyerAnnual || 365,
+          buyerTopup10: plansRes.buyerTopup10 || 2,
         });
       }
+
+      let nextBanners = null;
+      let nextDefSlides = null;
+      let nextTheme = null;
+      if (bannerRes?.success) {
+        nextBanners = Array.isArray(bannerRes.banners) ? bannerRes.banners : [];
+        nextDefSlides = bannerRes.defaultSlides || {};
+        nextTheme = bannerRes.pageTheme || null;
+        setHeroBanners(nextBanners);
+        setDefaultSlides(nextDefSlides);
+        if (nextTheme) setPageTheme(nextTheme);
+      }
+
+      if (enqRes?.success && Array.isArray(enqRes.enquiries)) {
+        setEnquiries(enqRes.enquiries);
+      }
+
+      if (savedRes?.success && Array.isArray(savedRes.saved)) {
+        setSavedProductIds(
+          savedRes.saved.map((item) => (typeof item === 'string' ? item : item?.id)).filter(Boolean)
+        );
+      }
+
+      if (accRes?.success && accRes?.access) setBuyerAccess(accRes.access);
+      if (profRes?.success && profRes?.profile) {
+        setBuyerProfile(profRes.profile);
+        if (!didApplyDefaultLocRef.current) {
+          didApplyDefaultLocRef.current = true;
+          const profCity = profRes.profile.city || profRes.profile.district;
+          if (profCity) {
+            setSelectedLocations((prev) => (prev.length === 0 ? [profCity] : prev));
+            setSelectedLocation((prev) => (prev === 'All India' ? profCity : prev));
+          }
+        }
+      }
+      if (payRes?.success && Array.isArray(payRes.payments)) {
+        setPaymentHistory(payRes.payments);
+      }
+
+      if (nextProducts !== null || nextCategories !== null || nextBanners !== null) {
+        AsyncStorage.getItem(BUYER_HOME_CACHE_KEY)
+          .then((prevRaw) => {
+            const prevCache = prevRaw ? JSON.parse(prevRaw) : {};
+            const mergedCache = {
+              products: nextProducts ?? prevCache.products ?? [],
+              categories: nextCategories ?? prevCache.categories ?? [],
+              heroBanners: nextBanners ?? prevCache.heroBanners ?? [],
+              defaultSlides: nextDefSlides ?? prevCache.defaultSlides ?? {},
+              pageTheme: nextTheme ?? prevCache.pageTheme ?? null,
+            };
+            return AsyncStorage.setItem(BUYER_HOME_CACHE_KEY, JSON.stringify(mergedCache));
+          })
+          .catch(() => {});
+      }
+
+      // Hydrate live product ratings in throttled batches to avoid mobile network congestion
+      if (nextProducts && nextProducts.length > 0) {
+        const targets = nextProducts.slice(0, 12);
+        const batchResults = [];
+        for (let i = 0; i < targets.length; i += 4) {
+          const chunk = targets.slice(i, i + 4);
+          const chunkRes = await Promise.all(
+            chunk.map((p) =>
+              fetchProductReviews(p.id, activeToken)
+                .then((r) => (r.success ? { id: p.id, ...r } : null))
+                .catch(() => null)
+            )
+          );
+          batchResults.push(...chunkRes);
+        }
+        const map = {};
+        for (const item of batchResults) {
+          if (item?.id) {
+            map[item.id] = {
+              averageRating: item.averageRating,
+              totalCount: item.totalCount,
+            };
+          }
+        }
+        if (Object.keys(map).length > 0) {
+          setRatingsMap((prev) => ({ ...prev, ...map }));
+        }
+      }
     } finally {
+      syncInFlightRef.current = false;
       setRefreshing(false);
     }
-  }, [activeToken, onUserUpdated, selectedLocation]);
+  }, [activeToken, preOnboardOnly]);
 
   useEffect(() => {
     syncBuyerPortalData();
@@ -232,20 +334,37 @@ export default function HomeScreen({
   const isExpired = Boolean(buyerAccess?.isExpired) || daysRemaining <= 0;
 
   const moqAccess = useMemo(() => {
-    if (buyerAccess?.moqAccess) return buyerAccess.moqAccess;
-    const bt = buyerProfile?.buyerType || 'Individual';
+    const bt = buyerAccess?.moqAccess?.buyerType || buyerProfile?.buyerType || 'Individual';
+    const matchedCat = buyerCategoriesMeta.find(
+      (c) =>
+        String(c.name || '').trim().toLowerCase() === String(bt).trim().toLowerCase() ||
+        String(c.code || '').trim().toLowerCase() === String(bt).trim().toLowerCase()
+    );
+    const adminMaxKg = Number(matchedCat?.maxKg);
+    if (buyerAccess?.moqAccess) {
+      return {
+        ...buyerAccess.moqAccess,
+        effectiveMaxKg:
+          Number.isFinite(adminMaxKg) && adminMaxKg > 0
+            ? Math.max(Number(buyerAccess.moqAccess.effectiveMaxKg || 0), adminMaxKg)
+            : buyerAccess.moqAccess.effectiveMaxKg,
+      };
+    }
     const norm = String(bt).toLowerCase();
-    const baseMax = norm.includes('individual')
-      ? 20
-      : norm.includes('reseller') || norm.includes('retail')
-      ? 100
-      : norm.includes('business') ||
-        norm.includes('wholesale') ||
-        norm.includes('trader') ||
-        norm.includes('bakery') ||
-        norm.includes('hotel')
-      ? 500
-      : 999999;
+    const baseMax =
+      Number.isFinite(adminMaxKg) && adminMaxKg > 0
+        ? adminMaxKg
+        : norm.includes('individual')
+          ? 20
+          : norm.includes('reseller') || norm.includes('retail')
+            ? 100
+            : norm.includes('business') ||
+                norm.includes('wholesale') ||
+                norm.includes('trader') ||
+                norm.includes('bakery') ||
+                norm.includes('hotel')
+              ? 500
+              : null;
     return {
       buyerType: bt,
       baseMaxKg: baseMax,
@@ -253,24 +372,10 @@ export default function HomeScreen({
       effectiveMaxKg: baseMax,
       pendingMoqUpgrade: null,
     };
-  }, [buyerAccess, buyerProfile]);
+  }, [buyerAccess, buyerProfile, buyerCategoriesMeta]);
 
-  const visibleProducts = useMemo(() => {
-    const maxKg = Number(moqAccess?.effectiveMaxKg || 20);
-    return products.filter((prod) => {
-      const rawQty = Number(prod?.moq?.quantity ?? prod?.moqQty ?? 1) || 1;
-      const u = String(prod?.moq?.unit || prod?.unit || 'kg').trim().toLowerCase();
-      const qtyInKg =
-        u === 'ton' || u === 'tons' || u === 'tonne'
-          ? rawQty * 1000
-          : u === 'quintal'
-          ? rawQty * 100
-          : u === 'g' || u === 'gram' || u === 'grams'
-          ? rawQty / 1000
-          : rawQty;
-      return qtyInKg <= maxKg;
-    });
-  }, [products, moqAccess]);
+  // Match web buyerRuntime.js: show all live marketplace products and prompt quantity confirmation when connecting
+  const visibleProducts = products;
 
   const availableLocations = useMemo(() => {
     return Array.from(new Set(visibleProducts.map(getProductOrigin).filter(Boolean))).sort();
@@ -322,7 +427,22 @@ export default function HomeScreen({
     [notifications]
   );
 
+  const handleStartBuyerOnboarding = () => {
+    const hasDraftOrOnboarded = Boolean(
+      (liveUser || user)?.hasBuyerDraft || (liveUser || user)?.buyerOnboarded
+    );
+    if (onNavigateToOnboarding) {
+      onNavigateToOnboarding(hasDraftOrOnboarded ? 4 : 1);
+    } else {
+      onNavigateToGetStarted?.();
+    }
+  };
+
   const handleToggleSave = async (productId) => {
+    if (preOnboardOnly) {
+      handleStartBuyerOnboarding();
+      return;
+    }
     setSavedProductIds((prev) =>
       prev.includes(productId)
         ? prev.filter((id) => id !== productId)
@@ -345,7 +465,7 @@ export default function HomeScreen({
     const res = await createBuyerTopupOrder(activeToken);
     const orderData = res?.data || res?.raw?.data || res;
     if (!res?.success || !orderData?.orderId) {
-      Alert.alert('Payment Error', res?.error || 'Could not initiate +10 Sellers order.');
+      Alert.alert('Payment Error', res?.error || 'Could not initiate +2 Sellers order.');
       return;
     }
     setTopupOrder(orderData);
@@ -375,7 +495,7 @@ export default function HomeScreen({
       isRenewal ? 'Annual Plan Renewed!' : 'Slots Added!',
       isRenewal
         ? '10 Seller slots are active for 365 days.'
-        : '10 more Seller slots have been added to your account.'
+        : '2 more Seller slots have been added to your account.'
     );
   };
 
@@ -435,7 +555,7 @@ export default function HomeScreen({
     onLogout?.();
   };
 
-  if (approval.blocked) {
+  if (!preOnboardOnly && approval.blocked) {
     return (
       <ApprovalGateView
         role="buyer"
@@ -448,28 +568,58 @@ export default function HomeScreen({
   }
 
   const selectedProductEnquiry = selectedProduct
-    ? enquiries.find(
-        (e) =>
-          String(e.productId) === String(selectedProduct.id) ||
-          String(e.sellerId) === getProductSellerId(selectedProduct)
-      )
+    ? enquiries.find((e) => String(e.productId) === String(selectedProduct.id))
     : null;
 
+  const selectedSellerProdCount = selectedProduct
+    ? visibleProducts.filter((p) => getProductSellerId(p) === getProductSellerId(selectedProduct)).length
+    : 0;
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <BuyerHeader
+        preOnboardOnly={preOnboardOnly}
         selectedLocation={selectedLocation}
+        selectedLocations={selectedLocations}
         availableLocations={availableLocations}
-        onSelectLocation={(loc) => setSelectedLocation(loc)}
+        onApplyLocations={(locs) => {
+          setSelectedLocations(locs);
+          setSelectedLocation(
+            locs.length === 0
+              ? 'All India'
+              : locs.length === 1
+                ? locs[0]
+                : `${locs[0]} +${locs.length - 1}`
+          );
+        }}
+        onSelectLocation={(loc) => {
+          if (!loc || loc === 'All India') {
+            setSelectedLocations([]);
+            setSelectedLocation('All India');
+          } else {
+            setSelectedLocations([loc]);
+            setSelectedLocation(loc);
+          }
+        }}
         unreadNotifCount={unreadNotifCount}
         onPressNotifications={() => setNotifsOpen(true)}
-        onPressSearch={() => setActiveTab('discover')}
+        onPressSearch={() => {
+          if (preOnboardOnly) {
+            handleStartBuyerOnboarding();
+            return;
+          }
+          setActiveTab('discover');
+          setSearchFocusTick((n) => n + 1);
+        }}
+        onPressGetStarted={handleStartBuyerOnboarding}
+        onPressLogout={handleLogoutPress}
         onLongPressLogo={() => setShowConfigModal(true)}
       />
 
       <View style={styles.body}>
         {activeTab === 'home' && (
           <BuyerHomeView
+            preOnboardOnly={preOnboardOnly}
             products={visibleProducts}
             categories={categories}
             savedProductIds={savedProductIds}
@@ -477,17 +627,41 @@ export default function HomeScreen({
             heroBanners={heroBanners}
             defaultSlides={defaultSlides}
             pageTheme={pageTheme}
+            planPrices={livePlanPrices}
             sellersUsedCount={unlockedSellers.length}
             slotsLimit={slotsLimit}
             isExpired={isExpired}
             refreshing={refreshing}
             onRefresh={syncBuyerPortalData}
             onSelectCategory={(catName) => {
+              if (preOnboardOnly) {
+                handleStartBuyerOnboarding();
+                return;
+              }
+              setSelectedSellerId(null);
+              setSelectedSellerName('');
               setSelectedCategory(catName);
               setActiveTab('discover');
             }}
             onOpenDiscover={() => {
+              if (preOnboardOnly) {
+                handleStartBuyerOnboarding();
+                return;
+              }
+              setSelectedSellerId(null);
+              setSelectedSellerName('');
               setSelectedCategory('All');
+              setActiveTab('discover');
+            }}
+            onSelectSeller={(seller) => {
+              if (preOnboardOnly) {
+                handleStartBuyerOnboarding();
+                return;
+              }
+              setSelectedCategory('All');
+              setSearchQuery('');
+              setSelectedSellerId(seller?.sid || null);
+              setSelectedSellerName(seller?.name || 'Seller');
               setActiveTab('discover');
             }}
             onPressProduct={(prod) => {
@@ -504,6 +678,9 @@ export default function HomeScreen({
             onToggleSave={handleToggleSave}
             onPressAddSellers={handleStartAddSellers}
             onPressRenewPlan={handleStartRenewPlan}
+            onPressStartOnboarding={handleStartBuyerOnboarding}
+            onOpenEnquiries={() => setActiveTab('enquiries')}
+            onOpenPlan={() => setActiveTab('account')}
           />
         )}
 
@@ -519,9 +696,22 @@ export default function HomeScreen({
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
             selectedLocation={selectedLocation === 'All India' ? 'All' : selectedLocation}
-            onSelectLocation={(loc) =>
-              setSelectedLocation(loc === 'All' ? 'All India' : loc)
-            }
+            selectedLocations={selectedLocations}
+            onSelectLocation={(loc) => {
+              if (!loc || loc === 'All' || loc === 'All India') {
+                setSelectedLocations([]);
+                setSelectedLocation('All India');
+              } else {
+                setSelectedLocations([loc]);
+                setSelectedLocation(loc);
+              }
+            }}
+            selectedSellerId={selectedSellerId}
+            selectedSellerName={selectedSellerName}
+            onClearSellerFilter={() => {
+              setSelectedSellerId(null);
+              setSelectedSellerName('');
+            }}
             refreshing={refreshing}
             onRefresh={syncBuyerPortalData}
             onPressProduct={(prod) => {
@@ -536,6 +726,9 @@ export default function HomeScreen({
               }
             }}
             onToggleSave={handleToggleSave}
+            onOpenEnquiries={() => setActiveTab('enquiries')}
+            onOpenPlan={() => setActiveTab('account')}
+            focusSearchTrigger={searchFocusTick}
           />
         )}
 
@@ -560,6 +753,8 @@ export default function HomeScreen({
             onToggleSave={handleToggleSave}
             onOpenDiscover={() => setActiveTab('discover')}
             onOpenHome={() => setActiveTab('home')}
+            onOpenEnquiries={() => setActiveTab('enquiries')}
+            onOpenPlan={() => setActiveTab('account')}
           />
         )}
 
@@ -574,6 +769,7 @@ export default function HomeScreen({
             onSendReply={handleSendReply}
             onOpenProduct={(prod) => setSelectedProduct(prod)}
             onOpenDiscover={() => setActiveTab('discover')}
+            onOpenPlan={() => setActiveTab('account')}
             refreshing={refreshing}
             onRefresh={syncBuyerPortalData}
           />
@@ -583,6 +779,7 @@ export default function HomeScreen({
           <BuyerAccountView
             user={liveUser || user}
             buyerProfile={buyerProfile}
+            planPrices={livePlanPrices}
             sellersUsedCount={unlockedSellers.length}
             slotsLimit={slotsLimit}
             daysRemaining={daysRemaining}
@@ -601,21 +798,30 @@ export default function HomeScreen({
         )}
       </View>
 
-      <BuyerBottomNav
-        activeTab={activeTab}
-        onSelectTab={(tab) => {
-          if (tab !== 'enquiries') setActiveEnquiryId(null);
-          setActiveTab(tab);
-        }}
-        savedCount={savedProductIds.length}
-        enquiriesCount={unreadNotifCount}
-      />
+      {!preOnboardOnly && (
+        <BuyerBottomNav
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            if (tab !== 'enquiries' || activeTab === 'enquiries') {
+              setActiveEnquiryId(null);
+            }
+            setActiveTab(tab);
+          }}
+          savedCount={savedProductIds.length}
+          enquiriesCount={unreadNotifCount}
+        />
+      )}
 
       {/* Product Detail + Reviews + Connect & Chat */}
       <BuyerProductDetailModal
         visible={Boolean(selectedProduct)}
         product={selectedProduct}
+        allProducts={visibleProducts}
         token={activeToken}
+        preOnboardOnly={preOnboardOnly}
+        buyerType={moqAccess?.buyerType || 'Individual'}
+        effectiveMaxKg={moqAccess?.effectiveMaxKg}
+        sellerProductCount={selectedSellerProdCount}
         isSaved={
           selectedProduct ? savedProductIds.includes(selectedProduct.id) : false
         }
@@ -630,9 +836,7 @@ export default function HomeScreen({
         onToggleSave={handleToggleSave}
         onOpenExistingChat={(prod) => {
           const match = enquiries.find(
-            (e) =>
-              String(e.productId) === String(prod.id) ||
-              String(e.sellerId) === getProductSellerId(prod)
+            (e) => String(e.productId) === String(prod.id)
           );
           if (match?.id) setActiveEnquiryId(match.id);
           setActiveTab('enquiries');
@@ -640,6 +844,41 @@ export default function HomeScreen({
         onSubmitEnquiry={handleSubmitEnquiry}
         onPressAddSellers={handleStartAddSellers}
         onPressRenewPlan={handleStartRenewPlan}
+        onPressStartOnboarding={handleStartBuyerOnboarding}
+        onSelectProduct={(prod) => {
+          setSelectedProduct(prod);
+          if (prod?.id) {
+            setProducts((prev) =>
+              prev.map((p) =>
+                p.id === prod.id ? { ...p, viewsCount: Number(p.viewsCount || 0) + 1 } : p
+              )
+            );
+            trackProductView(prod.id, activeToken);
+          }
+        }}
+        onSelectCategory={(catName) => {
+          setSelectedProduct(null);
+          if (preOnboardOnly) {
+            handleStartBuyerOnboarding();
+            return;
+          }
+          setSelectedSellerId(null);
+          setSelectedSellerName('');
+          setSelectedCategory(catName || 'All');
+          setActiveTab('discover');
+        }}
+        onViewSellerProducts={(sid, sname) => {
+          if (preOnboardOnly) {
+            handleStartBuyerOnboarding();
+            return;
+          }
+          setSelectedCategory('All');
+          setSearchQuery('');
+          setSelectedSellerId(sid || null);
+          setSelectedSellerName(sname || 'Seller');
+          setActiveTab('discover');
+        }}
+        onRecordQuantityAccess={(info) => recordBuyerQuantityAccess(info, activeToken)}
         onReviewSubmitted={(pid, r) => {
           setRatingsMap((prev) => ({
             ...prev,
@@ -677,7 +916,7 @@ export default function HomeScreen({
       {topupOrder && (
         <BuyerCheckout
           order={topupOrder}
-          planName="Add 10 More Seller Access Slots (₹10)"
+          planName={`Add 2 More Seller Access Slots (₹${livePlanPrices.buyerTopup10})`}
           onResult={(receipt) => handlePaymentVerified(receipt, false)}
           onCancel={(msg) => {
             setTopupOrder(null);
@@ -689,7 +928,7 @@ export default function HomeScreen({
       {renewalOrder && (
         <BuyerCheckout
           order={renewalOrder}
-          planName="Buyer Annual Plan Renewal (₹365)"
+          planName={`Buyer Annual Plan Renewal (₹${livePlanPrices.buyerAnnual})`}
           onResult={(receipt) => handlePaymentVerified(receipt, true)}
           onCancel={(msg) => {
             setRenewalOrder(null);
@@ -707,7 +946,7 @@ export default function HomeScreen({
           syncBuyerPortalData();
         }}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 

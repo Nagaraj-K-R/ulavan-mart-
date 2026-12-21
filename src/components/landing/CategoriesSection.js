@@ -7,6 +7,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { fetchLiveClassifications } from '../../services/categorySyncService';
+import { resolveMediaUrl } from '../../services/sellerPortalApi';
 
 const DEFAULT_CATEGORIES = [
   {
@@ -71,8 +72,23 @@ const FALLBACK_IMAGES = [
   require('../../../assets/images/photographs/coconuts.jpg'),
 ];
 
+function matchLocalCategoryImage(name, idx) {
+  const n = String(name || '').toLowerCase();
+  if (n.includes('veg') || n.includes('fresh')) {
+    return require('../../../assets/images/photographs/vegetables.jpg');
+  }
+  if (n.includes('grain') || n.includes('pulse') || n.includes('spice') || n.includes('lentil')) {
+    return require('../../../assets/images/photographs/lentils.jpg');
+  }
+  if (n.includes('coco') || n.includes('hemi') || n.includes('plantation') || n.includes('other')) {
+    return require('../../../assets/images/photographs/coconuts.jpg');
+  }
+  return FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length];
+}
+
 export default function CategoriesSection({ onNavigateToRegister }) {
   const [items, setItems] = useState(DEFAULT_CATEGORIES);
+  const [failedImgs, setFailedImgs] = useState({});
 
   useEffect(() => {
     let active = true;
@@ -81,18 +97,23 @@ export default function CategoriesSection({ onNavigateToRegister }) {
         if (!active || !res?.success || !Array.isArray(res.activeCategories) || res.activeCategories.length === 0) {
           return;
         }
-        const mapped = res.activeCategories.slice(0, 6).map((cat, idx) => ({
-          id: cat.id || `cat-${idx}`,
-          name: cat.name || cat.code || 'Agricultural Category',
-          description:
-            cat.description ||
-            (Array.isArray(cat.subcategories) && cat.subcategories.length > 0
-              ? `Includes ${cat.subcategories.slice(0, 3).join(', ')}`
-              : 'Direct farm-gate agricultural produce and verified suppliers.'),
-          image: FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length],
-          categoryTag: cat.code || 'Verified Produce',
-          isToneGreen: idx % 2 === 1,
-        }));
+        const mapped = res.activeCategories.slice(0, 6).map((cat, idx) => {
+          const liveUri = cat.imageUrl ? resolveMediaUrl(cat.imageUrl) : '';
+          const fallbackImg = matchLocalCategoryImage(cat.name || cat.code, idx);
+          return {
+            id: cat.id || `cat-${idx}`,
+            name: cat.name || cat.code || 'Agricultural Category',
+            description:
+              cat.description ||
+              (Array.isArray(cat.subcategories) && cat.subcategories.length > 0
+                ? `Includes ${cat.subcategories.slice(0, 3).join(', ')}`
+                : 'Direct farm-gate agricultural produce and verified suppliers.'),
+            image: liveUri ? { uri: liveUri } : fallbackImg,
+            fallbackImage: fallbackImg,
+            categoryTag: cat.code || 'Verified Produce',
+            isToneGreen: idx % 2 === 1,
+          };
+        });
         setItems(mapped);
       })
       .catch(() => {});
@@ -123,10 +144,22 @@ export default function CategoriesSection({ onNavigateToRegister }) {
             {/* Image Preview */}
             <View style={styles.imageWrapper}>
               <Image
-                source={cat.image}
+                source={
+                  failedImgs[cat.id] && cat.fallbackImage ? cat.fallbackImage : cat.image
+                }
                 style={styles.cardImage}
                 resizeMode="cover"
+                onError={() =>
+                  setFailedImgs((prev) => ({ ...prev, [cat.id]: true }))
+                }
               />
+              {!!cat.categoryTag && (
+                <View style={styles.tagBadge}>
+                  <Text style={styles.tagBadgeText} numberOfLines={1}>
+                    {cat.categoryTag}
+                  </Text>
+                </View>
+              )}
             </View>
 
             {/* Content Body */}
@@ -199,7 +232,7 @@ const styles = StyleSheet.create({
   },
   imageWrapper: {
     width: '100%',
-    height: 245,
+    height: 205,
     position: 'relative',
     backgroundColor: '#F3F6EF',
   },
@@ -207,8 +240,24 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  tagBadge: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    maxWidth: '72%',
+  },
+  tagBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
   cardBody: {
-    padding: 20,
+    padding: 18,
   },
   toneWhite: {
     backgroundColor: '#FAFAF7',
@@ -218,22 +267,27 @@ const styles = StyleSheet.create({
   },
   titleRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 8,
   },
   catName: {
-    fontSize: 22,
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 19,
+    lineHeight: 25,
     fontWeight: '800',
     color: '#174B35',
   },
   arrowIconWrapper: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#174B35',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   arrowIconText: {
     color: '#FFFFFF',

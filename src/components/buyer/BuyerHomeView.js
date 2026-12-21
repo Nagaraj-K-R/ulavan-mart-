@@ -1,26 +1,52 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Dimensions,
   Image,
+  ImageBackground,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
 import { resolveMediaUrl } from '../../services/sellerPortalApi';
+import BuyerFooter from './BuyerFooter';
 import BuyerProductCard from './BuyerProductCard';
 import {
   BUYER_THEME,
   getCategoryFallbackImage,
+  getProductOrigin,
   HERO_FALLBACK_IMAGES,
 } from './buyerHelpers';
 
-const SCREEN_WIDTH = Dimensions.get('window').width;
-const HERO_CARD_WIDTH = Math.max(280, SCREEN_WIDTH - 28);
+const HERO_CARD_HEIGHT = 272;
+
+function isVideoOnlyUrl(url = '', mediaType = '') {
+  if (mediaType === 'video') return true;
+  return /\.(mp4|webm|mov)(\?.*)?$/i.test(String(url || '').trim());
+}
+
+function buildInlineVideoHtml(mediaUrl) {
+  const safeUrl = String(mediaUrl || '').replace(/"/g, '&quot;');
+  return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>*{margin:0;padding:0;box-sizing:border-box}html,body{width:100%;height:100%;overflow:hidden;background:#0F2E19}</style></head><body><video src="${safeUrl}" autoplay loop muted playsinline style="width:100%;height:100%;object-fit:cover;display:block;"></video></body></html>`;
+}
+
+function resolveHeroImageSource(rawUrl, fallbackAsset, hasFailed = false) {
+  if (hasFailed) return fallbackAsset;
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return fallbackAsset;
+  if (/\/images\/pibi\/hero-1\.jpg/i.test(trimmed)) return HERO_FALLBACK_IMAGES[0];
+  if (/\/images\/pibi\/hero-2\.jpg/i.test(trimmed)) return HERO_FALLBACK_IMAGES[1];
+  if (/\/images\/pibi\/hero-3\.jpg/i.test(trimmed)) return HERO_FALLBACK_IMAGES[2];
+  if (/\/images\/pibi\/bulk-banner\.jpg/i.test(trimmed)) return HERO_FALLBACK_IMAGES[3];
+  const resolved = resolveMediaUrl(trimmed);
+  return resolved ? { uri: resolved } : fallbackAsset;
+}
 
 export default function BuyerHomeView({
+  preOnboardOnly = false,
   products = [],
   categories = [],
   savedProductIds = [],
@@ -28,6 +54,7 @@ export default function BuyerHomeView({
   heroBanners = [],
   defaultSlides = {},
   pageTheme = null,
+  planPrices = { buyerAnnual: 365, buyerTopup10: 2 },
   sellersUsedCount = 0,
   slotsLimit = 10,
   isExpired = false,
@@ -36,74 +63,165 @@ export default function BuyerHomeView({
   onSelectCategory,
   onOpenDiscover,
   onPressProduct,
+  onSelectSeller,
   onToggleSave,
   onPressAddSellers,
   onPressRenewPlan,
+  onPressStartOnboarding,
+  onOpenEnquiries,
+  onOpenPlan,
 }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const heroCardWidth = Math.max(280, Math.round(windowWidth - 28));
   const heroScrollRef = useRef(null);
   const catScrollRef = useRef(null);
+  const heroIdxRef = useRef(0);
+  const manualPauseUntilRef = useRef(0);
   const [heroIdx, setHeroIdx] = useState(0);
   const [catScrollX, setCatScrollX] = useState(0);
   const [trendSlideIdx, setTrendSlideIdx] = useState(0);
+  const [failedHeroImgs, setFailedHeroImgs] = useState({});
+  const [failedSideImgs, setFailedSideImgs] = useState({});
+  const [failedCatImgs, setFailedCatImgs] = useState({});
+
+  const buyerAnnual = Number(planPrices?.buyerAnnual || 365);
+  const buyerTopup10 = Number(planPrices?.buyerTopup10 || 2);
 
   const slides = useMemo(() => {
     const def1 = defaultSlides?.['1'] || {};
     const def2 = defaultSlides?.['2'] || {};
     const def3 = defaultSlides?.['3'] || {};
 
-    const baseSlides = [
-      {
-        id: 'def-1',
-        title: def1.title || 'Farm-Fresh Produce. Direct From Producers.',
-        ctaText: def1.ctaText || 'Agricultural Products →',
-        filterKeyword: 'agri',
-        imageUrl: def1.sideMediaUrl ? resolveMediaUrl(def1.sideMediaUrl) : '',
-        fallbackImage: HERO_FALLBACK_IMAGES[0],
-      },
-      {
-        id: 'def-2',
-        title: def2.title || 'Source Raw Materials. Power Your Production.',
-        ctaText: def2.ctaText || 'Raw Materials →',
-        filterKeyword: 'raw',
-        imageUrl: def2.sideMediaUrl ? resolveMediaUrl(def2.sideMediaUrl) : '',
-        fallbackImage: HERO_FALLBACK_IMAGES[1],
-      },
-      {
-        id: 'def-3',
-        title: def3.title || 'Value-Added Products. Connect With Sellers.',
-        ctaText: def3.ctaText || 'Value-Added Products →',
-        filterKeyword: 'value',
-        imageUrl: def3.sideMediaUrl ? resolveMediaUrl(def3.sideMediaUrl) : '',
-        fallbackImage: HERO_FALLBACK_IMAGES[2],
-      },
-    ];
+    const itemMap = new Map();
+    itemMap.set('default:1', {
+      id: 'default:1',
+      isCustomBanner: false,
+      eyebrow: def1.eyebrow || 'Centralized Agricultural Marketplace',
+      title: def1.title || 'Farm-Fresh Produce. Direct From Producers.',
+      subtitle:
+        def1.subtitle ||
+        'Discover verified agricultural produce and certified organic products with transparent origin, quality grade, and MOQ.',
+      badgeText: def1.badgeText || 'Origin & Grade Verified',
+      ctaText: def1.ctaText || 'Agricultural Products →',
+      filterKeyword: def1.ctaCategory || 'agri',
+      secondaryCtaText: 'Organic Products ›',
+      secondaryKeyword: 'organic',
+      textColor: def1.textColor || '#0B311E',
+      textAlign: def1.textAlign || 'left',
+      rawImageUrl: def1.sideMediaUrl || def1.bgImageUrl || '',
+      fallbackImage: HERO_FALLBACK_IMAGES[0],
+    });
+    itemMap.set('default:2', {
+      id: 'default:2',
+      isCustomBanner: false,
+      eyebrow: def2.eyebrow || 'Raw Materials & Derived Ingredients',
+      title: def2.title || 'Source Raw Materials. Power Your Production.',
+      subtitle:
+        def2.subtitle ||
+        'Find graded grains, flours, spices, starches, and natural ingredients for food processing, baking, and manufacturing.',
+      badgeText: def2.badgeText || 'For Processing & Baking',
+      ctaText: def2.ctaText || 'Raw Materials →',
+      filterKeyword: def2.ctaCategory || 'raw',
+      secondaryCtaText: 'Derived Ingredients ›',
+      secondaryKeyword: 'derived',
+      textColor: def2.textColor || '#0B311E',
+      textAlign: def2.textAlign || 'left',
+      rawImageUrl: def2.sideMediaUrl || def2.bgImageUrl || '',
+      fallbackImage: HERO_FALLBACK_IMAGES[1],
+    });
+    itemMap.set('default:3', {
+      id: 'default:3',
+      isCustomBanner: false,
+      eyebrow: def3.eyebrow || 'Value-Added & Direct Connections',
+      title: def3.title || 'Value-Added Products. Connect With Sellers.',
+      subtitle:
+        def3.subtitle ||
+        'Explore millet-based foods, cold-pressed oils, and FSSAI-certified finished goods—evaluate specs and approach Sellers directly.',
+      badgeText: def3.badgeText || 'Direct Buyer-Seller Connect',
+      ctaText: def3.ctaText || 'Value-Added Products →',
+      filterKeyword: def3.ctaCategory || 'value',
+      secondaryCtaText: 'Buyer Access Plan ›',
+      secondaryAction: 'access',
+      textColor: def3.textColor || '#0B311E',
+      textAlign: def3.textAlign || 'left',
+      rawImageUrl: def3.sideMediaUrl || def3.bgImageUrl || '',
+      fallbackImage: HERO_FALLBACK_IMAGES[2],
+    });
 
-    const customSlides = (Array.isArray(heroBanners) ? heroBanners : []).map((b, idx) => ({
-      id: String(b.id || `custom-${idx}`),
-      title: b.title || 'Featured Agricultural Sourcing',
-      ctaText: b.ctaText || 'Explore Now →',
-      filterKeyword: b.ctaCategory || '',
-      imageUrl: resolveMediaUrl(b.bgImageUrl || b.sideMediaUrl || ''),
-      fallbackImage: HERO_FALLBACK_IMAGES[idx % HERO_FALLBACK_IMAGES.length],
-    }));
+    (Array.isArray(heroBanners) ? heroBanners : []).forEach((b, idx) => {
+      if (b && b.isActive !== false) {
+        const key = `banner:${b.id}`;
+        itemMap.set(key, {
+          id: key,
+          isCustomBanner: true,
+          eyebrow: b.eyebrow || '',
+          title: b.title || 'Featured Agricultural Sourcing',
+          subtitle: b.subtitle || '',
+          badgeText: b.badgeText || '',
+          ctaText: b.ctaText || 'Explore Now →',
+          filterKeyword: b.ctaCategory || '',
+          textColor: b.textColor || '#FFFFFF',
+          textAlign: b.textAlign || 'center',
+          rawBgUrl: b.bgImageUrl || '',
+          rawSideUrl: b.sideMediaUrl || '',
+          sideMediaType: b.sideMediaType || '',
+          fallbackImage: HERO_FALLBACK_IMAGES[idx % HERO_FALLBACK_IMAGES.length],
+        });
+      }
+    });
 
-    return [...baseSlides, ...customSlides];
-  }, [defaultSlides, heroBanners]);
+    const ordered = [];
+    const seen = new Set();
+    const orderArr = Array.isArray(pageTheme?.slideOrder) ? pageTheme.slideOrder : [];
+    for (const k of orderArr) {
+      if (itemMap.has(k) && !seen.has(k)) {
+        ordered.push(itemMap.get(k));
+        seen.add(k);
+      }
+    }
+    itemMap.forEach((val, k) => {
+      if (!seen.has(k)) {
+        ordered.push(val);
+        seen.add(k);
+      }
+    });
+    return ordered;
+  }, [defaultSlides, heroBanners, pageTheme]);
+
+  const firstSlideId = slides[0]?.id || '';
+
+  useEffect(() => {
+    heroIdxRef.current = 0;
+    setHeroIdx(0);
+    heroScrollRef.current?.scrollTo({ x: 0, animated: false });
+  }, [firstSlideId]);
+
+  useEffect(() => {
+    heroIdxRef.current = heroIdx;
+  }, [heroIdx]);
+
+  useEffect(() => {
+    if (heroIdx >= slides.length && slides.length > 0) {
+      heroIdxRef.current = 0;
+      setHeroIdx(0);
+      heroScrollRef.current?.scrollTo({ x: 0, animated: false });
+    }
+  }, [slides.length, heroIdx]);
 
   useEffect(() => {
     if (slides.length <= 1) return undefined;
     const timer = setInterval(() => {
-      setHeroIdx((prev) => {
-        const next = (prev + 1) % slides.length;
-        heroScrollRef.current?.scrollTo({
-          x: next * HERO_CARD_WIDTH,
-          animated: true,
-        });
-        return next;
+      if (Date.now() < manualPauseUntilRef.current) return;
+      const next = (heroIdxRef.current + 1) % slides.length;
+      heroIdxRef.current = next;
+      setHeroIdx(next);
+      heroScrollRef.current?.scrollTo({
+        x: next * heroCardWidth,
+        animated: true,
       });
     }, 4500);
     return () => clearInterval(timer);
-  }, [slides.length]);
+  }, [slides.length, heroCardWidth]);
 
   const sortedProducts = useMemo(() => {
     return [...products].sort((a, b) => {
@@ -203,131 +321,445 @@ export default function BuyerHomeView({
     catScrollRef.current?.scrollTo({ x: nextX, animated: true });
   };
 
-  return (
+  const goToHeroSlide = (targetIndex) => {
+    if (!slides.length) return;
+    manualPauseUntilRef.current = Date.now() + 7000;
+    const bounded = ((targetIndex % slides.length) + slides.length) % slides.length;
+    heroIdxRef.current = bounded;
+    setHeroIdx(bounded);
+    heroScrollRef.current?.scrollTo({
+      x: bounded * heroCardWidth,
+      animated: true,
+    });
+  };
+
+  const hasValidPageBgColor = Boolean(
+    pageTheme &&
+      pageTheme.bgType &&
+      pageTheme.bgType !== 'default' &&
+      (pageTheme.bgType !== 'image' || pageTheme.bgImageUrl) &&
+      pageTheme.bgColor
+  );
+  const pageBgImageUri =
+    pageTheme?.bgType === 'image' && pageTheme?.bgImageUrl
+      ? resolveMediaUrl(pageTheme.bgImageUrl)
+      : '';
+  const scrollBgColor = pageBgImageUri
+    ? 'transparent'
+    : hasValidPageBgColor
+      ? pageTheme.bgColor
+      : BUYER_THEME.bg;
+  const headingColor = pageTheme?.headingColor || BUYER_THEME.primaryDark;
+  const accentColor = pageTheme?.accentColor || '#58A824';
+
+  const scrollNode = (
     <ScrollView
-      style={styles.scroll}
+      style={[styles.scroll, { backgroundColor: scrollBgColor }]}
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       showsVerticalScrollIndicator={false}
     >
-      {/* Hero Carousel */}
-      <View style={styles.heroWrap}>
-        <ScrollView
-          ref={heroScrollRef}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={(e) => {
-            const idx = Math.round(e.nativeEvent.contentOffset.x / HERO_CARD_WIDTH);
-            setHeroIdx(Math.max(0, Math.min(slides.length - 1, idx)));
-          }}
-        >
-          {slides.map((slide) => (
-            <View key={slide.id} style={[styles.heroSlide, { width: HERO_CARD_WIDTH }]}>
-              <Image
-                source={slide.imageUrl ? { uri: slide.imageUrl } : slide.fallbackImage}
-                style={styles.heroImg}
-                resizeMode="cover"
-              />
-              <View style={styles.heroScrim} />
-              <View style={styles.heroBody}>
-                <Text style={styles.heroTitle} numberOfLines={3}>
-                  {slide.title}
-                </Text>
-                <TouchableOpacity
-                  style={styles.heroCta}
-                  onPress={() => handleHeroCta(slide.filterKeyword)}
-                  activeOpacity={0.85}
+      {/* Hero Carousel (Website 1:1 Split Card for Defaults + Rich Overlay for Admin Custom Banners) */}
+      <View style={[styles.heroSection, { width: heroCardWidth }]}>
+        <View style={[styles.heroWrap, { width: heroCardWidth }]}>
+          <ScrollView
+            ref={heroScrollRef}
+            horizontal
+            pagingEnabled
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            onTouchStart={() => {
+              manualPauseUntilRef.current = Date.now() + 7000;
+            }}
+            onMomentumScrollEnd={(e) => {
+              const idx = Math.round(e.nativeEvent.contentOffset.x / heroCardWidth);
+              const bounded = Math.max(0, Math.min(slides.length - 1, idx));
+              heroIdxRef.current = bounded;
+              setHeroIdx(bounded);
+            }}
+          >
+          {slides.map((slide) => {
+            const heroSource = resolveHeroImageSource(
+              slide.rawImageUrl,
+              slide.fallbackImage,
+              Boolean(failedHeroImgs[slide.id])
+            );
+
+            if (slide.isCustomBanner) {
+              const bgUri = slide.rawBgUrl ? resolveMediaUrl(slide.rawBgUrl) : '';
+              const bgIsVideo = Boolean(bgUri && isVideoOnlyUrl(bgUri, ''));
+              const hasBgImage = Boolean(bgUri && !bgIsVideo && !failedHeroImgs[slide.id]);
+              const sideUri =
+                slide.rawSideUrl && !failedSideImgs[slide.id]
+                  ? resolveMediaUrl(slide.rawSideUrl)
+                  : '';
+              const sideIsVideo = Boolean(
+                sideUri && isVideoOnlyUrl(sideUri, slide.sideMediaType)
+              );
+              const alignStyle =
+                slide.textAlign === 'left'
+                  ? { alignItems: 'flex-start' }
+                  : slide.textAlign === 'right'
+                    ? { alignItems: 'flex-end' }
+                    : { alignItems: 'center' };
+              const textAlignProp =
+                slide.textAlign === 'center'
+                  ? 'center'
+                  : slide.textAlign === 'right'
+                    ? 'right'
+                    : 'left';
+              const rawTitle = String(slide.title || '').trim();
+              const titleWords = rawTitle ? rawTitle.split(/\s+/) : [];
+              const ctaRaw = String(slide.ctaText || 'Explore Now').trim();
+              const ctaLabel = ctaRaw.includes('→') ? ctaRaw : `${ctaRaw} →`;
+
+              return (
+                <View
+                  key={slide.id}
+                  style={[styles.heroCustomSlide, { width: heroCardWidth }]}
                 >
-                  <Text style={styles.heroCtaText}>{slide.ctaText}</Text>
-                </TouchableOpacity>
+                  {bgIsVideo ? (
+                    <WebView
+                      source={{ html: buildInlineVideoHtml(bgUri) }}
+                      style={[styles.heroBgMediaFixed, { width: heroCardWidth }]}
+                      originWhitelist={['*']}
+                      androidLayerType="software"
+                      nestedScrollEnabled={false}
+                      overScrollMode="never"
+                      scrollEnabled={false}
+                      bounces={false}
+                      showsHorizontalScrollIndicator={false}
+                      showsVerticalScrollIndicator={false}
+                    />
+                  ) : hasBgImage ? (
+                    <Image
+                      source={{ uri: bgUri }}
+                      style={[styles.heroBgMediaFixed, { width: heroCardWidth }]}
+                      resizeMode="cover"
+                      onError={() =>
+                        setFailedHeroImgs((prev) => ({ ...prev, [slide.id]: true }))
+                      }
+                    />
+                  ) : null}
+                  <View
+                    pointerEvents="none"
+                    style={[styles.heroScrimFixed, { width: heroCardWidth }]}
+                  />
+                  <View style={[styles.heroCustomInner, { width: heroCardWidth }]}>
+                    <View style={[styles.heroCustomCopy, alignStyle]}>
+                      <View style={styles.heroOfferBadge}>
+                        <Text style={styles.heroOfferBadgeText}>★ Celebration Offer ★</Text>
+                      </View>
+                      {titleWords.length > 1 ? (
+                        <View style={styles.heroCustomTitleStack}>
+                          <Text
+                            style={[
+                              styles.heroCustomTitleTop,
+                              { color: slide.textColor || '#FFFFFF', textAlign: textAlignProp },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {titleWords[0]}
+                          </Text>
+                          <Text
+                            style={[styles.heroCustomTitleAccent, { textAlign: textAlignProp }]}
+                            numberOfLines={2}
+                          >
+                            {titleWords.slice(1).join(' ')}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text
+                          style={[styles.heroCustomTitleAccent, { textAlign: textAlignProp }]}
+                          numberOfLines={2}
+                        >
+                          {rawTitle}
+                        </Text>
+                      )}
+                      {!!slide.subtitle && (
+                        <Text
+                          style={[
+                            styles.heroCustomSub,
+                            { color: slide.textColor || '#FFFFFF', textAlign: textAlignProp },
+                          ]}
+                          numberOfLines={2}
+                        >
+                          {slide.subtitle}
+                        </Text>
+                      )}
+                      <View
+                        style={[
+                          styles.heroActionRow,
+                          slide.textAlign === 'center' ? { justifyContent: 'center' } : null,
+                          slide.textAlign === 'right' ? { justifyContent: 'flex-end' } : null,
+                        ]}
+                      >
+                        <TouchableOpacity
+                          style={styles.heroCustomCta}
+                          onPress={() =>
+                            preOnboardOnly ? onPressStartOnboarding?.() : handleHeroCta(slide.filterKeyword)
+                          }
+                          activeOpacity={0.85}
+                        >
+                          <Text style={styles.heroCustomCtaText}>{ctaLabel}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    {!!sideUri && (
+                      <View pointerEvents="none" style={styles.heroCustomSideWrap}>
+                        {sideIsVideo ? (
+                          <WebView
+                            source={{ html: buildInlineVideoHtml(sideUri) }}
+                            style={styles.heroCustomSideWeb}
+                            originWhitelist={['*']}
+                            androidLayerType="software"
+                            nestedScrollEnabled={false}
+                            overScrollMode="never"
+                            scrollEnabled={false}
+                            bounces={false}
+                            showsHorizontalScrollIndicator={false}
+                            showsVerticalScrollIndicator={false}
+                          />
+                        ) : (
+                          <Image
+                            source={{ uri: sideUri }}
+                            style={styles.heroCustomSideImg}
+                            resizeMode="contain"
+                            onError={() =>
+                              setFailedSideImgs((prev) => ({ ...prev, [slide.id]: true }))
+                            }
+                          />
+                        )}
+                      </View>
+                    )}
+                  </View>
+                </View>
+              );
+            }
+
+            const splitSideUri =
+              typeof heroSource === 'object' && heroSource?.uri ? heroSource.uri : '';
+            const splitIsVideo = Boolean(
+              splitSideUri && isVideoOnlyUrl(splitSideUri, '')
+            );
+
+            return (
+              <View key={slide.id} style={[styles.heroSplitCard, { width: heroCardWidth }]}>
+                <View style={[styles.heroMediaWrap, { width: heroCardWidth }]}>
+                  {splitIsVideo ? (
+                    <WebView
+                      source={{ html: buildInlineVideoHtml(splitSideUri) }}
+                      style={styles.heroWebMedia}
+                      originWhitelist={['*']}
+                      androidLayerType="software"
+                      nestedScrollEnabled={false}
+                      overScrollMode="never"
+                      scrollEnabled={false}
+                      bounces={false}
+                      showsHorizontalScrollIndicator={false}
+                      showsVerticalScrollIndicator={false}
+                    />
+                  ) : (
+                    <Image
+                      source={heroSource}
+                      style={[styles.heroMediaImg, { width: heroCardWidth }]}
+                      resizeMode="cover"
+                      onError={() =>
+                        setFailedHeroImgs((prev) => ({ ...prev, [slide.id]: true }))
+                      }
+                    />
+                  )}
+                  {!!slide.badgeText && (
+                    <View style={styles.heroMediaBadge}>
+                      <Text style={styles.heroMediaBadgeText}>{slide.badgeText}</Text>
+                    </View>
+                  )}
+                  <View style={styles.heroCurveDivider} />
+                </View>
+
+                <View style={[styles.heroSplitBody, { width: heroCardWidth }]}>
+                  {!!slide.eyebrow && (
+                    <View style={styles.heroEyebrowRow}>
+                      <View
+                        style={[
+                          styles.heroEyebrowBar,
+                          pageTheme?.accentColor ? { backgroundColor: pageTheme.accentColor } : null,
+                        ]}
+                      />
+                      <Text style={styles.heroEyebrow} numberOfLines={1}>
+                        {slide.eyebrow}
+                      </Text>
+                    </View>
+                  )}
+
+                  <Text
+                    style={[
+                      styles.heroTitle,
+                      pageTheme?.headingColor ? { color: pageTheme.headingColor } : null,
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {slide.title}
+                  </Text>
+
+                  {!!slide.subtitle && (
+                    <Text style={styles.heroSub} numberOfLines={2}>
+                      {slide.subtitle}
+                    </Text>
+                  )}
+
+                  <View style={styles.heroActionRow}>
+                    <TouchableOpacity
+                      style={[
+                        styles.heroCta,
+                        pageTheme?.accentColor ? { backgroundColor: pageTheme.accentColor } : null,
+                      ]}
+                      onPress={() =>
+                        preOnboardOnly ? onPressStartOnboarding?.() : handleHeroCta(slide.filterKeyword)
+                      }
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.heroCtaText}>{slide.ctaText}</Text>
+                    </TouchableOpacity>
+
+                    {!!slide.secondaryCtaText && (
+                      <TouchableOpacity
+                        style={styles.heroSecondaryBtn}
+                        onPress={() => {
+                          if (slide.secondaryAction === 'access') {
+                            if (preOnboardOnly) {
+                              onPressStartOnboarding?.();
+                            } else if (isExpired) {
+                              onPressRenewPlan?.();
+                            } else {
+                              onPressAddSellers?.();
+                            }
+                          } else {
+                            if (preOnboardOnly) {
+                              onPressStartOnboarding?.();
+                            } else {
+                              handleHeroCta(slide.secondaryKeyword);
+                            }
+                          }
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.heroSecondaryText}>{slide.secondaryCtaText}</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </ScrollView>
 
-        <View style={styles.heroDots}>
-          {slides.map((s, i) => (
+          {slides.length > 1 && (
+            <>
+              <TouchableOpacity
+                style={[styles.heroArrowBtn, styles.heroArrowLeft]}
+                onPress={() => goToHeroSlide(heroIdx - 1)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.heroArrowText}>‹</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.heroArrowBtn, styles.heroArrowRight]}
+                onPress={() => goToHeroSlide(heroIdx + 1)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.heroArrowText}>›</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+
+        {slides.length > 1 && (
+          <View style={styles.heroDotsBar}>
+            {slides.map((s, i) => (
+              <TouchableOpacity
+                key={s.id}
+                onPress={() => goToHeroSlide(i)}
+                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                style={[
+                  styles.dot,
+                  heroIdx === i && [styles.dotActive, { backgroundColor: accentColor }],
+                ]}
+              />
+            ))}
+          </View>
+        )}
+      </View>
+
+      {/* Buyer Access Plan Card (active onboarded Buyers only) */}
+      {!preOnboardOnly && (
+        <View style={styles.accessCard}>
+          <View style={styles.accessTopRow}>
+            <View style={styles.accessIconBox}>
+              <Text style={styles.accessIconText}>👥</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.accessTitle}>Buyer Access Plan</Text>
+              <Text style={styles.accessSub}>
+                Unlock verified Seller contacts &amp; direct bulk enquiries
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.accessMidRow}>
+            <View style={styles.usageBox}>
+              <Text style={styles.usageText}>
+                <Text style={styles.usageStrong}>
+                  {sellersUsedCount} / {slotsLimit}
+                </Text>{' '}
+                Sellers viewed
+              </Text>
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${pctUsed}%` }]} />
+              </View>
+            </View>
+
             <TouchableOpacity
-              key={s.id}
-              onPress={() => {
-                setHeroIdx(i);
-                heroScrollRef.current?.scrollTo({
-                  x: i * HERO_CARD_WIDTH,
-                  animated: true,
-                });
-              }}
-              style={[styles.dot, heroIdx === i && styles.dotActive]}
-            />
-          ))}
-        </View>
-      </View>
-
-      {/* Buyer Access Plan Card */}
-      <View style={styles.accessCard}>
-        <View style={styles.accessTopRow}>
-          <View style={styles.accessIconBox}>
-            <Text style={styles.accessIconText}>👥</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.accessTitle}>Buyer Access Plan</Text>
-            <Text style={styles.accessSub}>
-              Unlock verified Seller contacts & direct bulk enquiries
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.accessMidRow}>
-          <View style={styles.usageBox}>
-            <Text style={styles.usageText}>
-              <Text style={styles.usageStrong}>
-                {sellersUsedCount} / {slotsLimit}
-              </Text>{' '}
-              Sellers viewed
-            </Text>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${pctUsed}%` }]} />
-            </View>
+              style={styles.addSellersBtn}
+              onPress={isExpired ? onPressRenewPlan : onPressAddSellers}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.addSellersText}>
+                {isExpired ? `Renew Plan (₹${buyerAnnual})` : `+ Add 2 Sellers (₹${buyerTopup10})`}
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            style={styles.addSellersBtn}
-            onPress={isExpired ? onPressRenewPlan : onPressAddSellers}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.addSellersText}>
-              {isExpired ? 'Renew Plan (₹365)' : '+ Add 10 Sellers (₹10)'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.accessFeaturesRow}>
-          <View style={styles.featurePill}>
-            <View style={styles.checkCircle}>
-              <Text style={styles.checkGlyph}>✓</Text>
+          <View style={styles.accessFeaturesRow}>
+            <View style={styles.featurePill}>
+              <View style={styles.checkCircle}>
+                <Text style={styles.checkGlyph}>✓</Text>
+              </View>
+              <Text style={styles.featureLabel}>Browse &amp; Compare</Text>
             </View>
-            <Text style={styles.featureLabel}>Browse & Compare</Text>
-          </View>
-          <View style={styles.featurePill}>
-            <View style={styles.checkCircle}>
-              <Text style={styles.checkGlyph}>✓</Text>
+            <View style={styles.featurePill}>
+              <View style={styles.checkCircle}>
+                <Text style={styles.checkGlyph}>✓</Text>
+              </View>
+              <Text style={styles.featureLabel}>₹{buyerAnnual} Initial Plan</Text>
             </View>
-            <Text style={styles.featureLabel}>₹365 Initial Plan</Text>
-          </View>
-          <View style={styles.featurePill}>
-            <View style={styles.checkCircle}>
-              <Text style={styles.checkGlyph}>✓</Text>
+            <View style={styles.featurePill}>
+              <View style={styles.checkCircle}>
+                <Text style={styles.checkGlyph}>✓</Text>
+              </View>
+              <Text style={styles.featureLabel}>+₹{buyerTopup10} Expansion</Text>
             </View>
-            <Text style={styles.featureLabel}>+₹10 Expansion</Text>
           </View>
         </View>
-      </View>
+      )}
 
       {/* Trending on Ulavan Mart (Static Grid - No Auto Scroll) */}
       {buyerHomeCategories.length > 0 && (
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeadRow}>
-            <Text style={styles.sectionHeading}>Trending on Ulavan Mart</Text>
+            <Text style={[styles.sectionHeading, { color: headingColor }]}>
+              Trending on Ulavan Mart
+            </Text>
             <Text style={styles.discoverAllLink}>
               Showing {buyerHomeCategories.length} commodities
             </Text>
@@ -339,17 +771,22 @@ export default function BuyerHomeView({
               return (
                 <TouchableOpacity
                   key={cat?.id || name}
-                  style={styles.trendingCatCard}
+                  style={[styles.trendingCatCard, { borderColor: accentColor }]}
                   onPress={() => onSelectCategory?.(name)}
                   activeOpacity={0.85}
                 >
-                  <View style={styles.trendingCatCircle}>
+                  <View style={[styles.trendingCatCircle, { borderColor: accentColor }]}>
                     <Image
                       source={
-                        imgUrl ? { uri: imgUrl } : getCategoryFallbackImage(name, idx)
+                        imgUrl && !failedCatImgs[cat?.id || name]
+                          ? { uri: imgUrl }
+                          : getCategoryFallbackImage(name, idx)
                       }
                       style={styles.catImg}
                       resizeMode="cover"
+                      onError={() =>
+                        setFailedCatImgs((prev) => ({ ...prev, [cat?.id || name]: true }))
+                      }
                     />
                   </View>
                   <Text style={styles.trendingCatName} numberOfLines={2}>
@@ -377,19 +814,32 @@ export default function BuyerHomeView({
             ? pageTheme.bgColor
             : '#FFFFFF';
         const themeHeading = pageTheme?.headingColor || '#111827';
+        const themeBgImage =
+          pageTheme?.bgType === 'image' && pageTheme?.bgImageUrl
+            ? resolveMediaUrl(pageTheme.bgImageUrl)
+            : '';
+        const BannerWrapper = themeBgImage ? ImageBackground : View;
+        const bannerWrapperProps = themeBgImage
+          ? {
+              source: { uri: themeBgImage },
+              style: [styles.networkBanner, { overflow: 'hidden' }],
+              imageStyle: { borderRadius: 18, opacity: 0.25 },
+            }
+          : { style: [styles.networkBanner, { backgroundColor: themeBg }] };
+
         return (
-          <View style={[styles.networkBanner, { backgroundColor: themeBg }]}>
+          <BannerWrapper {...bannerWrapperProps}>
             {/* Top Header Row */}
             <View style={styles.networkHeader}>
               <Text style={[styles.networkTitle, { color: themeHeading }]}>
-                Trusted Sellers & Direct Bulk Buyers Network
+                Trusted Sellers &amp; Direct Bulk Buyers Network
               </Text>
               <Text style={styles.networkSub}>
                 Connect directly with verified FPOs, spice mills, and agro-manufacturers for transparent wholesale pricing and reliable pan-India bulk supply.
               </Text>
               <TouchableOpacity
                 style={styles.networkYellowBtn}
-                onPress={onOpenDiscover}
+                onPress={preOnboardOnly ? onPressStartOnboarding : onOpenDiscover}
                 activeOpacity={0.85}
               >
                 <Text style={styles.networkYellowBtnText}>Explore Now →</Text>
@@ -402,11 +852,7 @@ export default function BuyerHomeView({
               <Text style={[styles.networkSellersHeading, { color: themeHeading }]}>Top Selling Sellers</Text>
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.networkSellersRow}
-            >
+            <View style={styles.networkSellersGrid}>
               {topReviewedSellers.map((seller, idx) => {
                 const sellerImg =
                   Array.isArray(seller.firstProduct?.images) && seller.firstProduct.images[0]?.url
@@ -417,7 +863,15 @@ export default function BuyerHomeView({
                   <TouchableOpacity
                     key={seller.sid || idx}
                     style={styles.networkSellerCard}
-                    onPress={() => onPressProduct?.(seller.firstProduct)}
+                    onPress={() => {
+                      if (preOnboardOnly) {
+                        onPressStartOnboarding?.();
+                      } else if (onSelectSeller) {
+                        onSelectSeller(seller);
+                      } else {
+                        onPressProduct?.(seller.firstProduct);
+                      }
+                    }}
                     activeOpacity={0.9}
                   >
                     <Text style={styles.networkSellerName} numberOfLines={1}>
@@ -443,7 +897,7 @@ export default function BuyerHomeView({
                   </TouchableOpacity>
                 );
               })}
-            </ScrollView>
+            </View>
 
             {/* Trending Products Panel */}
             <View style={styles.networkTrendingPanel}>
@@ -484,6 +938,13 @@ export default function BuyerHomeView({
                     style={styles.networkTrendImg}
                     resizeMode="cover"
                   />
+                  {Number(activeTrendProd?.viewsCount || 0) > 0 && (
+                    <View style={styles.trendViewsPill}>
+                      <Text style={styles.trendViewsText}>
+                        👁 {activeTrendProd.viewsCount}
+                      </Text>
+                    </View>
+                  )}
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -495,13 +956,13 @@ export default function BuyerHomeView({
                 </TouchableOpacity>
               </View>
             </View>
-          </View>
+          </BannerWrapper>
         );
       })()}
 
       {/* Featured Products */}
       <View style={styles.sectionHeadRow}>
-        <Text style={styles.sectionHeading}>
+        <Text style={[styles.sectionHeading, { color: headingColor }]}>
           🌿 Featured Products ({sortedProducts.length})
         </Text>
         <TouchableOpacity onPress={onOpenDiscover}>
@@ -524,14 +985,37 @@ export default function BuyerHomeView({
               product={product}
               isSaved={savedProductIds.includes(product.id)}
               ratingInfo={ratingsMap[product.id]}
+              accentColor={pageTheme?.accentColor}
               onPress={onPressProduct}
               onToggleSave={onToggleSave}
             />
           ))}
         </View>
       )}
+
+      <BuyerFooter
+        preOnboardOnly={preOnboardOnly}
+        onOpenDiscover={onOpenDiscover}
+        onOpenEnquiries={onOpenEnquiries}
+        onOpenPlan={onOpenPlan}
+        onPressStartOnboarding={onPressStartOnboarding}
+      />
     </ScrollView>
   );
+
+  if (pageBgImageUri) {
+    return (
+      <ImageBackground
+        source={{ uri: pageBgImageUri }}
+        style={{ flex: 1, backgroundColor: BUYER_THEME.bg }}
+        resizeMode="cover"
+      >
+        {scrollNode}
+      </ImageBackground>
+    );
+  }
+
+  return scrollNode;
 }
 
 const styles = StyleSheet.create({
@@ -544,67 +1028,310 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 24,
   },
-  heroWrap: {
-    position: 'relative',
-    borderRadius: 18,
-    overflow: 'hidden',
+  heroSection: {
     marginBottom: 14,
   },
-  heroSlide: {
-    height: 186,
+  heroWrap: {
+    position: 'relative',
+    height: HERO_CARD_HEIGHT,
+    borderRadius: 18,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#0B311E',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  heroSplitCard: {
+    height: HERO_CARD_HEIGHT,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    overflow: 'hidden',
+  },
+  heroMediaWrap: {
+    height: 102,
+    position: 'relative',
+    backgroundColor: '#DCEFD2',
+  },
+  heroMediaImg: {
+    height: 102,
+  },
+  heroCurveDivider: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3.5,
+    backgroundColor: '#77C139',
+  },
+  heroMediaBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 10,
+    backgroundColor: '#1E6B24',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  heroMediaBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  heroSplitBody: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingTop: 9,
+    paddingBottom: 12,
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+  },
+  heroEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 3,
+  },
+  heroEyebrowBar: {
+    width: 3,
+    height: 11,
+    borderRadius: 2,
+    backgroundColor: '#2F855A',
+  },
+  heroEyebrow: {
+    color: '#174B35',
+    fontSize: 10,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    flexShrink: 1,
+  },
+  heroTitle: {
+    color: '#0B311E',
+    fontSize: 15,
+    fontWeight: '900',
+    lineHeight: 19,
+    marginBottom: 2,
+  },
+  heroSub: {
+    color: '#475569',
+    fontSize: 11,
+    lineHeight: 15,
+    marginBottom: 6,
+  },
+  heroCustomSlide: {
+    height: HERO_CARD_HEIGHT,
     borderRadius: 18,
     overflow: 'hidden',
     position: 'relative',
-    justifyContent: 'center',
+    backgroundColor: '#133D22',
   },
-  heroImg: {
-    ...StyleSheet.absoluteFillObject,
+  heroBgMediaFixed: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    height: HERO_CARD_HEIGHT,
+    zIndex: 0,
+  },
+  heroWebMedia: {
     width: '100%',
     height: '100%',
+    backgroundColor: 'transparent',
+    opacity: 0.99,
   },
-  heroScrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(11, 49, 30, 0.56)',
+  heroScrimFixed: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    height: HERO_CARD_HEIGHT,
+    backgroundColor: 'rgba(11, 28, 18, 0.42)',
+    zIndex: 1,
   },
-  heroBody: {
-    paddingHorizontal: 18,
+  heroCustomInner: {
+    position: 'relative',
+    zIndex: 3,
+    height: HERO_CARD_HEIGHT,
+    paddingHorizontal: 38,
+    paddingTop: 14,
     paddingBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  heroTitle: {
+  heroCustomCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  heroCustomEyebrow: {
+    color: '#D4F54A',
+    fontSize: 10,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+    marginBottom: 4,
+  },
+  heroOfferBadge: {
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    backgroundColor: 'rgba(15, 10, 10, 0.28)',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    marginBottom: 6,
+  },
+  heroOfferBadgeText: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  heroCustomTitleStack: {
+    width: '100%',
+    marginBottom: 4,
+  },
+  heroCustomTitleTop: {
+    color: '#FFFFFF',
+    fontSize: 14,
     fontWeight: '900',
-    lineHeight: 25,
-    marginBottom: 12,
+    lineHeight: 17,
+  },
+  heroCustomTitleAccent: {
+    color: '#FCD34D',
+    fontSize: 18.5,
+    fontWeight: '900',
+    lineHeight: 22,
+    marginBottom: 4,
+  },
+  heroCustomSub: {
+    color: 'rgba(255,255,255,0.94)',
+    fontSize: 10.5,
+    lineHeight: 14.5,
+    marginBottom: 9,
+  },
+  heroCustomCta: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 6.5,
+    borderRadius: 999,
+    shadowColor: '#000',
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  heroCustomCtaText: {
+    color: '#174B35',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  heroCustomSideWrap: {
+    width: 114,
+    height: 132,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    flexShrink: 0,
+    position: 'relative',
+  },
+  heroCustomSideImg: {
+    width: 114,
+    height: 132,
+  },
+  heroCustomSideWeb: {
+    width: 114,
+    height: 132,
+    backgroundColor: 'transparent',
+    opacity: 0.99,
+  },
+  heroActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroBadgePill: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  heroBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
   },
   heroCta: {
     alignSelf: 'flex-start',
-    backgroundColor: '#58A824',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    backgroundColor: '#399522',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: 999,
   },
   heroCtaText: {
     color: '#FFFFFF',
-    fontSize: 13.5,
+    fontSize: 12,
     fontWeight: '800',
   },
-  heroDots: {
+  heroSecondaryBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  heroSecondaryText: {
+    color: '#174B35',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  heroArrowBtn: {
     position: 'absolute',
-    bottom: 12,
-    left: 18,
+    top: Math.round(HERO_CARD_HEIGHT / 2) - 14,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 5,
+    zIndex: 6,
+  },
+  heroArrowLeft: {
+    left: 6,
+  },
+  heroArrowRight: {
+    right: 6,
+  },
+  heroArrowText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0B311E',
+    lineHeight: 20,
+  },
+  heroDotsBar: {
+    marginTop: 8,
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
   },
   dot: {
     width: 14,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.45)',
+    height: 4.5,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
   },
   dotActive: {
-    width: 24,
-    backgroundColor: '#8CE04B',
+    width: 26,
+    backgroundColor: '#58A824',
   },
   accessCard: {
     backgroundColor: '#FFFFFF',
@@ -723,25 +1450,29 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   sectionBlock: {
-    marginBottom: 18,
+    marginBottom: 16,
   },
   sectionHeadRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    gap: 8,
+    marginTop: 14,
+    marginBottom: 14,
   },
   sectionHeading: {
-    fontSize: 16.5,
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 18,
+    lineHeight: 23,
     fontWeight: '800',
-    color: BUYER_THEME.primaryDark,
-    marginBottom: 10,
+    color: '#0B311E',
   },
   discoverAllLink: {
-    fontSize: 13,
+    flexShrink: 0,
+    fontSize: 11.5,
     fontWeight: '700',
     color: BUYER_THEME.primary,
-    marginBottom: 10,
   },
   catCarouselWrap: {
     position: 'relative',
@@ -858,10 +1589,10 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   networkTitle: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
     color: '#111827',
-    lineHeight: 22,
+    lineHeight: 23,
     marginBottom: 6,
   },
   networkSub: {
@@ -899,12 +1630,15 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#111827',
   },
-  networkSellersRow: {
-    gap: 10,
+  networkSellersGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
     paddingBottom: 4,
   },
   networkSellerCard: {
-    width: 172,
+    width: '48.2%',
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     padding: 10,
@@ -1042,6 +1776,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: BUYER_THEME.textMuted,
     textAlign: 'center',
+  },
+  trendViewsPill: {
+    position: 'absolute',
+    bottom: 6,
+    left: 6,
+    backgroundColor: 'rgba(17, 24, 39, 0.78)',
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  trendViewsText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '700',
   },
 });
 

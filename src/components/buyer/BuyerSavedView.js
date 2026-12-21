@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import BuyerFooter from './BuyerFooter';
 import BuyerProductCard from './BuyerProductCard';
 import { BUYER_THEME } from './buyerHelpers';
 
@@ -20,6 +21,8 @@ export default function BuyerSavedView({
   onToggleSave,
   onOpenDiscover,
   onOpenHome,
+  onOpenEnquiries,
+  onOpenPlan,
 }) {
   const savedProducts = useMemo(() => {
     const idSet = new Set(savedProductIds.map((id) => String(id)));
@@ -70,6 +73,11 @@ export default function BuyerSavedView({
           ))}
         </View>
       )}
+      <BuyerFooter
+        onOpenDiscover={onOpenDiscover}
+        onOpenEnquiries={onOpenEnquiries}
+        onOpenPlan={onOpenPlan}
+      />
     </ScrollView>
   );
 }

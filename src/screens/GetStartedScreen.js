@@ -15,6 +15,7 @@ import Colors from '../theme/colors';
 import { BrandLogo } from '../components/landing/LandingNavbar';
 import { fetchLiveUser, getSessionCache } from '../services/authService';
 import { resolveRoleApproval } from '../services/approvalStatus';
+import { fetchLiveMembershipPlans } from '../services/sellerPortalApi';
 
 /**
  * Ulavan Santhai / Ulavan Mart - Get Started / Marketplace Role Selection Screen
@@ -34,6 +35,15 @@ export default function GetStartedScreen({
   const [liveUser, setLiveUser] = useState(null);
   const [approvalNotice, setApprovalNotice] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [sellerPlanPrice, setSellerPlanPrice] = useState(365);
+
+  useEffect(() => {
+    fetchLiveMembershipPlans(token)
+      .then((res) => {
+        if (res?.success && res.sellerAnnual) setSellerPlanPrice(res.sellerAnnual);
+      })
+      .catch(() => {});
+  }, [token]);
 
   const syncLiveStatus = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
@@ -87,38 +97,48 @@ export default function GetStartedScreen({
       ? sessionUser.name
       : '');
 
-  // Role Selection Redirection Handler (matches frontend handleSelectRole & approval gating)
-  const handleSelectRole = (role) => {
+  // Role Selection Redirection Handler (matches frontend app/get-started/page.js)
+  const handleSelectRole = (role, forceEdit = false) => {
     setApprovalNotice('');
     try {
-      const targetApproval = role === 'buyer' ? buyerApproval : sellerApproval;
-
-      if (!targetApproval.onboarded) {
-        if (onNavigateToOnboarding) {
-          onNavigateToOnboarding(role, 1);
-        } else if (onNavigateToRegister) {
-          onNavigateToRegister(role.toUpperCase());
-        } else if (onSelectRole) {
-          onSelectRole(role, activeUser);
-        }
-        return;
-      }
-
-      if (targetApproval.blocked) {
-        setApprovalNotice(targetApproval.noticeMessage);
-        return;
-      }
-
       const roleCapitalized = role === 'buyer' ? 'Buyer' : 'Seller';
       const updatedUser = {
         ...activeUser,
         activeRole: role,
         role: roleCapitalized,
       };
-      if (onSelectRole) {
-        onSelectRole(role, updatedUser);
+
+      if (role === 'seller') {
+        if (sellerApproval.isRejected || sellerApproval.isSuspended) {
+          setApprovalNotice(sellerApproval.noticeMessage);
+          return;
+        }
+        if (forceEdit) {
+          onNavigateToOnboarding?.('seller', 1);
+          return;
+        }
+        if (sellerApproval.paid && sellerApproval.approved) {
+          onSelectRole?.('seller', updatedUser);
+        } else {
+          // Pre-onboarding / pending / payment-requested Seller -> Seller Home showcase
+          onSelectRole?.('seller', { ...updatedUser, redirectTo: 'seller-home' });
+        }
+        return;
       }
-    } catch (err) {
+
+      // Buyer
+      if (buyerApproval.isRejected || buyerApproval.isSuspended) {
+        setApprovalNotice(buyerApproval.noticeMessage);
+        return;
+      }
+      if (buyerApproval.paid && !forceEdit) {
+        onSelectRole?.('buyer', updatedUser);
+      } else if (forceEdit) {
+        onNavigateToOnboarding?.('buyer', buyerApproval.onboarded ? 4 : 1);
+      } else {
+        onSelectRole?.('buyer', { ...updatedUser, redirectTo: 'buyer-explore' });
+      }
+    } catch {
       if (onNavigateToOnboarding) {
         onNavigateToOnboarding(role, 1);
       } else if (onNavigateToRegister) {
@@ -127,14 +147,34 @@ export default function GetStartedScreen({
     }
   };
 
+  const isBuyerPaid = Boolean(activeUser?.buyerPaid);
+  const isBuyerPaymentPending =
+    !isBuyerPaid && Boolean(activeUser?.hasBuyerDraft || activeUser?.buyerOnboarded);
+  const isSellerActive = Boolean(sellerApproval.paid && sellerApproval.approved);
+  const isSellerPaymentRequested = Boolean(sellerApproval.approved && !sellerApproval.paid);
+
   const cards = [
     {
       role: 'buyer',
       title: 'Buyer',
       tagline:
         'For commercial traders, retailers, restaurants, food processors, and wholesale buyers.',
-      badge: 'SOURCING & PROCUREMENT',
-      approval: buyerApproval,
+      badge: 'Sourcing & Procurement',
+      approval: {
+        ...buyerApproval,
+        badgeText: isBuyerPaid
+          ? 'Verified Plan Active'
+          : isBuyerPaymentPending
+            ? 'Payment Pending'
+            : 'Step 1 to 5 Required',
+        badgeBg: isBuyerPaid ? '#059669' : '#174B35',
+        buttonText: isBuyerPaid
+          ? 'Explore Marketplace'
+          : isBuyerPaymentPending
+            ? 'Continue Onboarding & Pay'
+            : 'Complete Buyer Form (5 Steps)',
+        buttonBg: '#174B35',
+      },
       image: require('../../assets/images/get-started/buyer-wholesale.jpg'),
       alt: 'Wholesale APMC agriculture mandi with buyers inspecting crates of fresh produce',
       benefits: [
@@ -148,12 +188,51 @@ export default function GetStartedScreen({
       title: 'Seller',
       tagline:
         'For farmers, FPOs, organic producers, plantation growers, and agri-processors.',
-      badge: 'PRODUCERS & FARMERS',
-      approval: sellerApproval,
+      badge: 'Producers & Farmers',
+      approval: {
+        ...sellerApproval,
+        badgeText: sellerApproval.onboarded
+          ? isSellerActive
+            ? 'Verified Plan Active'
+            : sellerApproval.isRejected
+              ? 'Verification Declined'
+              : sellerApproval.isSuspended
+                ? 'Account Suspended'
+                : isSellerPaymentRequested
+                  ? 'Payment Requested'
+                  : 'Under Admin Verification'
+          : 'Step 1 to 5 Verification',
+        badgeBg: sellerApproval.onboarded
+          ? isSellerActive
+            ? '#059669'
+            : sellerApproval.isRejected || sellerApproval.isSuspended
+              ? '#DC2626'
+              : isSellerPaymentRequested
+                ? '#059669'
+                : '#D97706'
+          : '#174B35',
+        buttonText: sellerApproval.onboarded
+          ? isSellerActive
+            ? 'Open Seller Dashboard'
+            : isSellerPaymentRequested
+              ? 'Pay Membership to Activate'
+              : sellerApproval.isRejected
+                ? 'Verification Declined'
+                : sellerApproval.isSuspended
+                  ? 'Account Suspended'
+                  : 'Under Admin Verification'
+          : 'Complete Seller Form (5 Steps)',
+        buttonBg:
+          sellerApproval.onboarded && !sellerApproval.approved
+            ? sellerApproval.isRejected || sellerApproval.isSuspended
+              ? '#DC2626'
+              : '#D97706'
+            : '#174B35',
+      },
       image: require('../../assets/images/get-started/seller-farmer.jpg'),
       alt: 'Smiling Indian farmer in paddy field holding freshly harvested crops',
       benefits: [
-        'You can select multiple classifications. A ₹365 fee applies to each selected classification.',
+        `You can select multiple classifications. A ₹${sellerPlanPrice} fee applies to each selected classification.`,
         'Showcase your agricultural crops & harvest.',
         'Connect directly with bulk verified buyers.',
         'Receive direct farm-gate payments.',
@@ -272,7 +351,7 @@ export default function GetStartedScreen({
                 onPress={() => handleSelectRole(card.role)}
                 activeOpacity={0.92}
               >
-                {/* Large Image Header with Gradient Overlay */}
+                {/* Image Header with Top-Right Status Badge matching Website Mobile View */}
                 <View style={styles.imageHeader}>
                   <Image
                     source={card.image}
@@ -281,7 +360,6 @@ export default function GetStartedScreen({
                   />
                   <View style={styles.imageOverlayGradient} />
 
-                  {/* Top-Right Status Badge matching web screenshot */}
                   <View
                     style={[
                       styles.imageTopBadge,
@@ -417,9 +495,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 24,
-    paddingBottom: 48,
+    paddingHorizontal: 14,
+    paddingTop: 18,
+    paddingBottom: 42,
   },
   titleSection: {
     alignItems: 'center',
@@ -476,8 +554,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   cardsContainer: {
-    paddingHorizontal: 8,
-    gap: 22,
+    paddingHorizontal: 4,
+    gap: 20,
   },
   cardWrapper: {
     marginBottom: 4,
@@ -503,7 +581,7 @@ const styles = StyleSheet.create({
   },
   imageHeader: {
     width: '100%',
-    height: 200,
+    height: 184,
     backgroundColor: '#E5E7EB',
     position: 'relative',
     overflow: 'hidden',
@@ -538,6 +616,41 @@ const styles = StyleSheet.create({
   },
   cardBody: {
     padding: 20,
+  },
+  mobileBadgeBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 12,
+  },
+  roleTagPill: {
+    backgroundColor: '#E8F0E3',
+    borderWidth: 1,
+    borderColor: 'rgba(114, 155, 89, 0.3)',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    maxWidth: '100%',
+    flexShrink: 1,
+  },
+  roleTagPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#174B35',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  statusBarPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    gap: 5,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   activePlanPill: {
     flexDirection: 'row',

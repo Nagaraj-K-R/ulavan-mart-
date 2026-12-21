@@ -356,9 +356,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
     paddingTop: 8,
   },
   actionText: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: '800',
     color: '#174B35',
@@ -370,6 +373,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#174B35',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   arrowText: {
     color: '#FFFFFF',

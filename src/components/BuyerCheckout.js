@@ -1,8 +1,8 @@
-﻿import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Linking, Modal, Platform, Pressable, SafeAreaView, Text } from 'react-native';
 import { WebView } from 'react-native-webview';
 
-export default function BuyerCheckout({ order, onResult, onCancel, planName = 'Buyer Verified Pl+an' }) {
+export default function BuyerCheckout({ order, onResult, onCancel, planName = 'Buyer Verified Plan' }) {
   const frame = useRef(null);
   const delivered = useRef(false);
   function receive(message) {

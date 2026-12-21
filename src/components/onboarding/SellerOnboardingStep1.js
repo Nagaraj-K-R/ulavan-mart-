@@ -36,10 +36,13 @@ export default function SellerOnboardingStep1({
   answers = {},
   onAnswerChange,
   farmAddress,
+  aadhaarNumber = '',
+  state = '',
   district,
   village,
   pinCode,
   onLocationChange,
+  onOpenStatePicker,
   onOpenDistrictPicker,
   onOpenPricingModal,
   isSyncingCategories = false,
@@ -48,6 +51,7 @@ export default function SellerOnboardingStep1({
   onRefreshCategories,
   existingPurchasedRoles = [],
   isUnlockMode = false,
+  planPricePerCategory = 365,
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,7 +77,7 @@ export default function SellerOnboardingStep1({
     });
   }, [activeCategoryItems, searchQuery]);
 
-  const totalAmount = selectedTypes.length * 365;
+  const totalAmount = selectedTypes.length * (Number(planPricePerCategory) > 0 ? Number(planPricePerCategory) : 365);
 
   return (
     <View style={st.container}>
@@ -302,7 +306,7 @@ export default function SellerOnboardingStep1({
 
               <View style={st.dropdownFooterRight}>
                 <Text style={st.dropdownFeeHint}>
-                  ₹{totalAmount.toLocaleString('en-IN')}/mo
+                  ₹{totalAmount.toLocaleString('en-IN')}/yr
                 </Text>
                 <TouchableOpacity
                   style={st.doneBtn}
@@ -345,6 +349,83 @@ export default function SellerOnboardingStep1({
                 </TouchableOpacity>
               );
             })}
+          </View>
+        </View>
+      )}
+
+      {/* Custom Seller Classification Request ("Other") matching Web */}
+      {selectedTypes.some((t) => String(t || '').trim().toLowerCase() === 'other') && (
+        <View style={st.complianceCard}>
+          <View style={st.classificationHeader}>
+            <Text style={st.complianceTitle}>Custom Seller Classification Request</Text>
+            <View style={st.reqPill}>
+              <Text style={st.reqPillText}>Admin Review</Text>
+            </View>
+          </View>
+          <View style={st.fieldBlock}>
+            <Text style={st.label}>
+              Proposed Classification Name <Text style={st.required}>*</Text>
+            </Text>
+            <TextInput
+              style={st.input}
+              value={answers.otherCategoryName || ''}
+              onChangeText={(txt) => onAnswerChange('otherCategoryName', txt)}
+              placeholder="e.g. Apiculture / Cold-Pressed Oil Producer"
+              placeholderTextColor="#9CA3AF"
+            />
+          </View>
+          <View style={st.fieldBlock}>
+            <Text style={st.label}>
+              Products / Activity Description <Text style={st.required}>*</Text>
+            </Text>
+            <TextInput
+              style={st.input}
+              value={answers.otherCategoryDescription || ''}
+              onChangeText={(txt) => {
+                onAnswerChange('otherCategoryDescription', txt);
+                onAnswerChange('otherActivity', txt);
+              }}
+              placeholder="e.g. Raw honey, beeswax from own apiaries"
+              placeholderTextColor="#9CA3AF"
+            />
+          </View>
+          <View style={st.fieldBlock}>
+            <Text style={st.label}>Are you GST Registered?</Text>
+            <View style={st.radioRow}>
+              {['Yes', 'No'].map((opt) => {
+                const active = (answers.otherIsGst || 'No') === opt;
+                return (
+                  <TouchableOpacity
+                    key={opt}
+                    style={[st.radioPill, active && st.radioPillActive]}
+                    onPress={() => {
+                      onAnswerChange('otherIsGst', opt);
+                      if (opt === 'No') onAnswerChange('otherGstin', '');
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[st.radioDot, active && st.radioDotActive]} />
+                    <Text style={[st.radioText, active && st.radioTextActive]}>{opt}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {(answers.otherIsGst || 'No') === 'Yes' && (
+              <View style={{ marginTop: 8 }}>
+                <Text style={st.subLabel}>
+                  GSTIN (15 Digits) <Text style={st.required}>*</Text>
+                </Text>
+                <TextInput
+                  style={st.input}
+                  value={answers.otherGstin || ''}
+                  onChangeText={(txt) => onAnswerChange('otherGstin', String(txt || '').toUpperCase().slice(0, 15))}
+                  placeholder="e.g. 33AAAAA0000A1Z5"
+                  placeholderTextColor="#9CA3AF"
+                  maxLength={15}
+                  autoCapitalize="characters"
+                />
+              </View>
+            )}
           </View>
         </View>
       )}
@@ -454,14 +535,33 @@ export default function SellerOnboardingStep1({
         </View>
       )}
 
-      {/* Divider & Location Section matching screenshot */}
+      {/* Divider & Identity + Location Section matching Web app/onboarding/page.js */}
       <View style={st.locationDivider} />
 
       <View style={st.locationSection}>
-        <Text style={st.locationHeading}>Location</Text>
+        <Text style={st.locationHeading}>Identity &amp; Location</Text>
 
         <View style={st.fieldBlock}>
-          <Text style={st.label}>Street Address</Text>
+          <Text style={st.label}>
+            Aadhaar Number (12 Digits) <Text style={st.required}>*</Text>
+          </Text>
+          <TextInput
+            style={st.input}
+            value={aadhaarNumber}
+            onChangeText={(txt) =>
+              onLocationChange('aadhaarNumber', String(txt || '').replace(/\D/g, '').slice(0, 12))
+            }
+            placeholder="Enter 12-digit Aadhaar number"
+            placeholderTextColor="#9CA3AF"
+            keyboardType="number-pad"
+            maxLength={12}
+          />
+        </View>
+
+        <View style={st.fieldBlock}>
+          <Text style={st.label}>
+            Street Address <Text style={st.required}>*</Text>
+          </Text>
           <TextInput
             style={st.input}
             value={farmAddress}
@@ -473,15 +573,33 @@ export default function SellerOnboardingStep1({
 
         <View style={st.fieldBlock}>
           <Text style={st.label}>
-            District <Text style={st.required}>*</Text>
+            State <Text style={st.required}>*</Text>
           </Text>
           <TouchableOpacity
             style={st.selectInput}
+            onPress={onOpenStatePicker}
+            activeOpacity={0.8}
+          >
+            <Text style={state ? st.selectValue : st.selectPlaceholder}>
+              {state || 'Select State...'}
+            </Text>
+            <View style={st.chevronBox}>
+              <View style={st.chevronInner} />
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        <View style={st.fieldBlock}>
+          <Text style={st.label}>
+            District <Text style={st.required}>*</Text>
+          </Text>
+          <TouchableOpacity
+            style={[st.selectInput, !state && { backgroundColor: '#F3F4F6' }]}
             onPress={onOpenDistrictPicker}
             activeOpacity={0.8}
           >
             <Text style={district ? st.selectValue : st.selectPlaceholder}>
-              {district || 'Select District...'}
+              {district || (state ? 'Select District...' : 'Select State first')}
             </Text>
             <View style={st.chevronBox}>
               <View style={st.chevronInner} />

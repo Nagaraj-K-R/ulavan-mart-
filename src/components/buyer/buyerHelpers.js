@@ -25,9 +25,10 @@ const CAT_FALLBACK_IMAGES = [
 ];
 
 export const HERO_FALLBACK_IMAGES = [
-  require('../../../assets/images/hero-aerial-fields.jpg'),
-  require('../../../assets/images/photographs/produce-processing.jpg'),
-  require('../../../assets/images/photographs/wholesale-market.jpg'),
+  require('../../../assets/images/pibi/hero-1.jpg'),
+  require('../../../assets/images/pibi/hero-2.jpg'),
+  require('../../../assets/images/pibi/hero-3.jpg'),
+  require('../../../assets/images/pibi/bulk-banner.jpg'),
 ];
 
 export function getCategoryFallbackImage(catName, idx = 0) {
@@ -69,7 +70,7 @@ export function getProductCategory(p) {
 }
 
 export function getProductOrigin(p) {
-  return p?.origin || p?.district || p?.location || p?.sellerDistrict || 'Tamil Nadu';
+  return p?.origin || p?.district || p?.location || p?.sellerDistrict || 'India';
 }
 
 export function getProductSellerName(p) {

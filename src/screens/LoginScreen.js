@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Image,
   ImageBackground,
+  Modal,
 } from 'react-native';
 
 const EMAIL_ICON = require('../../assets/images/email-icon.png');
@@ -23,7 +24,13 @@ import {
   ServerConfigModal,
   OtpModal,
 } from '../components';
-import { loginUser, verifyEmailOtp, resendEmailOtp } from '../services/authService';
+import {
+  loginUser,
+  verifyEmailOtp,
+  resendEmailOtp,
+  requestForgotPasswordOtp,
+  resetPasswordWithOtp,
+} from '../services/authService';
 
 export default function LoginScreen({
   onNavigateToRegister,
@@ -52,6 +59,17 @@ export default function LoginScreen({
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpError, setOtpError] = useState('');
+
+  // Forgot Password OTP Flow (matching web app/login/page.js)
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState(1); // 1: Email, 2: OTP + New Password
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotCode, setForgotCode] = useState('');
+  const [forgotPasswordVal, setForgotPasswordVal] = useState('');
+  const [forgotConfirmVal, setForgotConfirmVal] = useState('');
+  const [forgotShowPw, setForgotShowPw] = useState(false);
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotMsg, setForgotMsg] = useState({ type: '', text: '' });
 
   const handleLogin = async () => {
     if (!identifier.trim() || !password) {
@@ -160,11 +178,67 @@ export default function LoginScreen({
   };
 
   const handleForgotPassword = () => {
+    setForgotEmail(identifier.includes('@') ? identifier.trim() : '');
+    setForgotCode('');
+    setForgotPasswordVal('');
+    setForgotConfirmVal('');
+    setForgotShowPw(false);
+    setForgotStep(1);
+    setForgotMsg({ type: '', text: '' });
+    setForgotOpen(true);
+  };
+
+  const handleRequestResetOtp = async () => {
+    const cleanEmail = forgotEmail.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setForgotMsg({ type: 'error', text: 'Please enter a valid registered email address.' });
+      return;
+    }
+    setForgotBusy(true);
+    setForgotMsg({ type: '', text: '' });
+    const res = await requestForgotPasswordOtp(cleanEmail);
+    setForgotBusy(false);
+    if (!res.success) {
+      setForgotMsg({ type: 'error', text: res.message });
+      return;
+    }
+    setForgotMsg({ type: 'success', text: res.message });
+    setForgotStep(2);
+  };
+
+  const handleResetPasswordSubmit = async () => {
+    const cleanCode = forgotCode.replace(/\D/g, '').trim();
+    if (cleanCode.length !== 6) {
+      setForgotMsg({ type: 'error', text: 'Please enter the 6-digit verification code sent to your email.' });
+      return;
+    }
+    if (!forgotPasswordVal || forgotPasswordVal.length < 8) {
+      setForgotMsg({ type: 'error', text: 'Password must be at least 8 characters long.' });
+      return;
+    }
+    if (forgotPasswordVal !== forgotConfirmVal) {
+      setForgotMsg({ type: 'error', text: 'Passwords do not match.' });
+      return;
+    }
+    setForgotBusy(true);
+    setForgotMsg({ type: '', text: '' });
+    const res = await resetPasswordWithOtp({
+      email: forgotEmail.trim(),
+      code: cleanCode,
+      newPassword: forgotPasswordVal,
+    });
+    setForgotBusy(false);
+    if (!res.success) {
+      setForgotMsg({ type: 'error', text: res.message });
+      return;
+    }
+    setForgotOpen(false);
+    setIdentifier(forgotEmail.trim());
     setPopup({
       visible: true,
-      type: 'info',
-      title: 'Password Recovery',
-      message: 'Please contact Ulavan Santhai support or use your registered mobile OTP to reset your password.',
+      type: 'success',
+      title: 'Password Reset',
+      message: res.message || 'Password updated successfully! Sign in with your new password.',
     });
   };
 
@@ -213,6 +287,11 @@ export default function LoginScreen({
                   </View>
                 </View>
               ) : null}
+
+              <View style={styles.pillBadge}>
+                <View style={styles.pillDot} />
+                <Text style={styles.pillBadgeText}>Sign In to Your Account</Text>
+              </View>
 
               <Text
                 accessibilityRole="header"
@@ -367,6 +446,154 @@ export default function LoginScreen({
         isLoading={isVerifyingOtp}
         errorMessage={otpError}
       />
+
+      {/* Forgot Password Recovery Modal */}
+      <Modal
+        visible={forgotOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setForgotOpen(false)}
+      >
+        <View style={styles.forgotBackdrop}>
+          <View style={styles.forgotCard}>
+            <View style={styles.forgotHeader}>
+              <View style={{ flex: 1 }}>
+                <View style={styles.pillBadge}>
+                  <View style={styles.pillDot} />
+                  <Text style={styles.pillBadgeText}>Password Recovery</Text>
+                </View>
+                <Text style={styles.forgotTitle}>
+                  {forgotStep === 1 ? 'Reset Password' : 'Enter Reset Code'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.forgotCloseBtn}
+                onPress={() => setForgotOpen(false)}
+              >
+                <Text style={styles.forgotCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {forgotMsg.text ? (
+              <View
+                style={[
+                  styles.forgotBanner,
+                  forgotMsg.type === 'error'
+                    ? styles.forgotBannerErr
+                    : styles.forgotBannerOk,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.forgotBannerText,
+                    forgotMsg.type === 'error'
+                      ? styles.forgotBannerErrText
+                      : styles.forgotBannerOkText,
+                  ]}
+                >
+                  {forgotMsg.text}
+                </Text>
+              </View>
+            ) : null}
+
+            {forgotStep === 1 ? (
+              <View>
+                <Text style={styles.forgotDesc}>
+                  Enter your registered email address and we will send a 6-digit password reset code.
+                </Text>
+                <Text style={styles.forgotLabel}>Registered Email Address</Text>
+                <TextInput
+                  style={styles.forgotInput}
+                  placeholder="you@example.com"
+                  placeholderTextColor={Colors.textPlaceholder}
+                  value={forgotEmail}
+                  onChangeText={setForgotEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                />
+                <TouchableOpacity
+                  style={styles.forgotPrimaryBtn}
+                  onPress={handleRequestResetOtp}
+                  disabled={forgotBusy}
+                >
+                  {forgotBusy ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.forgotPrimaryBtnText}>Send Reset Code →</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View>
+                <Text style={styles.forgotDesc}>
+                  Enter the 6-digit code sent to <Text style={{ fontWeight: '700' }}>{forgotEmail}</Text> and choose a new password.
+                </Text>
+                <Text style={styles.forgotLabel}>6-Digit Reset Code</Text>
+                <TextInput
+                  style={styles.forgotInput}
+                  placeholder="123456"
+                  placeholderTextColor={Colors.textPlaceholder}
+                  value={forgotCode}
+                  onChangeText={(t) => setForgotCode(t.replace(/\D/g, '').slice(0, 6))}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                />
+
+                <Text style={styles.forgotLabel}>New Password (min 8 chars)</Text>
+                <View style={styles.forgotPwWrap}>
+                  <TextInput
+                    style={styles.forgotPwInput}
+                    placeholder="Enter new password"
+                    placeholderTextColor={Colors.textPlaceholder}
+                    value={forgotPasswordVal}
+                    onChangeText={setForgotPasswordVal}
+                    secureTextEntry={!forgotShowPw}
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity
+                    onPress={() => setForgotShowPw((p) => !p)}
+                    style={{ paddingHorizontal: 10 }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.primary }}>
+                      {forgotShowPw ? 'Hide' : 'Show'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.forgotLabel}>Confirm New Password</Text>
+                <TextInput
+                  style={styles.forgotInput}
+                  placeholder="Re-enter new password"
+                  placeholderTextColor={Colors.textPlaceholder}
+                  value={forgotConfirmVal}
+                  onChangeText={setForgotConfirmVal}
+                  secureTextEntry={!forgotShowPw}
+                  autoCapitalize="none"
+                />
+
+                <TouchableOpacity
+                  style={styles.forgotPrimaryBtn}
+                  onPress={handleResetPasswordSubmit}
+                  disabled={forgotBusy}
+                >
+                  {forgotBusy ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.forgotPrimaryBtnText}>Update Password ✓</Text>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setForgotStep(1)}
+                  style={{ marginTop: 12, alignSelf: 'center' }}
+                >
+                  <Text style={styles.registerLink}>Change Email / Resend Code</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </ImageBackground>
   );
 }
@@ -411,7 +638,31 @@ const styles = StyleSheet.create({
   leaf: { position: 'absolute', width: 34, height: 20, borderTopLeftRadius: 20, borderBottomRightRadius: 20 },
   upperLeaf: { right: -3, top: 12, backgroundColor: '#94BD48', transform: [{ rotate: '85deg' }] },
   lowerLeaf: { right: 25, top: 29, backgroundColor: '#ADD353', transform: [{ rotate: '24deg' }] },
-  title: { fontSize: 38, fontWeight: '800', color: Colors.primary, marginTop: 0, marginBottom: 24 },
+  pillBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#E8F0E3',
+    borderWidth: 1,
+    borderColor: '#C5DBC0',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 10,
+  },
+  pillDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#1BA54C',
+  },
+  pillBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#104B32',
+  },
+  title: { fontSize: 38, fontWeight: '800', color: Colors.primary, marginTop: 0, marginBottom: 20 },
   registeredBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -593,5 +844,118 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     textDecorationLine: 'underline',
     textAlign: 'center',
+  },
+  forgotBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 36, 25, 0.55)',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  forgotCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+  },
+  forgotHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  forgotTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#104B32',
+  },
+  forgotCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  forgotCloseText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#374151',
+  },
+  forgotDesc: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    color: '#4B5563',
+    marginBottom: 12,
+  },
+  forgotLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginBottom: 6,
+  },
+  forgotInput: {
+    height: 46,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    fontSize: 14.5,
+    color: '#111827',
+    backgroundColor: '#F9FAFB',
+    marginBottom: 12,
+  },
+  forgotPwWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    backgroundColor: '#F9FAFB',
+    marginBottom: 12,
+  },
+  forgotPwInput: {
+    flex: 1,
+    height: 46,
+    paddingHorizontal: 14,
+    fontSize: 14.5,
+    color: '#111827',
+  },
+  forgotBanner: {
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 12,
+    borderWidth: 1,
+  },
+  forgotBannerErr: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  forgotBannerOk: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  forgotBannerText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  forgotBannerErrText: {
+    color: '#B91C1C',
+  },
+  forgotBannerOkText: {
+    color: '#065F46',
+  },
+  forgotPrimaryBtn: {
+    backgroundColor: '#104B30',
+    borderRadius: 14,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  forgotPrimaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
   },
 });

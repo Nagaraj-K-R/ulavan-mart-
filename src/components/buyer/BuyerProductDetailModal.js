@@ -14,11 +14,14 @@ import {
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import {
+  fetchMarketplaceProductById,
   fetchProductReviews,
   resolveMediaUrl,
   submitProductReview,
+  unlockBuyerSellerAccess,
   uploadReviewImage,
 } from '../../services/sellerPortalApi';
+import BuyerFooter from './BuyerFooter';
 import {
   BUYER_THEME,
   formatDateShort,
@@ -48,7 +51,12 @@ const STAR_LABELS = {
 export default function BuyerProductDetailModal({
   visible,
   product,
+  allProducts = [],
   token,
+  preOnboardOnly = false,
+  buyerType = 'Individual',
+  effectiveMaxKg = null,
+  sellerProductCount = 0,
   isSaved = false,
   hasEnquiry = false,
   hasReviewAccess = false,
@@ -64,8 +72,17 @@ export default function BuyerProductDetailModal({
   onPressAddSellers,
   onPressRenewPlan,
   onReviewSubmitted,
+  onPressStartOnboarding,
+  onViewSellerProducts,
+  onSelectProduct,
+  onSelectCategory,
+  onRecordQuantityAccess,
 }) {
   const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const [selectedQtyOption, setSelectedQtyOption] = useState(null);
+  const [showMoreAbout, setShowMoreAbout] = useState(false);
+  const [itemDetailsOpen, setItemDetailsOpen] = useState(false);
+  const [specsAccOpen, setSpecsAccOpen] = useState(false);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsData, setReviewsData] = useState({
     averageRating: 0,
@@ -90,6 +107,13 @@ export default function BuyerProductDetailModal({
   const [enqTermsAccepted, setEnqTermsAccepted] = useState(true);
   const [sendingEnq, setSendingEnq] = useState(false);
   const [enqError, setEnqError] = useState('');
+  const [contactSheetOpen, setContactSheetOpen] = useState(false);
+  const [contactInfo, setContactInfo] = useState({ phone: '', email: '', location: '' });
+  const [unlockingContact, setUnlockingContact] = useState(false);
+  const [qtyGateOpen, setQtyGateOpen] = useState(false);
+  const [selectedQtyRange, setSelectedQtyRange] = useState('');
+  const [qtyGateTermsAccepted, setQtyGateTermsAccepted] = useState(false);
+  const [helpfulVotes, setHelpfulVotes] = useState({});
 
   const images = useMemo(() => getProductImages(product), [product]);
   const category = getProductCategory(product);
@@ -97,12 +121,17 @@ export default function BuyerProductDetailModal({
 
   useEffect(() => {
     if (!visible || !product?.id) return;
+    const baseMoq = Math.max(1, Number(getProductMoq(product)) || 1);
     setActiveImgIdx(0);
+    setSelectedQtyOption(baseMoq);
+    setShowMoreAbout(false);
+    setItemDetailsOpen(false);
+    setSpecsAccOpen(false);
     setReviewStep(1);
     setReviewStar(5);
     setReviewImages([]);
     setReviewComment('');
-    setEnqQty('0');
+    setEnqQty(String(baseMoq));
     setEnqLocation(defaultDeliveryLocation || '');
     setEnqMessage('');
     setEnqError('');
@@ -155,6 +184,11 @@ export default function BuyerProductDetailModal({
   const sellerAlreadyContacted = contactedSellerIds.includes(sellerId);
 
   const handleOpenConnect = () => {
+    if (preOnboardOnly) {
+      onClose?.();
+      onPressStartOnboarding?.();
+      return;
+    }
     if (isExpired) {
       onPressRenewPlan?.();
       return;
@@ -168,8 +202,99 @@ export default function BuyerProductDetailModal({
       onPressAddSellers?.();
       return;
     }
+    const chosenQty = Math.max(1, Number(selectedQtyOption || getProductMoq(product)) || 1);
+    setEnqQty(String(chosenQty));
     setEnqError('');
     setEnqModalOpen(true);
+  };
+
+  const openHydratedContactModal = async () => {
+    setUnlockingContact(true);
+    const unlockRes = await unlockBuyerSellerAccess(
+      { sellerId, productId: product.id },
+      token
+    ).catch(() => null);
+
+    if (unlockRes && !unlockRes.success) {
+      setUnlockingContact(false);
+      if (unlockRes?.raw?.code === 'BUYER_PLAN_EXPIRED') {
+        onPressRenewPlan?.();
+        return;
+      }
+      if (unlockRes?.raw?.code === 'SELLER_SLOTS_EXHAUSTED') {
+        onPressAddSellers?.();
+        return;
+      }
+      Alert.alert('Unable to Unlock', unlockRes.error || 'Could not unlock seller contact.');
+      return;
+    }
+
+    let resolvedPhone = product?.sellerMobile || product?.sellerPhone || '';
+    let resolvedEmail = product?.sellerEmail || '';
+    let resolvedLoc = getProductOrigin(product);
+    if (!resolvedPhone || !resolvedEmail) {
+      const detRes = await fetchMarketplaceProductById(product.id, token).catch(() => null);
+      const prod = detRes?.product;
+      if (prod && typeof prod === 'object') {
+        const sObj = prod.seller && typeof prod.seller === 'object' ? prod.seller : {};
+        const uObj = sObj.user && typeof sObj.user === 'object' ? sObj.user : {};
+        resolvedPhone =
+          resolvedPhone ||
+          prod.sellerMobile ||
+          prod.sellerPhone ||
+          sObj.mobile ||
+          sObj.phone ||
+          uObj.mobile ||
+          uObj.phone ||
+          '';
+        resolvedEmail = resolvedEmail || prod.sellerEmail || sObj.email || uObj.email || '';
+        resolvedLoc = prod.sellerDistrict || sObj.district || resolvedLoc;
+      }
+    }
+    setContactInfo({ phone: resolvedPhone, email: resolvedEmail, location: resolvedLoc });
+    setUnlockingContact(false);
+    setContactSheetOpen(true);
+  };
+
+  const handleOpenContactSeller = () => {
+    if (preOnboardOnly) {
+      onClose?.();
+      onPressStartOnboarding?.();
+      return;
+    }
+    if (isExpired && !sellerAlreadyContacted) {
+      onPressRenewPlan?.();
+      return;
+    }
+    if (!sellerAlreadyContacted && sellersUsedCount >= slotsLimit) {
+      onPressAddSellers?.();
+      return;
+    }
+    const maxKgNum = Number(effectiveMaxKg);
+    const moqKg = Number(getProductMoq(product)) || 0;
+    if (Number.isFinite(maxKgNum) && maxKgNum > 0 && moqKg > maxKgNum) {
+      setSelectedQtyRange('');
+      setQtyGateTermsAccepted(false);
+      setQtyGateOpen(true);
+      return;
+    }
+    openHydratedContactModal();
+  };
+
+  const handleConfirmQtyRange = async () => {
+    if (!selectedQtyRange || !qtyGateTermsAccepted) return;
+    await onRecordQuantityAccess?.({
+      buyerType,
+      selectedRange: selectedQtyRange,
+      maxKg: effectiveMaxKg,
+      productId: product.id,
+    });
+    setQtyGateOpen(false);
+    openHydratedContactModal();
+  };
+
+  const toggleHelpfulVote = (revId) => {
+    setHelpfulVotes((prev) => ({ ...prev, [revId]: !prev[revId] }));
   };
 
   const handleSendEnquiry = async () => {
@@ -292,6 +417,56 @@ export default function BuyerProductDetailModal({
 
   const mainImageUri = images[activeImgIdx] || images[0] || '';
   const totalReviews = reviewsData.totalCount || reviewsData.reviews.length || 0;
+  const moqNumeric = Math.max(1, Number(getProductMoq(product)) || 1);
+  const prodUnit = getProductUnit(product) || 'kg';
+  const qtyChoices = [moqNumeric, moqNumeric * 2, moqNumeric * 5];
+  const priceText =
+    product?.moq?.price ||
+    (product?.moq?.priceAmount
+      ? `₹${Number(product.moq.priceAmount).toLocaleString('en-IN')} / ${prodUnit}`
+      : 'Price on request');
+  const certLabel =
+    product?.certification ||
+    (Array.isArray(product?.certifications) && product.certifications.length > 0
+      ? product.certifications
+          .map((c) => c?.certificationName || c?.name || '')
+          .filter(Boolean)
+          .join(', ')
+      : '') ||
+    'Ask in chat';
+  const availStr = getProductAvailability(product) || 'Available';
+  const isOutOfStock = String(availStr).toLowerCase().includes('out of stock');
+  const prodOrigin = getProductOrigin(product);
+  const sellerDisplayName = getProductSellerName(product);
+  const sellerRoleLabel = getProductSellerType(product);
+  const prodGrade = getProductGrade(product);
+  const prodSize = product?.size || product?.packSize || 'Standard';
+  const prodTypeStr = product?.productType || product?.type || category;
+  const organicFlag = isProductOrganic(product);
+
+  const aboutBullets = [
+    product?.description,
+    `Quality grade: ${prodGrade}. Form / size: ${prodSize}.`,
+    `Origin: ${prodOrigin}.`,
+    `Certification: ${certLabel}.`,
+    `Minimum order ${moqNumeric} ${prodUnit}. Price, packing and terms are confirmed directly with the seller.`,
+    `${organicFlag ? 'Organic product.' : 'Non-organic / natural agricultural produce.'} Supplied by ${sellerDisplayName} (${sellerRoleLabel}).`,
+    'Enquiry-only platform: no cart, no checkout and no delivery promise.',
+  ].filter(Boolean);
+
+  const extraSpecRows = [
+    ...(Array.isArray(product?.specifications) ? product.specifications : []),
+    ...(Array.isArray(product?.otherAttributes) ? product.otherAttributes : []),
+  ].filter((item) => item && (item.name || item.key) && (item.value || item.val));
+
+  const similarProducts = (Array.isArray(allProducts) ? allProducts : [])
+    .filter((q) => q && String(q.id) !== String(product.id))
+    .sort((a, b) => {
+      const aMatch = getProductCategory(a) === category || getProductSellerId(a) === sellerId ? 1 : 0;
+      const bMatch = getProductCategory(b) === category || getProductSellerId(b) === sellerId ? 1 : 0;
+      return bMatch - aMatch;
+    })
+    .slice(0, 3);
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -306,26 +481,60 @@ export default function BuyerProductDetailModal({
           </Text>
           <TouchableOpacity
             style={[styles.saveBtn, isSaved && styles.saveBtnActive]}
-            onPress={() => onToggleSave?.(product.id)}
+            onPress={() => {
+              if (preOnboardOnly) {
+                onClose?.();
+                onPressStartOnboarding?.();
+                return;
+              }
+              onToggleSave?.(product.id);
+            }}
           >
             <Text style={styles.saveBtnText}>{isSaved ? '♥ Saved' : '♡ Save'}</Text>
           </TouchableOpacity>
         </View>
 
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+          {/* Breadcrumb Strip */}
+          <View style={styles.breadcrumbRow}>
+            <TouchableOpacity onPress={onClose}>
+              <Text style={styles.breadcrumbLink}>Home</Text>
+            </TouchableOpacity>
+            <Text style={styles.breadcrumbSep}>›</Text>
+            <TouchableOpacity
+              onPress={() => {
+                if (onSelectCategory) onSelectCategory(category);
+                else onClose?.();
+              }}
+            >
+              <Text style={styles.breadcrumbLink} numberOfLines={1}>
+                {category}
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.breadcrumbSep}>›</Text>
+            <Text style={styles.breadcrumbCurrent} numberOfLines={1}>
+              {getProductTitle(product)}
+            </Text>
+          </View>
+
           {/* Gallery */}
           <View style={styles.galleryCard}>
-            <Image
-              source={mainImageUri ? { uri: mainImageUri } : fallbackImg}
-              style={[styles.mainImage, { backgroundColor: '#F8FAFC' }]}
-              resizeMode="contain"
-            />
+            <View style={styles.mainImageWrap}>
+              <Image
+                source={mainImageUri ? { uri: mainImageUri } : fallbackImg}
+                style={styles.mainImage}
+                resizeMode="contain"
+              />
+              {images.length > 1 && (
+                <View style={styles.imgCounterPill}>
+                  <Text style={styles.imgCounterText}>
+                    {activeImgIdx + 1} / {images.length}
+                  </Text>
+                </View>
+              )}
+            </View>
             {images.length > 1 && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.thumbRow}
-              >
+              <View style={styles.thumbRow}>
                 {images.map((uri, idx) => (
                   <TouchableOpacity
                     key={`${uri}-${idx}`}
@@ -335,33 +544,83 @@ export default function BuyerProductDetailModal({
                     <Image source={{ uri }} style={styles.thumbImg} resizeMode="cover" />
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
+              </View>
             )}
           </View>
 
-          {/* Badges & Title */}
+          {/* Primary Product Overview (matching Website .azc) */}
           <View style={styles.infoCard}>
             <View style={styles.badgesRow}>
               <View style={styles.catBadge}>
                 <Text style={styles.catBadgeText}>{category}</Text>
               </View>
-              <View style={styles.availBadge}>
-                <Text style={styles.availBadgeText}>{getProductAvailability(product)}</Text>
+              <View
+                style={[
+                  styles.availCornerPill,
+                  isOutOfStock
+                    ? styles.availCornerOut
+                    : String(availStr).toLowerCase().includes('limit')
+                      ? styles.availCornerLimit
+                      : styles.availCornerOk,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.availCornerDot,
+                    {
+                      backgroundColor: isOutOfStock
+                        ? '#DC2626'
+                        : String(availStr).toLowerCase().includes('limit')
+                          ? '#D97706'
+                          : '#16A34A',
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.availCornerText,
+                    {
+                      color: isOutOfStock
+                        ? '#B91C1C'
+                        : String(availStr).toLowerCase().includes('limit')
+                          ? '#B45309'
+                          : '#15803D',
+                    },
+                  ]}
+                >
+                  {availStr}
+                </Text>
               </View>
-              {isProductOrganic(product) && (
+              {organicFlag && (
                 <View style={styles.orgBadge}>
                   <Text style={styles.orgBadgeText}>🌿 Organic</Text>
                 </View>
               )}
             </View>
 
-            <Text style={styles.prodTitle}>{getProductTitle(product)}</Text>
-            <Text style={{ fontSize: 18, fontWeight: '800', color: '#174B35', marginTop: 4, marginBottom: 4 }}>
-              {product?.moq?.price ||
-                (product?.moq?.priceAmount
-                  ? `₹${Number(product.moq.priceAmount).toLocaleString('en-IN')} / ${getProductUnit(product)}`
-                  : 'Price on request')}
+            <Text style={styles.prodTitle}>
+              {getProductTitle(product)}
+              {prodSize && prodSize !== 'Standard' ? ` | ${prodSize}` : ''} | {prodOrigin} origin
+              {organicFlag ? ' | Organic' : ''}
             </Text>
+
+            <View style={styles.storeMetaRow}>
+              {onViewSellerProducts ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    onClose?.();
+                    onViewSellerProducts?.(sellerId, sellerDisplayName);
+                  }}
+                >
+                  <Text style={styles.storeLink}>Visit the {sellerDisplayName} store</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={styles.storeLink}>{sellerDisplayName}</Text>
+              )}
+              <View style={styles.verifiedTagPill}>
+                <Text style={styles.verifiedTagText}>✓ Verified by Admin</Text>
+              </View>
+            </View>
 
             <View style={styles.ratingSummaryLine}>
               <Text style={styles.starAmber}>
@@ -371,55 +630,265 @@ export default function BuyerProductDetailModal({
                 ({totalReviews} {totalReviews === 1 ? 'review' : 'reviews'})
               </Text>
               <Text style={styles.dotSep}>·</Text>
-              <Text style={styles.originText}>📍 {getProductOrigin(product)}</Text>
+              <Text style={styles.originText}>📍 {prodOrigin}</Text>
             </View>
 
-            {!!product.description && (
-              <Text style={styles.description}>{product.description}</Text>
+            <View style={styles.priceBlock}>
+              <Text style={styles.priceBig}>{priceText}</Text>
+              <Text style={styles.priceSub}>
+                Minimum order {moqNumeric} {prodUnit} · confirm rate, packing and terms with the seller
+              </Text>
+            </View>
+
+            {/* Interactive Quantity Needed Chips */}
+            <Text style={styles.qtyHeading}>Quantity needed</Text>
+            <View style={styles.qtyChipsRow}>
+              {qtyChoices.map((qVal, i) => {
+                const isSel = Number(selectedQtyOption || moqNumeric) === qVal;
+                return (
+                  <TouchableOpacity
+                    key={qVal}
+                    style={[styles.qtyChip, isSel && styles.qtyChipOn]}
+                    onPress={() => {
+                      setSelectedQtyOption(qVal);
+                      setEnqQty(String(qVal));
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.qtyChipVal, isSel && styles.qtyChipValOn]}>
+                      {qVal} {prodUnit}
+                    </Text>
+                    <Text style={[styles.qtyChipSub, isSel && styles.qtyChipSubOn]}>
+                      {i === 0 ? 'MOQ' : 'Bulk'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* 4-Tile Quick Summary (.azo) */}
+            <View style={styles.azoGrid}>
+              <View style={styles.azoTile}>
+                <Text style={styles.azoLabel}>Price</Text>
+                <Text style={styles.azoValue} numberOfLines={1}>
+                  {priceText}
+                </Text>
+                <Text style={styles.azoNote}>
+                  {product?.moq?.priceAmount || product?.moq?.price
+                    ? `Per ${prodUnit}`
+                    : 'Quote shared in chat'}
+                </Text>
+              </View>
+              <View style={styles.azoTile}>
+                <Text style={styles.azoLabel}>Certification</Text>
+                <Text style={styles.azoValue} numberOfLines={1}>
+                  {certLabel}
+                </Text>
+                <Text style={styles.azoNote}>Ask for the document</Text>
+              </View>
+              <View style={styles.azoTile}>
+                <Text style={styles.azoLabel}>Samples</Text>
+                <Text style={styles.azoValue}>Ask seller</Text>
+                <Text style={styles.azoNote}>Request in chat</Text>
+              </View>
+              <View style={styles.azoTile}>
+                <Text style={styles.azoLabel}>Delivery</Text>
+                <Text style={styles.azoValue}>Confirm with seller</Text>
+                <Text style={styles.azoNote}>Not handled by platform</Text>
+              </View>
+            </View>
+
+            {/* 4 Marketplace Trust Row (.azi) */}
+            <View style={styles.trustGrid}>
+              <View style={styles.trustItem}>
+                <Text style={styles.trustIcon}>👤</Text>
+                <Text style={styles.trustText}>Verified seller</Text>
+              </View>
+              <View style={styles.trustItem}>
+                <Text style={styles.trustIcon}>✉</Text>
+                <Text style={styles.trustText}>Direct chat</Text>
+              </View>
+              <View style={styles.trustItem}>
+                <Text style={styles.trustIcon}>🌿</Text>
+                <Text style={styles.trustText} numberOfLines={1}>
+                  {certLabel === 'Ask in chat' ? 'Grade checked' : certLabel}
+                </Text>
+              </View>
+              <View style={styles.trustItem}>
+                <Text style={styles.trustIcon}>🛡</Text>
+                <Text style={styles.trustText}>Enquiry only</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Action & Seller Summary Card (.azbx) */}
+          <View style={styles.infoCard}>
+            <View style={styles.actionCardTop}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.actionPrice}>{priceText}</Text>
+                <Text style={styles.actionMoqSub}>
+                  MOQ {moqNumeric} {prodUnit} · {selectedQtyOption || moqNumeric} {prodUnit} selected
+                </Text>
+              </View>
+              <View style={[styles.stockPill, isOutOfStock && styles.outBadge]}>
+                <Text style={[styles.stockPillText, isOutOfStock && styles.outBadgeText]}>
+                  {isOutOfStock ? 'Unavailable' : availStr === 'Available' ? 'In stock' : availStr}
+                </Text>
+              </View>
+            </View>
+
+            <View style={{ gap: 8, marginBottom: 12 }}>
+              <TouchableOpacity
+                style={[styles.connectBtn, isOutOfStock && { opacity: 0.5 }]}
+                disabled={isOutOfStock}
+                onPress={handleOpenConnect}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.connectBtnText}>
+                  {isOutOfStock
+                    ? 'Currently unavailable'
+                    : preOnboardOnly
+                      ? 'Get Started to Connect & Chat →'
+                      : hasEnquiry
+                        ? 'Open Seller Chat →'
+                        : 'Send Enquiry & Chat →'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.contactSellerBtn}
+                onPress={handleOpenContactSeller}
+                disabled={unlockingContact}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.contactSellerText}>
+                  {unlockingContact ? 'Unlocking Seller Contact...' : '📞 Contact Seller Details'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.metaTable}>
+              <View style={styles.metaTableRow}>
+                <Text style={styles.metaTableKey}>Ships from</Text>
+                <Text style={styles.metaTableVal}>{prodOrigin}</Text>
+              </View>
+              <View style={styles.metaTableRow}>
+                <Text style={styles.metaTableKey}>Sold by</Text>
+                <Text style={styles.metaTableVal}>{sellerDisplayName}</Text>
+              </View>
+              <View style={styles.metaTableRow}>
+                <Text style={styles.metaTableKey}>Seller type</Text>
+                <Text style={styles.metaTableVal}>{sellerRoleLabel}</Text>
+              </View>
+              <View style={styles.metaTableRow}>
+                <Text style={styles.metaTableKey}>Payment</Text>
+                <Text style={styles.metaTableVal}>Direct with seller</Text>
+              </View>
+            </View>
+
+            <View style={styles.slotNoticeBox}>
+              <Text style={styles.slotNoticeText}>
+                {sellerAlreadyContacted
+                  ? "You've already contacted this seller. Follow-ups are free."
+                  : `Sending uses 1 seller slot (${sellersUsedCount} of ${slotsLimit} used).`}
+              </Text>
+            </View>
+          </View>
+
+          {/* Top Highlights & About This Item */}
+          <View style={styles.infoCard}>
+            <Text style={styles.sectionSubTitle}>Top highlights</Text>
+            <View style={styles.kvTable}>
+              {[
+                ['Type', prodTypeStr],
+                ['Grade', prodGrade],
+                ['Form / size', prodSize],
+                ['Origin', prodOrigin],
+                ['Organic', organicFlag ? 'Yes' : 'No'],
+                ['Certification', certLabel],
+              ].map(([k, v]) => (
+                <View key={k} style={styles.kvRow}>
+                  <Text style={styles.kvKey}>{k}</Text>
+                  <Text style={styles.kvVal}>{v || '—'}</Text>
+                </View>
+              ))}
+            </View>
+
+            <Text style={[styles.sectionSubTitle, { marginTop: 14 }]}>About this item</Text>
+            <View style={styles.bulletsList}>
+              {(showMoreAbout ? aboutBullets : aboutBullets.slice(0, 4)).map((b, i) => (
+                <View key={i} style={styles.bulletRow}>
+                  <Text style={styles.bulletDot}>•</Text>
+                  <Text style={styles.bulletText}>{b}</Text>
+                </View>
+              ))}
+            </View>
+            {aboutBullets.length > 4 && (
+              <TouchableOpacity
+                onPress={() => setShowMoreAbout((v) => !v)}
+                style={styles.showMoreBtn}
+              >
+                <Text style={styles.showMoreText}>
+                  {showMoreAbout ? 'Show less ▲' : 'Show more ▼'}
+                </Text>
+              </TouchableOpacity>
             )}
 
-            {/* Specs Grid */}
-            <View style={styles.specsGrid}>
-              <SpecTile
-                label="MOQ"
-                value={`${getProductMoq(product)} ${getProductUnit(product)}`}
-              />
-              <SpecTile label="Quality Grade" value={getProductGrade(product)} />
-              <SpecTile label="Origin" value={getProductOrigin(product)} />
-              <SpecTile
-                label="Certification"
-                value={product.certification || 'FSSAI / Verified'}
-              />
-            </View>
-
-            {/* Seller Card */}
-            <View style={styles.sellerBox}>
-              <View style={styles.sellerAvatar}>
-                <Text style={styles.sellerAvatarText}>
-                  {getProductSellerName(product).slice(0, 2).toUpperCase()}
-                </Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.sellerName}>{getProductSellerName(product)}</Text>
-                <Text style={styles.sellerMeta}>
-                  {getProductSellerType(product)} · {getProductOrigin(product)}
-                </Text>
-              </View>
-              <View style={styles.verifiedPill}>
-                <Text style={styles.verifiedText}>✓ Verified</Text>
-              </View>
-            </View>
-
-            {/* Primary CTA */}
+            {/* Collapsible: Item details */}
             <TouchableOpacity
-              style={styles.connectBtn}
-              onPress={handleOpenConnect}
-              activeOpacity={0.85}
+              style={styles.accHeader}
+              onPress={() => setItemDetailsOpen((v) => !v)}
+              activeOpacity={0.8}
             >
-              <Text style={styles.connectBtnText}>
-                {hasEnquiry ? 'Open Seller Chat →' : 'Connect & Chat with Seller →'}
-              </Text>
+              <Text style={styles.accHeaderText}>Item details</Text>
+              <Text style={styles.accHeaderArrow}>{itemDetailsOpen ? '−' : '+'}</Text>
             </TouchableOpacity>
+            {itemDetailsOpen && (
+              <View style={styles.kvTable}>
+                {[
+                  ['Category', category],
+                  ['Product type', prodTypeStr],
+                  ['Seller', sellerDisplayName],
+                  ['Seller type', sellerRoleLabel],
+                  ['Seller location', prodOrigin],
+                  ['Minimum order', `${moqNumeric} ${prodUnit}`],
+                  ['Product ID', String(product.id || '—')],
+                ].map(([k, v]) => (
+                  <View key={k} style={styles.kvRow}>
+                    <Text style={styles.kvKey}>{k}</Text>
+                    <Text style={styles.kvVal}>{v || '—'}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* Collapsible: Features & Specs */}
+            <TouchableOpacity
+              style={styles.accHeader}
+              onPress={() => setSpecsAccOpen((v) => !v)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.accHeaderText}>Features &amp; Specs</Text>
+              <Text style={styles.accHeaderArrow}>{specsAccOpen ? '−' : '+'}</Text>
+            </TouchableOpacity>
+            {specsAccOpen && (
+              <View style={styles.kvTable}>
+                {[
+                  ['Quality grade', prodGrade],
+                  ['Size', prodSize],
+                  ['Availability', availStr],
+                  ['Certification', certLabel],
+                  ...extraSpecRows.map((item) => [
+                    item.name || item.key,
+                    item.value || item.val,
+                  ]),
+                ].map(([k, v], i) => (
+                  <View key={`${k}-${i}`} style={styles.kvRow}>
+                    <Text style={styles.kvKey}>{k}</Text>
+                    <Text style={styles.kvVal}>{v || '—'}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
 
           {/* Customer Ratings & Reviews */}
@@ -681,11 +1150,86 @@ export default function BuyerProductDetailModal({
                         ))}
                       </ScrollView>
                     )}
+                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 6 }}>
+                      <TouchableOpacity
+                        style={[
+                          styles.helpfulBtn,
+                          helpfulVotes[rev.id || idx] && styles.helpfulBtnActive,
+                        ]}
+                        onPress={() => toggleHelpfulVote(rev.id || idx)}
+                      >
+                        <Text
+                          style={[
+                            styles.helpfulBtnText,
+                            helpfulVotes[rev.id || idx] && styles.helpfulBtnTextActive,
+                          ]}
+                        >
+                          👍 Helpful (
+                          {Number(rev.helpfulCount || 0) + (helpfulVotes[rev.id || idx] ? 1 : 0)})
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 ))}
               </View>
             )}
           </View>
+
+          {/* Similar Products (.azr matching Website) */}
+          {similarProducts.length > 0 && (
+            <View style={styles.infoCard}>
+              <Text style={styles.sectionSubTitle}>Similar products</Text>
+              <View style={styles.simList}>
+                {similarProducts.map((simProd, idx) => {
+                  const simImgs = getProductImages(simProd);
+                  const simFallback = getCategoryFallbackImage(getProductCategory(simProd), idx);
+                  return (
+                    <TouchableOpacity
+                      key={simProd.id || idx}
+                      style={styles.simRow}
+                      onPress={() => onSelectProduct?.(simProd)}
+                      activeOpacity={0.85}
+                    >
+                      <Image
+                        source={simImgs[0] ? { uri: simImgs[0] } : simFallback}
+                        style={styles.simImg}
+                        resizeMode="cover"
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.simTitle} numberOfLines={1}>
+                          {getProductTitle(simProd)}
+                        </Text>
+                        <Text style={styles.simMeta} numberOfLines={1}>
+                          MOQ {getProductMoq(simProd)} {getProductUnit(simProd)} · {getProductSellerName(simProd)}
+                        </Text>
+                      </View>
+                      <Text style={styles.simChevron}>›</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          <BuyerFooter
+            preOnboardOnly={preOnboardOnly}
+            onOpenDiscover={() => {
+              onClose?.();
+              onSelectCategory?.('All');
+            }}
+            onOpenEnquiries={() => {
+              onClose?.();
+              onOpenExistingChat?.(product);
+            }}
+            onOpenPlan={() => {
+              onClose?.();
+              onPressAddSellers?.();
+            }}
+            onPressStartOnboarding={() => {
+              onClose?.();
+              onPressStartOnboarding?.();
+            }}
+          />
         </ScrollView>
 
         {/* Connect & Chat Modal */}
@@ -783,6 +1327,140 @@ export default function BuyerProductDetailModal({
             </View>
           </View>
         </Modal>
+
+        {/* Quantity Range Confirmation Modal (matches buyerRuntime.js) */}
+        <Modal
+          visible={qtyGateOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setQtyGateOpen(false)}
+        >
+          <View style={styles.enqBackdrop}>
+            <View style={styles.enqSheet}>
+              <View style={styles.enqHead}>
+                <Text style={styles.enqTitle}>Quantity Range Confirmation</Text>
+                <TouchableOpacity onPress={() => setQtyGateOpen(false)}>
+                  <Text style={styles.closeX}>✕</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={{ fontSize: 13, color: '#374151', marginBottom: 12, lineHeight: 18 }}>
+                Your Buyer category (<Text style={{ fontWeight: '800' }}>{buyerType}</Text>) typically sources up to{' '}
+                <Text style={{ fontWeight: '800' }}>{effectiveMaxKg} kg</Text>, while this product MOQ is{' '}
+                <Text style={{ fontWeight: '800' }}>
+                  {getProductMoq(product)} {getProductUnit(product)}
+                </Text>
+                . Select your required quantity range to proceed:
+              </Text>
+              <View style={{ gap: 8, marginBottom: 14 }}>
+                {['0 - 20 kg', '21 - 100 kg', '101 - 500 kg', '500+ kg'].map((range) => {
+                  const active = selectedQtyRange === range;
+                  return (
+                    <TouchableOpacity
+                      key={range}
+                      style={[
+                        styles.qtyOptionCard,
+                        active && styles.qtyOptionCardActive,
+                      ]}
+                      onPress={() => setSelectedQtyRange(range)}
+                    >
+                      <Text
+                        style={[
+                          styles.qtyOptionText,
+                          active && styles.qtyOptionTextActive,
+                        ]}
+                      >
+                        {active ? '● ' : '○ '}
+                        {range}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <TouchableOpacity
+                style={styles.termsRow}
+                onPress={() => setQtyGateTermsAccepted((v) => !v)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.checkbox}>{qtyGateTermsAccepted ? '☑' : '☐'}</Text>
+                <Text style={styles.termsText}>
+                  I accept the Terms &amp; conditions and confirm to proceed
+                </Text>
+              </TouchableOpacity>
+              <View style={styles.enqBtnsRow}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => setQtyGateOpen(false)}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.startChatBtn,
+                    (!selectedQtyRange || !qtyGateTermsAccepted) && { opacity: 0.5 },
+                  ]}
+                  disabled={!selectedQtyRange || !qtyGateTermsAccepted}
+                  onPress={handleConfirmQtyRange}
+                >
+                  <Text style={styles.startChatText}>Done</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Contact Seller Details Modal */}
+        <Modal
+          visible={contactSheetOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setContactSheetOpen(false)}
+        >
+          <View style={styles.enqBackdrop}>
+            <View style={styles.enqSheet}>
+              <View style={styles.enqHead}>
+                <Text style={styles.enqTitle}>Seller Contact Details</Text>
+                <TouchableOpacity onPress={() => setContactSheetOpen(false)}>
+                  <Text style={styles.closeX}>✕</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.enqPreview}>
+                <Text style={styles.enqProdName}>{getProductSellerName(product)}</Text>
+                <Text style={styles.enqSellerLine}>
+                  Role: {getProductSellerType(product)} · Location:{' '}
+                  {contactInfo.location || getProductOrigin(product)}
+                </Text>
+                <Text style={[styles.enqMoqLine, { marginTop: 6 }]}>
+                  📞 Mobile: {contactInfo.phone || product?.sellerMobile || 'Available in Seller Chat'}
+                </Text>
+                <Text style={[styles.enqMoqLine, { marginTop: 4 }]}>
+                  ✉ Email: {contactInfo.email || product?.sellerEmail || 'Available in Seller Chat'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 12, color: '#4B5563', marginBottom: 14, lineHeight: 17 }}>
+                Connect directly via chat to share your target quantity and negotiate delivery schedules.
+              </Text>
+              <View style={styles.enqBtnsRow}>
+                <TouchableOpacity
+                  style={styles.cancelBtn}
+                  onPress={() => setContactSheetOpen(false)}
+                >
+                  <Text style={styles.cancelBtnText}>Close</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.startChatBtn}
+                  onPress={() => {
+                    setContactSheetOpen(false);
+                    handleOpenConnect();
+                  }}
+                >
+                  <Text style={styles.startChatText}>
+                    {hasEnquiry ? 'Open Chat →' : 'Connect & Chat →'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
     </Modal>
   );
@@ -854,19 +1532,23 @@ const styles = StyleSheet.create({
   },
   galleryCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 22,
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#D6E8CA',
+    padding: 14,
     marginBottom: 12,
   },
   mainImage: {
     width: '100%',
-    height: 250,
+    height: '100%',
   },
   thumbRow: {
-    padding: 10,
-    gap: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 10,
   },
   thumbWrap: {
     width: 58,
@@ -874,10 +1556,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: '#D6E8CA',
   },
   thumbActive: {
-    borderColor: BUYER_THEME.accent,
+    borderColor: '#4F9E1E',
   },
   thumbImg: {
     width: '100%',
@@ -890,6 +1572,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#D6E8CA',
     marginBottom: 12,
+  },
+  availCornerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginLeft: 'auto',
+  },
+  availCornerOk: {
+    backgroundColor: '#DCFCE7',
+    borderColor: '#4ADE80',
+  },
+  availCornerLimit: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FCD34D',
+  },
+  availCornerOut: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+  },
+  availCornerDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  availCornerText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   badgesRow: {
     flexDirection: 'row',
@@ -1506,6 +2219,432 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  contactSellerBtn: {
+    borderWidth: 1.5,
+    borderColor: '#174B35',
+    borderRadius: 999,
+    paddingVertical: 11,
+    alignItems: 'center',
+    backgroundColor: '#F3FAEC',
+  },
+  contactSellerText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#174B35',
+  },
+  helpfulBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    backgroundColor: '#FAFDFA',
+  },
+  helpfulBtnActive: {
+    backgroundColor: '#EBF8E1',
+    borderColor: '#58A824',
+  },
+  helpfulBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4B5563',
+  },
+  helpfulBtnTextActive: {
+    color: '#174B35',
+  },
+  qtyOptionCard: {
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    backgroundColor: '#FAFDFA',
+  },
+  qtyOptionCardActive: {
+    borderColor: '#174B35',
+    backgroundColor: '#EBF8E1',
+  },
+  qtyOptionText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#1F2937',
+  },
+  qtyOptionTextActive: {
+    fontWeight: '800',
+    color: '#174B35',
+  },
+  breadcrumbRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  breadcrumbLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BUYER_THEME.primary,
+  },
+  breadcrumbSep: {
+    fontSize: 12,
+    color: BUYER_THEME.textMuted,
+  },
+  breadcrumbCurrent: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: BUYER_THEME.textMuted,
+    flexShrink: 1,
+  },
+  mainImageWrap: {
+    position: 'relative',
+    width: '100%',
+    aspectRatio: 1,
+    maxHeight: 280,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2EBE0',
+    borderRadius: 16,
+    padding: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  imgCounterPill: {
+    position: 'absolute',
+    bottom: 10,
+    right: 10,
+    backgroundColor: 'rgba(11, 49, 30, 0.78)',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  imgCounterText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  outBadge: {
+    backgroundColor: '#FEE2E2',
+  },
+  outBadgeText: {
+    color: '#B91C1C',
+  },
+  storeMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  storeLink: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#174B35',
+    textDecorationLine: 'underline',
+  },
+  verifiedTagPill: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  verifiedTagText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  priceBlock: {
+    borderTopWidth: 1,
+    borderTopColor: '#EEF5EA',
+    paddingTop: 10,
+    marginBottom: 12,
+  },
+  priceBig: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: BUYER_THEME.primaryDark,
+  },
+  priceSub: {
+    fontSize: 12,
+    color: BUYER_THEME.textMuted,
+    marginTop: 2,
+  },
+  qtyHeading: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
+    marginBottom: 8,
+  },
+  qtyChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  qtyChip: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: '#D6E8CA',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    backgroundColor: '#FAFDFA',
+  },
+  qtyChipOn: {
+    borderColor: '#174B35',
+    backgroundColor: '#EBF8E1',
+  },
+  qtyChipVal: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
+  },
+  qtyChipValOn: {
+    color: '#174B35',
+  },
+  qtyChipSub: {
+    fontSize: 10.5,
+    color: BUYER_THEME.textMuted,
+    fontWeight: '600',
+  },
+  qtyChipSubOn: {
+    color: '#174B35',
+  },
+  azoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 12,
+  },
+  azoTile: {
+    width: '48.5%',
+    backgroundColor: '#F6FBF2',
+    borderWidth: 1,
+    borderColor: '#E1EEDB',
+    borderRadius: 12,
+    padding: 10,
+  },
+  azoLabel: {
+    fontSize: 10.5,
+    color: BUYER_THEME.textMuted,
+    fontWeight: '700',
+  },
+  azoValue: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
+    marginTop: 2,
+  },
+  azoNote: {
+    fontSize: 10.5,
+    color: '#54754B',
+    marginTop: 2,
+  },
+  trustGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#EEF5EA',
+    paddingTop: 10,
+  },
+  trustItem: {
+    width: '48%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  trustIcon: {
+    fontSize: 14,
+  },
+  trustText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BUYER_THEME.primaryDark,
+    flexShrink: 1,
+  },
+  actionCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 12,
+  },
+  actionPrice: {
+    fontSize: 19,
+    fontWeight: '900',
+    color: BUYER_THEME.primaryDark,
+  },
+  actionMoqSub: {
+    fontSize: 12,
+    color: BUYER_THEME.textMuted,
+    marginTop: 2,
+  },
+  stockPill: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  stockPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  metaTable: {
+    borderTopWidth: 1,
+    borderTopColor: '#EEF5EA',
+    paddingTop: 10,
+    gap: 6,
+  },
+  metaTableRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  metaTableKey: {
+    fontSize: 12.5,
+    color: BUYER_THEME.textMuted,
+    fontWeight: '600',
+  },
+  metaTableVal: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: BUYER_THEME.primaryDark,
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  slotNoticeBox: {
+    marginTop: 10,
+    backgroundColor: '#F3FAEC',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 10,
+    padding: 9,
+  },
+  slotNoticeText: {
+    fontSize: 12,
+    color: BUYER_THEME.primaryDark,
+    fontWeight: '600',
+  },
+  sectionSubTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
+    marginBottom: 10,
+  },
+  kvTable: {
+    borderTopWidth: 1,
+    borderTopColor: '#EEF5EA',
+  },
+  kvRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  kvKey: {
+    fontSize: 12.5,
+    color: BUYER_THEME.textMuted,
+    fontWeight: '600',
+    flex: 0.45,
+  },
+  kvVal: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: BUYER_THEME.primaryDark,
+    flex: 0.55,
+    textAlign: 'right',
+  },
+  bulletsList: {
+    gap: 6,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  bulletDot: {
+    fontSize: 14,
+    color: BUYER_THEME.primary,
+    lineHeight: 19,
+  },
+  bulletText: {
+    fontSize: 13,
+    color: '#374151',
+    lineHeight: 19,
+    flex: 1,
+  },
+  showMoreBtn: {
+    marginTop: 8,
+    marginBottom: 6,
+  },
+  showMoreText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: BUYER_THEME.primary,
+  },
+  accHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: '#F6FBF2',
+    borderWidth: 1,
+    borderColor: '#E1EEDB',
+  },
+  accHeaderText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
+  },
+  accHeaderArrow: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: BUYER_THEME.primary,
+  },
+  simList: {
+    gap: 10,
+  },
+  simRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 8,
+    borderRadius: 12,
+    backgroundColor: '#F9FCF7',
+    borderWidth: 1,
+    borderColor: '#E1EEDB',
+  },
+  simImg: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+    backgroundColor: '#E5E7EB',
+  },
+  simTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
+  },
+  simMeta: {
+    fontSize: 11.5,
+    color: BUYER_THEME.textMuted,
+    marginTop: 2,
+  },
+  simChevron: {
+    fontSize: 20,
+    color: BUYER_THEME.primary,
+    paddingHorizontal: 4,
   },
 });
 

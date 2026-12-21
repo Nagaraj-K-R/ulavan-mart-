@@ -229,6 +229,10 @@ export default function RegisterScreen({
                 <View style={[styles.leaf, styles.upperLeaf]} />
                 <View style={[styles.leaf, styles.lowerLeaf]} />
               </View>
+              <View style={styles.pillBadge}>
+                <View style={styles.pillDot} />
+                <Text style={styles.pillBadgeText}>Account Registration</Text>
+              </View>
               <Text accessibilityRole="header" style={styles.title}>Create Your{'\n'}Account</Text>
 
               {/* Full Name */}
@@ -492,7 +496,31 @@ const styles = StyleSheet.create({
   leaf: { position: 'absolute', width: 34, height: 20, borderTopLeftRadius: 20, borderBottomRightRadius: 20 },
   upperLeaf: { right: -3, top: 12, backgroundColor: '#94BD48', transform: [{ rotate: '85deg' }] },
   lowerLeaf: { right: 25, top: 29, backgroundColor: '#ADD353', transform: [{ rotate: '24deg' }] },
-  title: { fontSize: 38, fontWeight: '800', color: Colors.primary, marginTop: 0, marginBottom: 24 },
+  pillBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#E8F0E3',
+    borderWidth: 1,
+    borderColor: '#C5DBC0',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 10,
+  },
+  pillDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#1BA54C',
+  },
+  pillBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#104B32',
+  },
+  title: { fontSize: 38, fontWeight: '800', color: Colors.primary, marginTop: 0, marginBottom: 20 },
   inputGroup: {
     marginBottom: 18,
   },

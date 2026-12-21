@@ -13,9 +13,10 @@ export function resolveRoleApproval(user, role = 'seller') {
     const isRejected = normStatus === 'rejected';
     const isSuspended = normStatus === 'suspended';
     const onboarded = Boolean(
+      user?.sellerOnboarded ||
       user?.sellerPaid ||
       user?.sellerApproved === true ||
-      ['approved', 'active'].includes(normStatus) ||
+      ['approved', 'active', 'pending review', 'pending_review'].includes(normStatus) ||
       isRejected ||
       isSuspended
     );
@@ -26,33 +27,39 @@ export function resolveRoleApproval(user, role = 'seller') {
       (user?.sellerApproved === true ||
         normStatus === 'approved' ||
         normStatus === 'active');
+    const paid = Boolean(user?.sellerPaid) && !isRejected && !isSuspended;
 
     const status = !onboarded
       ? null
       : approved
-        ? 'Approved'
+        ? paid
+          ? 'Approved'
+          : 'Payment Requested'
         : rawStatus || 'Pending Review';
 
     const buttonText = !onboarded
-      ? 'Complete Seller Form (5 Steps)'
+      ? 'Start as a Seller'
       : approved
-        ? 'Open Seller Dashboard'
+        ? paid
+          ? 'Open Seller Dashboard'
+          : 'Complete Payment (Step 5)'
         : isRejected
           ? 'Application Rejected'
           : isSuspended
             ? 'Account Suspended'
-            : 'Awaiting Admin Approval';
+            : 'Under Verification · Preview';
 
     const noticeMessage = isRejected
       ? 'Your Seller application was rejected by the Admin. Please contact support.'
       : isSuspended
         ? 'Your Seller account has been suspended by the Admin.'
-        : 'Your Seller account is awaiting Admin approval. You can access the Seller Dashboard only after the Admin approves your application.';
+        : 'Your Seller account is awaiting Admin approval. You can preview Seller Home while your application is reviewed.';
 
     return {
       role: 'seller',
       onboarded,
       approved,
+      paid,
       blocked: onboarded && !approved,
       isRejected,
       isSuspended,
@@ -60,12 +67,16 @@ export function resolveRoleApproval(user, role = 'seller') {
       badgeText: !onboarded
         ? 'Step 1 to 5 Required'
         : approved
-          ? 'Verified Plan Active'
+          ? paid
+            ? 'Verified Plan Active'
+            : 'Payment Requested'
           : rawStatus || 'Pending Review',
       badgeBg: !onboarded
         ? '#174B35'
         : approved
-          ? '#059669'
+          ? paid
+            ? '#059669'
+            : '#D97706'
           : isRejected || isSuspended
             ? '#DC2626'
             : '#D97706',
@@ -102,45 +113,51 @@ export function resolveRoleApproval(user, role = 'seller') {
     (user?.buyerApproved === true ||
       normStatus === 'approved' ||
       normStatus === 'active');
+  const paid = Boolean(user?.buyerPaid) && !isRejected && !isSuspended;
 
   const status = !onboarded
     ? null
     : approved
-      ? 'Approved'
+      ? paid
+        ? 'Approved'
+        : 'Payment Pending'
       : rawStatus || 'Pending Review';
 
   const buttonText = !onboarded
-    ? 'Complete Buyer Form (5 Steps)'
-    : approved
-      ? (user?.buyerPaid ? 'Explore Marketplace' : 'Proceed to Payment (Step 5)')
+    ? 'Continue as a Buyer'
+    : paid
+      ? 'Explore Marketplace'
       : isRejected
         ? 'Application Rejected'
         : isSuspended
           ? 'Account Suspended'
-          : 'Awaiting Admin Approval';
+          : 'Continue Onboarding & Pay';
 
   const noticeMessage = isRejected
     ? 'Your Buyer application was rejected by the Admin. Please contact support.'
     : isSuspended
       ? 'Your Buyer account is currently suspended by the Admin.'
-      : 'Your Buyer account is awaiting Admin approval. Marketplace access activates once the Admin approves your account.';
+      : 'Browse the marketplace in preview mode or complete onboarding to unlock direct seller connections.';
 
   return {
     role: 'buyer',
     onboarded,
     approved,
-    blocked: onboarded && !approved,
+    paid,
+    blocked: onboarded && !approved && !paid,
     isRejected,
     isSuspended,
     status,
     badgeText: !onboarded
-      ? 'Step 1 to 5 Required'
-      : approved
+      ? 'Preview Available'
+      : paid
         ? 'Verified Plan Active'
-        : rawStatus || 'Pending Review',
+        : approved
+          ? 'Payment Pending'
+          : rawStatus || 'Pending Review',
     badgeBg: !onboarded
       ? '#174B35'
-      : approved
+      : paid
         ? '#059669'
         : isRejected || isSuspended
           ? '#DC2626'
@@ -148,7 +165,7 @@ export function resolveRoleApproval(user, role = 'seller') {
     buttonText,
     buttonBg: !onboarded
       ? '#174B35'
-      : approved
+      : paid
         ? '#174B35'
         : isRejected || isSuspended
           ? '#DC2626'

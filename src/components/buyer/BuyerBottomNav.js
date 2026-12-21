@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#DCEBD4',
     paddingTop: 6,
-    paddingBottom: Platform.OS === 'ios' ? 22 : 48,
+    paddingBottom: 8,
     paddingHorizontal: 6,
   },
   tabBtn: {

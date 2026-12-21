@@ -470,24 +470,58 @@ export function normalizeClassificationItem(raw, defaultRole = 'seller') {
 
   const productFields = rawProductList
     .filter((f) => f && String(f.label || f.name || '').trim())
+    .map((f, idx) => {
+      const fKey = f.key || f.id || `prd_${idx}`;
+      return {
+        id: fKey,
+        key: fKey,
+        label: String(f.label || f.name || '').trim(),
+        type: f.type || 'Text',
+        required: Boolean(f.required),
+        options: Array.isArray(f.options) ? f.options : sanitizeList(f.options),
+      };
+    });
+
+  const formSchema = rawProductList
+    .filter((f) => f && String(f.label || f.name || '').trim())
     .map((f, idx) => ({
-      id: f.key || f.id || `prd_${idx}`,
+      key: f.key || f.id || `prd_${idx}`,
       label: String(f.label || f.name || '').trim(),
-      type: f.type || 'Text',
+      type: String(f.type || 'text').toLowerCase(),
       required: Boolean(f.required),
+      options: Array.isArray(f.options) ? f.options : sanitizeList(f.options),
     }));
+
+  const parsedMaxKg = Number(raw.maxKg ?? raw.max_kg);
+  const maxKg = Number.isFinite(parsedMaxKg) && parsedMaxKg > 0 ? parsedMaxKg : null;
+  const showOnBuyerHome =
+    raw.showOnBuyerHome !== undefined
+      ? Boolean(raw.showOnBuyerHome)
+      : raw.show_on_buyer_home !== undefined
+        ? Boolean(raw.show_on_buyer_home)
+        : false;
+  const imageUrl = String(raw.imageUrl || raw.image_url || '').trim();
+
+  const sortOrderRaw = Number(raw.sortOrder ?? raw.sort_order);
+  const sortOrder = Number.isFinite(sortOrderRaw) ? sortOrderRaw : 999;
 
   return {
     id: String(raw.id || label || displayName),
     name: displayName || label,
     code: label || displayName,
     role: String(raw.role || defaultRole).toLowerCase() === 'buyer' ? 'buyer' : 'seller',
+    type: String(raw.type || raw.role || defaultRole).toUpperCase(),
     description: raw.description ? String(raw.description) : '',
+    imageUrl,
+    maxKg,
+    showOnBuyerHome,
+    sortOrder,
     subcategories: sanitizeList(raw.subcategories),
     requiredDocuments: Array.isArray(raw.requiredDocuments) ? raw.requiredDocuments : [],
     requiresBusinessName: raw.requiresBusinessName !== false && raw.requires_business_name !== false,
     complianceFields,
     productFields,
+    formSchema,
     status: isInactive ? 'Inactive' : 'Active',
   };
 }
@@ -711,7 +745,8 @@ export async function fetchLiveClassifications({ role = 'seller', token } = {}) 
     if (Array.isArray(rawList)) {
       const normalized = rawList
         .map((item) => normalizeClassificationItem(item, cleanRole))
-        .filter((item) => item && item.role === cleanRole);
+        .filter((item) => item && item.role === cleanRole)
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
 
       if (normalized.length > 0) {
         await saveCachedClassifications(cleanRole, normalized);
@@ -738,7 +773,8 @@ export async function fetchLiveClassifications({ role = 'seller', token } = {}) 
     if (json?.success && Array.isArray(rawList) && rawList.length > 0) {
       const normalized = rawList
         .map((item) => normalizeClassificationItem(item, cleanRole))
-        .filter((item) => item && item.role === cleanRole);
+        .filter((item) => item && item.role === cleanRole)
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
 
       await saveCachedClassifications(cleanRole, normalized);
       const activeCategories = normalized.filter((c) => c.status !== 'Inactive');
@@ -984,26 +1020,31 @@ export function resolveSellerVerificationDocuments({
       Object.entries(answers).some(
         ([k, v]) => k.startsWith('admin_') && v === 'Yes' && k.toLowerCase().includes('gst')
       );
-    if (
-      hasLegacyRole('Raw-Material Provider') ||
-      hasLegacyRole('Ingredient Producer') ||
-      hasLegacyRole('Manufacturer') ||
-      hasLegacyRole('Other') ||
-      (hasLegacyRole('Agricultural Producer') && hasGstAnswer)
-    ) {
+    if (hasLegacyRole('Raw-Material Provider') || hasLegacyRole('Ingredient Producer') || hasLegacyRole('Manufacturer') || hasLegacyRole('Other') || (hasLegacyRole('Agricultural Producer') && hasGstAnswer)) {
       addDoc(KNOWN_DOC_MAP.gst_certificate);
     }
   }
 
-  // Evaluate dynamic Admin compliance answers that reference GST / FSSAI
-  const dynamicQuestions = getSelectedComplianceQuestions(sellerTypes, categories);
-  for (const q of dynamicQuestions) {
-    const ans = answers[q.answerKey];
-    if (ans === 'Yes') {
-      const qLower = q.question.toLowerCase();
-      if (qLower.includes('gst')) addDoc(KNOWN_DOC_MAP.gst_certificate);
-      if (qLower.includes('fssai')) addDoc(KNOWN_DOC_MAP.fssai_license);
-    }
+  // Match web `app/onboarding/page.js` line 1144: ID_PROOF is always mandatory for Sellers
+  const hasOtherSellerRole = sellerTypes.some((s) => {
+    const cat = findClassificationObject(s, categories);
+    return (
+      String(s || '').trim().toLowerCase() === 'other' ||
+      String(cat?.code || '').trim().toLowerCase() === 'other' ||
+      String(cat?.name || '').trim().toLowerCase() === 'other'
+    );
+  });
+  if (!docsMap.has('ID_PROOF')) {
+    addDoc(
+      hasOtherSellerRole
+        ? [
+            'PAN Card / Government Identity Proof',
+            'Upload valid Business or Proprietor PAN Card proof.',
+            'ID_PROOF',
+            true,
+          ]
+        : KNOWN_DOC_MAP.id_proof
+    );
   }
 
   return Array.from(docsMap.values());
@@ -1011,7 +1052,7 @@ export function resolveSellerVerificationDocuments({
 
 /**
  * Resolves deduplicated verification documents for the selected Buyer Classification,
- * strictly matching Admin-configured `requiredDocuments` (no hardcoded fallbacks when Admin sets them).
+ * matching Web onboarding rules (Admin `requiredDocuments`, never requiring GST_CERTIFICATE).
  */
 export function resolveBuyerVerificationDocuments({
   buyerType = '',
@@ -1026,6 +1067,7 @@ export function resolveBuyerVerificationDocuments({
   for (const rawDoc of cat.requiredDocuments) {
     const tuple = mapAdminDocEntry(rawDoc);
     if (!tuple) continue;
+    if (tuple[2] === 'GST_CERTIFICATE') continue;
     const key = tuple[2] || tuple[0];
     if (!docsMap.has(key)) {
       docsMap.set(key, tuple);

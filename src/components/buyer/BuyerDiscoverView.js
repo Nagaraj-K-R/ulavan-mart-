@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   RefreshControl,
@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import BuyerFooter from './BuyerFooter';
 import BuyerProductCard from './BuyerProductCard';
 import {
   BUYER_THEME,
@@ -31,6 +32,25 @@ const SORT_OPTIONS = [
   { key: 'newest', label: 'Newest' },
 ];
 
+const AV_OPTIONS = [
+  'Available',
+  'Limited availability',
+  'Temporarily unavailable',
+  'Out of stock',
+  'Discontinued',
+];
+
+function normalizeAvailability(val) {
+  const s = String(val || 'Available').trim();
+  const low = s.toLowerCase();
+  if (low === 'limited' || low === 'limited availability') return 'Limited availability';
+  if (low === 'temporarily unavailable') return 'Temporarily unavailable';
+  if (low === 'out of stock') return 'Out of stock';
+  if (low === 'discontinued') return 'Discontinued';
+  if (low === 'available' || low === 'in stock') return 'Available';
+  return s;
+}
+
 export default function BuyerDiscoverView({
   products = [],
   categories = [],
@@ -42,14 +62,31 @@ export default function BuyerDiscoverView({
   selectedCategory = 'All',
   onSelectCategory,
   selectedLocation = 'All',
+  selectedLocations = [],
   onSelectLocation,
+  selectedSellerId = null,
+  selectedSellerName = '',
+  onClearSellerFilter,
   refreshing = false,
   onRefresh,
   onPressProduct,
   onToggleSave,
+  onOpenEnquiries,
+  onOpenPlan,
+  focusSearchTrigger = 0,
 }) {
   const [sortBy, setSortBy] = useState('rel');
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    if (focusSearchTrigger > 0) {
+      const t = setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 60);
+      return () => clearTimeout(t);
+    }
+  }, [focusSearchTrigger]);
   const [filters, setFilters] = useState({
     grade: [],
     moq: [],
@@ -109,12 +146,24 @@ export default function BuyerDiscoverView({
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
+      if (selectedSellerId) {
+        if (String(getProductSellerId(p)) !== String(selectedSellerId)) {
+          return false;
+        }
+      }
       if (selectedCategory && selectedCategory !== 'All') {
         if (getProductCategory(p).toLowerCase() !== selectedCategory.toLowerCase()) {
           return false;
         }
       }
-      if (selectedLocation && selectedLocation !== 'All' && selectedLocation !== 'All India') {
+      if (Array.isArray(selectedLocations) && selectedLocations.length > 0) {
+        const origLow = getProductOrigin(p).toLowerCase();
+        const matchesAny = selectedLocations.some((loc) => {
+          const l = String(loc || '').trim().toLowerCase();
+          return l && (origLow === l || origLow.includes(l));
+        });
+        if (!matchesAny) return false;
+      } else if (selectedLocation && selectedLocation !== 'All' && selectedLocation !== 'All India') {
         if (getProductOrigin(p).toLowerCase() !== selectedLocation.toLowerCase()) {
           return false;
         }
@@ -126,7 +175,7 @@ export default function BuyerDiscoverView({
       if (filters.grade.length > 0 && !filters.grade.includes(getProductGrade(p))) {
         return false;
       }
-      if (filters.availability.length > 0 && !filters.availability.includes(getProductAvailability(p))) {
+      if (filters.availability.length > 0 && !filters.availability.includes(normalizeAvailability(getProductAvailability(p)))) {
         return false;
       }
       if (filters.organic.length > 0) {
@@ -176,6 +225,8 @@ export default function BuyerDiscoverView({
     products,
     selectedCategory,
     selectedLocation,
+    selectedLocations,
+    selectedSellerId,
     searchQuery,
     filters,
     contactedSellerIds,
@@ -191,10 +242,23 @@ export default function BuyerDiscoverView({
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
       >
+        {/* Active Seller Filter Pill */}
+        {selectedSellerId ? (
+          <View style={styles.sellerFilterBanner}>
+            <Text style={styles.sellerFilterText} numberOfLines={1}>
+              Seller Storefront: <Text style={{ fontWeight: '900' }}>{selectedSellerName || 'Seller'}</Text>
+            </Text>
+            <TouchableOpacity onPress={onClearSellerFilter} style={styles.sellerFilterClearBtn}>
+              <Text style={styles.sellerFilterClearText}>✕ Show all</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         {/* Search Input */}
         <View style={styles.searchWrap}>
           <Text style={styles.searchIcon}>🔍</Text>
           <TextInput
+            ref={searchInputRef}
             style={styles.searchInput}
             placeholder="Search products, sellers, origin..."
             placeholderTextColor={BUYER_THEME.textMuted}
@@ -351,6 +415,12 @@ export default function BuyerDiscoverView({
             ))}
           </View>
         )}
+
+        <BuyerFooter
+          onOpenDiscover={() => {}}
+          onOpenEnquiries={onOpenEnquiries}
+          onOpenPlan={onOpenPlan}
+        />
       </ScrollView>
 
       {/* Comprehensive Filter Modal */}
@@ -389,7 +459,7 @@ export default function BuyerDiscoverView({
               />
               <FilterSection
                 title="Availability"
-                options={['Available', 'Limited', 'Harvest Ready', 'Seasonal', 'Out of stock']}
+                options={AV_OPTIONS}
                 selected={filters.availability}
                 onToggle={(v) => toggleFilterValue('availability', v)}
               />
@@ -744,6 +814,38 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  sellerFilterBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#EBF8E1',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  sellerFilterText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: BUYER_THEME.primaryDark,
+  },
+  sellerFilterClearBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginLeft: 8,
+  },
+  sellerFilterClearText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: BUYER_THEME.primaryDark,
   },
 });
 

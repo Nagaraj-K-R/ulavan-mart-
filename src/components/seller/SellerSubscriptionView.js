@@ -88,6 +88,7 @@ function SubscriptionPageHeader({ title, subtitle, actionLabel, onAction, isBill
 
 export default function SellerSubscriptionView({
   mode = 'billing', // 'subscription' | 'billing'
+  planPrice = 365,
   initialUnlockCategory = null,
   profile,
   paymentHistory = [],
@@ -174,18 +175,19 @@ export default function SellerSubscriptionView({
       return name && !unlockedSet.has(name) && (!code || !unlockedSet.has(code));
     });
 
+  const unitPlanPrice = Number(planPrice) > 0 ? Number(planPrice) : 365;
   const sub = profile?.subscription || {
     status: 'Active',
     plan: 'Seller plan',
-    price: '₹365 / year',
-    totalAmount: 365,
+    price: `₹${unitPlanPrice} / year`,
+    totalAmount: unitPlanPrice,
     duration: '1 year',
     startDate: 'Active',
     expiryDate: '365 days from activation',
     daysRemaining: 365,
   };
 
-  const priceDisplay = `₹${sub.totalAmount || 365}`;
+  const priceDisplay = `₹${unitPlanPrice}`;
 
   const handlePay = async () => {
     if (processing) return;
@@ -299,7 +301,7 @@ export default function SellerSubscriptionView({
         <View style={s.container}>
           <SubscriptionPageHeader
             title="Subscription · Unlock categories"
-            subtitle={`Complete verification details and pay ₹365 to unlock ${selectedUnlockCategory}`}
+            subtitle={`Complete verification details and pay ₹${unitPlanPrice} to unlock ${selectedUnlockCategory}`}
             actionLabel="Billing & Active Plans"
             onAction={onSwitchTab ? () => onSwitchTab('billing') : null}
           />
@@ -397,7 +399,7 @@ export default function SellerSubscriptionView({
                     allUnlockDocsUploaded && { color: '#0B3C26', fontWeight: '700' },
                   ]}
                 >
-                  {allUnlockDocsUploaded ? 'Ready to pay ₹365' : 'Pending docs'}
+                  {allUnlockDocsUploaded ? `Ready to pay ₹${unitPlanPrice}` : 'Pending docs'}
                 </Text>
               </View>
             </View>
@@ -414,7 +416,7 @@ export default function SellerSubscriptionView({
                   </Text>
                 </View>
                 <View style={s.unlockPriceTag}>
-                  <Text style={s.unlockPriceTagText}>₹365 / yr</Text>
+                  <Text style={s.unlockPriceTagText}>₹{unitPlanPrice} / yr</Text>
                 </View>
               </View>
             </View>
@@ -440,7 +442,7 @@ export default function SellerSubscriptionView({
                 <Text style={s.unlockReadyText}>
                   All requirements met for "{selectedUnlockCategory}". Tap{' '}
                   <Text style={{ fontWeight: '800', color: '#0B3C26' }}>
-                    Pay ₹365 &amp; Unlock
+                    Pay ₹{unitPlanPrice} &amp; Unlock
                   </Text>{' '}
                   below to activate.
                 </Text>
@@ -495,17 +497,17 @@ export default function SellerSubscriptionView({
                 </View>
                 <Text style={s.planName}>{selectedUnlockCategory} • 1 year</Text>
               </View>
-              <Text style={s.planPrice}>₹365</Text>
+              <Text style={s.planPrice}>₹{unitPlanPrice}</Text>
             </View>
 
             <View style={s.breakdown}>
               <View style={s.rowBetween}>
                 <Text style={s.muted}>Subtotal</Text>
-                <Text style={s.muted}>₹365</Text>
+                <Text style={s.muted}>₹{unitPlanPrice}</Text>
               </View>
               <View style={[s.rowBetween, s.totalRow]}>
                 <Text style={s.totalLabel}>Total payable</Text>
-                <Text style={s.totalLabel}>₹365</Text>
+                <Text style={s.totalLabel}>₹{unitPlanPrice}</Text>
               </View>
             </View>
 
@@ -526,7 +528,7 @@ export default function SellerSubscriptionView({
               onPress={handlePayUnlock}
             >
               <Text style={s.claimBtnText}>
-                {processing ? 'Processing...' : 'Pay ₹365 & Unlock'}
+                {processing ? 'Processing...' : `Pay ₹${unitPlanPrice} & Unlock`}
               </Text>
             </TouchableOpacity>
           </View>
@@ -621,7 +623,7 @@ export default function SellerSubscriptionView({
                     <View style={s.rowBetween}>
                       <Text style={s.claimTitle}>{catName}</Text>
                       <View style={s.pricePill}>
-                        <Text style={s.pricePillText}>₹365</Text>
+                        <Text style={s.pricePillText}>₹{unitPlanPrice}</Text>
                       </View>
                     </View>
                     <Text style={s.claimDesc}>
@@ -718,7 +720,7 @@ export default function SellerSubscriptionView({
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={s.claimTitle}>{catName}</Text>
                     <Text style={s.claimedSubMeta}>
-                      Verified Seller Annual Membership · ₹365 / year
+                      Verified Seller Annual Membership · ₹{unitPlanPrice} / year
                     </Text>
                   </View>
                   <View style={s.activePlanBadge}>

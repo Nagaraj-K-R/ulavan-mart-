@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +16,7 @@ import {
 } from 'react-native';
 import { File as ExpoFile, Paths } from 'expo-file-system';
 import { StorageAccessFramework, readAsStringAsync } from 'expo-file-system/legacy';
+import { changeAccountPassword } from '../../services/authService';
 import {
   SELLER_DARK_GREEN,
   SELLER_GREEN,
@@ -29,7 +31,9 @@ import {
   matchUploadedDocForRequirement,
   mergeDocumentCollections,
   resolveDocumentUri,
+  sendSellerPhoneOtp,
   updateSellerProfileOnBackend,
+  verifySellerPhoneOtp,
 } from '../../services/sellerPortalApi';
 import {
   getSelectedComplianceQuestions,
@@ -122,6 +126,7 @@ export default function SellerProfileView({
   profile,
   user,
   token,
+  verifyPhonePrompt = false,
   categories = [],
   categoriesLoading = false,
   categoriesError = '',
@@ -140,8 +145,8 @@ export default function SellerProfileView({
     businessDetails: profile?.businessDetails || '',
     address: profile?.address || '',
     city: profile?.city || '',
-    district: profile?.district || 'Coimbatore',
-    state: profile?.state || 'Tamil Nadu',
+    district: profile?.district || '',
+    state: profile?.state || '',
     pinCode: profile?.pinCode || '',
     categories: Array.isArray(profile?.categories) ? profile.categories : [],
     licenseType: profile?.licenseType || '',
@@ -181,6 +186,129 @@ export default function SellerProfileView({
   const [passwordNotice, setPasswordNotice] = useState('');
   const [passwordIsErr, setPasswordIsErr] = useState(false);
   const [infoModal, setInfoModal] = useState(null); // null | 'faq' | 'terms'
+
+  const [showPhoneVerify, setShowPhoneVerify] = useState(Boolean(verifyPhonePrompt));
+  const [verifyPhoneInput, setVerifyPhoneInput] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpMessage, setOtpMessage] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [localVerifiedPhone, setLocalVerifiedPhone] = useState(false);
+
+  useEffect(() => {
+    if (verifyPhonePrompt) {
+      setVerifyPhoneInput(profile?.phone || form.phone || '');
+      setShowPhoneVerify(true);
+    }
+  }, [verifyPhonePrompt, profile?.phone, form.phone]);
+
+  useEffect(() => {
+    let active = true;
+    const emailKey = String(profile?.email || user?.email || '').trim().toLowerCase();
+    if (!emailKey) {
+      setLocalVerifiedPhone(false);
+      return undefined;
+    }
+    AsyncStorage.getItem(`@ulavan_phone_verified_${emailKey}`)
+      .then((val) => {
+        if (active) setLocalVerifiedPhone(val === 'true');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [profile?.email, user?.email]);
+
+  const isPhoneVerified = Boolean(
+    profile?.phoneVerified ||
+      profile?.mobileVerified ||
+      user?.phoneVerified ||
+      user?.mobileVerified ||
+      localVerifiedPhone
+  );
+
+  const handleSendPhoneOtp = async () => {
+    const digits = String(verifyPhoneInput || form.phone || profile?.phone || '').replace(/\D/g, '');
+    const phone10 = digits.slice(-10);
+    if (phone10.length < 10) {
+      setOtpError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    setOtpLoading(true);
+    setOtpError('');
+    setOtpMessage('');
+    try {
+      const res = await sendSellerPhoneOtp(phone10, token);
+      if (!res?.success) {
+        setOtpError(res?.error || 'Failed to send OTP. Please try again.');
+        return;
+      }
+      setOtpMessage(
+        res.message || `Verification code sent to +91 ${phone10}. Enter OTP to verify.`
+      );
+      setOtpSent(true);
+    } catch (err) {
+      setOtpError(err?.message || 'Failed to send OTP. Please try again.');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleConfirmPhoneOtp = async () => {
+    const code = otpCode.replace(/\D/g, '').trim();
+    if (code.length !== 6) {
+      setOtpError('Please enter the 6-digit verification code.');
+      return;
+    }
+    const digits = String(verifyPhoneInput || form.phone || profile?.phone || '')
+      .replace(/\D/g, '')
+      .slice(-10);
+    if (digits.length < 10) {
+      setOtpError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    setOtpLoading(true);
+    setOtpError('');
+    try {
+      const res = await verifySellerPhoneOtp(digits, code, token);
+      if (!res?.success) {
+        setOtpError(res?.error || 'Invalid or expired OTP. Please try again.');
+        return;
+      }
+      const emailKey = String(profile?.email || user?.email || '').trim().toLowerCase();
+      if (emailKey) {
+        await AsyncStorage.setItem(`@ulavan_phone_verified_${emailKey}`, 'true').catch(() => {});
+      }
+      const oldDigits = String(form.phone || profile?.phone || '').replace(/\D/g, '').slice(-10);
+      const nextPhone = digits && digits !== oldDigits ? `+91 ${digits}` : form.phone || `+91 ${digits}`;
+      setForm((prev) => ({ ...prev, phone: nextPhone }));
+      await updateSellerProfileOnBackend(
+        {
+          ...form,
+          phone: nextPhone,
+          phoneVerified: true,
+          mobileVerified: true,
+        },
+        user,
+        token
+      ).catch(() => null);
+      setLocalVerifiedPhone(true);
+      setShowPhoneVerify(false);
+      setOtpSent(false);
+      setOtpCode('');
+      setOtpMessage('Phone number verified!');
+      await onProfileSaved?.({
+        ...form,
+        phone: nextPhone,
+        phoneVerified: true,
+      });
+    } catch (err) {
+      setOtpError(err?.message || 'Failed to verify OTP. Please try again.');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
 
   const unlockedCategories = useMemo(
     () =>
@@ -588,24 +716,45 @@ export default function SellerProfileView({
     setTimeout(() => setSaveNotice(''), 3500);
   };
 
-  const handleUpdatePassword = () => {
+  const handleUpdatePassword = async () => {
+    if (!currentPassword.trim()) {
+      setPasswordIsErr(true);
+      setPasswordNotice('Please enter your current password.');
+      return;
+    }
     if (!newPassword || newPassword.length < 8) {
       setPasswordIsErr(true);
-      setPasswordNotice('New password must be at least 8 characters.');
+      setPasswordNotice('New password must be at least 8 characters long.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordIsErr(true);
+      setPasswordNotice('New password must be different from your current password.');
       return;
     }
     if (newPassword !== confirmPassword) {
       setPasswordIsErr(true);
-      setPasswordNotice('New passwords do not match.');
+      setPasswordNotice('New password and confirm password do not match.');
       return;
     }
     setPasswordIsErr(false);
-    setPasswordNotice('Password updated locally. Contact support to sync reset.');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setShowPasswords({ current: false, next: false, confirm: false });
-    setTimeout(() => setPasswordNotice(''), 3500);
+    setPasswordNotice('Updating password...');
+    const res = await changeAccountPassword(
+      { currentPassword, newPassword, confirmPassword },
+      token
+    );
+    if (res.success) {
+      setPasswordIsErr(false);
+      setPasswordNotice(res.message || 'Password updated successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPasswords({ current: false, next: false, confirm: false });
+    } else {
+      setPasswordIsErr(true);
+      setPasswordNotice(res.message || 'Unable to update password.');
+    }
+    setTimeout(() => setPasswordNotice(''), 4000);
   };
 
   const togglePasswordVisibility = (fieldKey) => {
@@ -1010,13 +1159,113 @@ export default function SellerProfileView({
         </View>
 
         <View style={s.regFieldBlock}>
-          <Text style={s.regLabel}>Mobile number</Text>
+          <View style={s.regLabelRow}>
+            <Text style={s.regLabel}>Mobile number</Text>
+            {isPhoneVerified ? (
+              <View style={s.regVerifiedPill}>
+                <Text style={s.regVerifiedText}>✓ Verified</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={s.verifyPhonePillBtn}
+                onPress={() => {
+                  setVerifyPhoneInput(form.phone || profile?.phone || '');
+                  setOtpError('');
+                  setOtpMessage('');
+                  setShowPhoneVerify((prev) => !prev);
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={s.verifyPhonePillText}>
+                  {showPhoneVerify ? 'Close' : 'Verify Phone'}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <View style={s.regReadBox}>
             <SellerIcon name="phone" color="#526458" size={15} />
             <Text style={s.regReadText} numberOfLines={1}>
               {formatMobileDisplay(form.phone || profile?.phone)}
             </Text>
           </View>
+
+          {showPhoneVerify && !isPhoneVerified && (
+            <View style={s.phoneOtpCard}>
+              <Text style={s.phoneOtpTitle}>Verify Mobile Number (Mandatory)</Text>
+              <Text style={s.phoneOtpSub}>
+                You registered with your email — confirm your mobile number so buyers know your profile is genuine.
+              </Text>
+
+              {!!otpError && (
+                <View style={s.phoneOtpErrBox}>
+                  <Text style={s.phoneOtpErrText}>{otpError}</Text>
+                </View>
+              )}
+              {!!otpMessage && (
+                <View style={s.phoneOtpMsgBox}>
+                  <Text style={s.phoneOtpMsgText}>{otpMessage}</Text>
+                </View>
+              )}
+
+              {!otpSent ? (
+                <View style={s.phoneOtpInputRow}>
+                  <TextInput
+                    style={[s.input, { flex: 1 }]}
+                    keyboardType="phone-pad"
+                    maxLength={10}
+                    placeholder="Enter 10-digit mobile number"
+                    placeholderTextColor="#9BA59E"
+                    value={String(verifyPhoneInput || form.phone || '').replace(/\D/g, '').slice(-10)}
+                    onChangeText={(txt) =>
+                      setVerifyPhoneInput(String(txt || '').replace(/\D/g, '').slice(0, 10))
+                    }
+                  />
+                  <TouchableOpacity
+                    style={[s.phoneOtpSendBtn, otpLoading && { opacity: 0.6 }]}
+                    disabled={otpLoading}
+                    onPress={handleSendPhoneOtp}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={s.phoneOtpBtnText}>
+                      {otpLoading ? 'Sending...' : 'Send OTP'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={s.phoneOtpVerifyRow}>
+                  <TextInput
+                    style={[s.input, { flex: 1 }]}
+                    keyboardType="numeric"
+                    maxLength={6}
+                    placeholder="Enter 6-digit OTP"
+                    placeholderTextColor="#9BA59E"
+                    value={otpCode}
+                    onChangeText={(txt) =>
+                      setOtpCode(String(txt || '').replace(/\D/g, '').slice(0, 6))
+                    }
+                  />
+                  <TouchableOpacity
+                    style={[s.phoneOtpConfirmBtn, otpLoading && { opacity: 0.6 }]}
+                    disabled={otpLoading}
+                    onPress={handleConfirmPhoneOtp}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={s.phoneOtpBtnText}>
+                      {otpLoading ? 'Verifying...' : 'Verify & Confirm'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.phoneOtpResendBtn, otpLoading && { opacity: 0.6 }]}
+                    disabled={otpLoading}
+                    onPress={handleSendPhoneOtp}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={s.phoneOtpResendText}>Resend OTP</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
         </View>
       </View>
 
@@ -1197,7 +1446,7 @@ export default function SellerProfileView({
             <Text style={s.regLabel}>State</Text>
             <View style={s.regReadBox}>
               <Text style={s.regReadText} numberOfLines={1}>
-                {form.state || 'Tamil Nadu'}
+                {form.state || '—'}
               </Text>
             </View>
           </View>
@@ -1556,6 +1805,111 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#1D7446',
+  },
+  verifyPhonePillBtn: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.4)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  verifyPhonePillText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  phoneOtpCard: {
+    marginTop: 4,
+    padding: 13,
+    borderRadius: 14,
+    backgroundColor: '#F4FAF0',
+    borderWidth: 1,
+    borderColor: '#C8E3B8',
+    gap: 8,
+  },
+  phoneOtpTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#0B3C26',
+  },
+  phoneOtpSub: {
+    fontSize: 11,
+    color: '#4E6D45',
+    lineHeight: 16,
+  },
+  phoneOtpErrBox: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  phoneOtpErrText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#B91C1C',
+  },
+  phoneOtpMsgBox: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#B7DB9E',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  phoneOtpMsgText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#11472C',
+  },
+  phoneOtpInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  phoneOtpVerifyRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  phoneOtpResendBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#C8E3B8',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneOtpResendText: {
+    color: '#11472C',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  phoneOtpSendBtn: {
+    backgroundColor: '#11472C',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneOtpConfirmBtn: {
+    backgroundColor: '#1B5E3A',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneOtpBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   regReadBox: {
     flexDirection: 'row',
