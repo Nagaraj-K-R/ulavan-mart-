@@ -10,8 +10,15 @@ import { getSellerCategories } from "./categoryStorage";
 /**
  * Fetch complete dashboard overview for the authenticated seller strictly from backend
  */
-export async function getSellerDashboardData() {
-  const res = await apiFetch("/api/v1/seller/dashboard", { method: "GET" });
+export async function getSellerDashboardData(range = "7D") {
+  const safeRange = ["1D", "7D", "30D"].includes(String(range).toUpperCase())
+    ? String(range).toUpperCase()
+    : "7D";
+  const tzOffset = typeof Date !== "undefined" ? new Date().getTimezoneOffset() : -330;
+  const res = await apiFetch(
+    `/api/v1/seller/dashboard?range=${encodeURIComponent(safeRange)}&tzOffset=${encodeURIComponent(tzOffset)}`,
+    { method: "GET" }
+  );
   return res;
 }
 

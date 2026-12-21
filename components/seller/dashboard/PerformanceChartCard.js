@@ -14,13 +14,44 @@ function parseItemDate(item) {
   return Number.isNaN(dt.getTime()) ? null : dt;
 }
 
-function buildSellerSeries(products = [], enquiries = [], range = "7D", anchorTimeMs = null) {
+const CHART_RANGES = ["1D", "7D", "30D"];
+
+function formatHourBucketLabel(date) {
+  const h = date.getHours();
+  if (h === 0) return "12am";
+  if (h === 12) return "12pm";
+  return h < 12 ? `${h}am` : `${h - 12}pm`;
+}
+
+function buildSellerSeries(
+  products = [],
+  enquiries = [],
+  range = "7D",
+  anchorTimeMs = null,
+  dashboardData = null
+) {
+  const backendSeries = dashboardData?.analytics?.[range];
+  if (
+    Array.isArray(backendSeries) &&
+    backendSeries.length > 0 &&
+    products.length === 0 &&
+    enquiries.length === 0
+  ) {
+    return backendSeries.map((pt, idx) => ({
+      label: pt.label || `${idx + 1}`,
+      start: Number(pt.start || 0),
+      end: Number(pt.end || 0),
+      listings: Number(pt.listings || 0),
+      enquiries: Number(pt.enquiries || 0),
+    }));
+  }
+
   if (!anchorTimeMs) {
     const fallbackLabels =
-      range === "30D"
-        ? ["Wk 1", "Wk 2", "Wk 3", "Wk 4"]
-        : range === "12M"
-          ? ["M1", "M2", "M3", "M4", "M5", "M6"]
+      range === "1D"
+        ? ["-20h", "-16h", "-12h", "-8h", "-4h", "Now"]
+        : range === "30D"
+          ? ["Wk 1", "Wk 2", "Wk 3", "This Wk"]
           : ["D1", "D2", "D3", "D4", "D5", "D6", "Today"];
     return fallbackLabels.map((label) => ({
       label,
@@ -34,7 +65,25 @@ function buildSellerSeries(products = [], enquiries = [], range = "7D", anchorTi
   const now = new Date(anchorTimeMs);
   const buckets = [];
 
-  if (range === "7D") {
+  if (range === "1D") {
+    const HOUR_MS = 60 * 60 * 1000;
+    const alignedEnd = new Date(now);
+    alignedEnd.setMinutes(0, 0, 0);
+    alignedEnd.setTime(alignedEnd.getTime() + HOUR_MS);
+
+    for (let slot = 5; slot >= 0; slot--) {
+      const endMs = alignedEnd.getTime() - slot * 4 * HOUR_MS;
+      const startMs = endMs - 4 * HOUR_MS;
+      const endDt = new Date(endMs);
+      buckets.push({
+        label: slot === 0 ? "Now" : formatHourBucketLabel(endDt),
+        start: startMs,
+        end: endMs,
+        listings: 0,
+        enquiries: 0,
+      });
+    }
+  } else if (range === "7D") {
     for (let offset = 6; offset >= 0; offset--) {
       const d = new Date(now);
       d.setHours(0, 0, 0, 0);
@@ -49,28 +98,22 @@ function buildSellerSeries(products = [], enquiries = [], range = "7D", anchorTi
         enquiries: 0,
       });
     }
-  } else if (range === "30D") {
-    for (let w = 3; w >= 0; w--) {
-      const endD = new Date(now);
-      endD.setHours(23, 59, 59, 999);
-      endD.setDate(endD.getDate() - w * 7);
-      const startD = new Date(endD);
-      startD.setHours(0, 0, 0, 0);
-      startD.setDate(startD.getDate() - 6);
-      buckets.push({
-        label: w === 0 ? "This Wk" : `${w * 7}d ago`,
-        start: startD.getTime(),
-        end: endD.getTime() + 1,
-        listings: 0,
-        enquiries: 0,
-      });
-    }
   } else {
-    for (let m = 5; m >= 0; m--) {
-      const startD = new Date(now.getFullYear(), now.getMonth() - m, 1);
-      const endD = new Date(now.getFullYear(), now.getMonth() - m + 1, 1);
+    const windowSpecs = [
+      { label: "Wk 1", startOffset: 29, endOffset: 21 },
+      { label: "Wk 2", startOffset: 20, endOffset: 14 },
+      { label: "Wk 3", startOffset: 13, endOffset: 7 },
+      { label: "This Wk", startOffset: 6, endOffset: 0 },
+    ];
+    for (const w of windowSpecs) {
+      const startD = new Date(now);
+      startD.setHours(0, 0, 0, 0);
+      startD.setDate(startD.getDate() - w.startOffset);
+      const endD = new Date(now);
+      endD.setHours(0, 0, 0, 0);
+      endD.setDate(endD.getDate() - (w.endOffset - 1));
       buckets.push({
-        label: startD.toLocaleDateString("en-IN", { month: "short" }),
+        label: w.label,
         start: startD.getTime(),
         end: endD.getTime(),
         listings: 0,
@@ -81,25 +124,21 @@ function buildSellerSeries(products = [], enquiries = [], range = "7D", anchorTi
 
   for (const p of products) {
     const dt = parseItemDate(p);
-    const ts = dt ? dt.getTime() : buckets[buckets.length - 1].start;
+    if (!dt) continue;
+    const ts = dt.getTime();
     const match = buckets.find((b) => ts >= b.start && ts < b.end);
     if (match) {
       match.listings += 1;
-    } else if (ts < buckets[0].start) {
-      buckets[0].listings += 1;
-    } else {
-      buckets[buckets.length - 1].listings += 1;
     }
   }
 
   for (const e of enquiries) {
     const dt = parseItemDate(e);
-    const ts = dt ? dt.getTime() : buckets[buckets.length - 1].start;
+    if (!dt) continue;
+    const ts = dt.getTime();
     const match = buckets.find((b) => ts >= b.start && ts < b.end);
     if (match) {
       match.enquiries += 1;
-    } else if (ts >= buckets[buckets.length - 1].start) {
-      buckets[buckets.length - 1].enquiries += 1;
     }
   }
 
@@ -109,14 +148,15 @@ function buildSellerSeries(products = [], enquiries = [], range = "7D", anchorTi
 export default function PerformanceChartCard({
   products = [],
   enquiries = [],
+  dashboardData = null,
   anchorTimeMs = null,
 }) {
   const [range, setRange] = useState("7D");
   const [hoveredIdx, setHoveredIdx] = useState(null);
 
   const buckets = useMemo(
-    () => buildSellerSeries(products, enquiries, range, anchorTimeMs),
-    [products, enquiries, range, anchorTimeMs]
+    () => buildSellerSeries(products, enquiries, range, anchorTimeMs, dashboardData),
+    [products, enquiries, range, anchorTimeMs, dashboardData]
   );
 
   const totalListings = products.length;
@@ -194,7 +234,7 @@ export default function PerformanceChartCard({
 
         {/* Range Switcher */}
         <div className="inline-flex items-center p-1 rounded-xl bg-[#F2F7E6] border border-[#DCE8C6]">
-          {["7D", "30D", "12M"].map((r) => (
+          {CHART_RANGES.map((r) => (
             <button
               key={r}
               type="button"
