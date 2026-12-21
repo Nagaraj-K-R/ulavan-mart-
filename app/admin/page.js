@@ -78,8 +78,24 @@ import SettingsTab from "@/components/admin/tabs/SettingsTab";
 
 function AdminPortalContent() {
   const searchParams = useSearchParams();
-  const initialTab = searchParams.get("tab") || "dashboard";
+  const validTabIds = ADMIN_NAV_ITEMS.map((item) => item.id);
+  const urlTab = searchParams.get("tab");
+  const initialTab = urlTab && validTabIds.includes(urlTab) ? urlTab : "dashboard";
   const [activeTab, setActiveTab] = useState(initialTab);
+
+  const handleTabChange = (nextTab) => {
+    const resolvedTab = validTabIds.includes(nextTab) ? nextTab : "dashboard";
+    setActiveTab(resolvedTab);
+    if (typeof window !== "undefined") {
+      const nextUrl =
+        resolvedTab === "dashboard"
+          ? "/admin"
+          : `/admin?tab=${encodeURIComponent(resolvedTab)}`;
+      if (window.location.pathname + window.location.search !== nextUrl) {
+        window.history.replaceState(null, "", nextUrl);
+      }
+    }
+  };
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
 
@@ -284,7 +300,7 @@ function AdminPortalContent() {
       {/* Desktop & Mobile Navigation Sidebar */}
       <AdminSidebar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleTabChange}
         isMobileOpen={isMobileOpen}
         setIsMobileOpen={setIsMobileOpen}
       />
@@ -301,7 +317,7 @@ function AdminPortalContent() {
           {activeTab === "dashboard" && (
             <DashboardTab
               stats={stats}
-              onNavigateTab={setActiveTab}
+              onNavigateTab={handleTabChange}
               onNotify={showToast}
             />
           )}
