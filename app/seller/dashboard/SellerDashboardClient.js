@@ -8,7 +8,7 @@ import ActivityAndReadinessPanel from "@/components/seller/dashboard/ActivityAnd
 import { useSessionUser } from "@/services/sessionAuth";
 import { getSellerProducts } from "@/services/productApi";
 import { getSellerEnquiries } from "@/services/enquiryApi";
-import { getDynamicSellerProfile } from "@/services/sellerApi";
+import { getDynamicSellerProfile, getSellerDashboardData } from "@/services/sellerApi";
 import { formatTitleCase } from "@/utils/textFormat";
 
 export default function SellerDashboardClient() {
@@ -19,15 +19,17 @@ export default function SellerDashboardClient() {
   );
   const [products, setProducts] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
+  const [dashboardData, setDashboardData] = useState(null);
   const [loadedAt, setLoadedAt] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
     async function loadDashboardData() {
       const sellerId = sessionUser?.id || sessionUser?.userId || profile?.id;
-      const [productsResult, enquiriesResult] = await Promise.allSettled([
+      const [productsResult, enquiriesResult, dashResult] = await Promise.allSettled([
         getSellerProducts(),
         getSellerEnquiries(sellerId),
+        getSellerDashboardData("7D"),
       ]);
 
       if (!isMounted) return;
@@ -48,6 +50,14 @@ export default function SellerDashboardClient() {
         Array.isArray(enquiriesResult.value.data)
       ) {
         setEnquiries(enquiriesResult.value.data);
+      }
+
+      if (
+        dashResult.status === "fulfilled" &&
+        dashResult.value?.success &&
+        dashResult.value?.data
+      ) {
+        setDashboardData(dashResult.value.data);
       }
     }
 
@@ -131,6 +141,7 @@ export default function SellerDashboardClient() {
           <PerformanceChartCard
             products={products}
             enquiries={enquiries}
+            dashboardData={dashboardData}
             anchorTimeMs={loadedAt}
           />
           <ProductStatusGrid products={products} />

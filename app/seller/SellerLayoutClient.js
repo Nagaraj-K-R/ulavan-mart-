@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import SellerTopNav from "@/components/seller/layout/SellerTopNav";
+import SellerPreOnboardNav from "@/components/seller/layout/SellerPreOnboardNav";
 import { SellerProvider } from "@/components/seller/layout/SellerContext";
 import { useSessionUser, getSellerVerificationState } from "@/services/sessionAuth";
 import { getDynamicSellerProfile } from "@/services/sellerApi";
@@ -164,6 +165,7 @@ function SellerLayoutShell({ children }) {
   if (isSellerHome && !verification.isActiveSeller) {
     return (
       <div className="seller-portal-root min-h-screen text-[#152B1E] flex flex-col overflow-x-clip bg-[#fbfaef]">
+        <SellerPreOnboardNav verification={verification} />
         <main className="flex-1 w-full min-w-0">{children}</main>
       </div>
     );

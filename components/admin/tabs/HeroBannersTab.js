@@ -109,16 +109,27 @@ export default function HeroBannersTab({ onNotify }) {
     setPageTheme(nextTheme);
     setSavingOrder(true);
     try {
-      const uiRes = await fetch("/api/hero-ui-config", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slideOrder: nextKeys }),
-      });
-      const uiData = await uiRes.json();
-      if (!uiRes.ok || !uiData?.success) throw new Error(uiData?.message || "Failed to save slide order");
+      const [themeRes, uiRes] = await Promise.all([
+        fetch("/api/v1/admin/hero-banners/page-theme", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slideOrder: nextKeys }),
+        }),
+        fetch("/api/hero-ui-config", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slideOrder: nextKeys }),
+        }).catch(() => null),
+      ]);
+      const themeData = await themeRes.json();
+      const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
+      if (!themeRes.ok || !themeData?.success) {
+        throw new Error(themeData?.message || uiData?.message || "Failed to save slide order");
+      }
       setPageTheme((prev) => ({
         ...prev,
-        slideOrder: uiData.config?.slideOrder || nextKeys,
+        ...(themeData.pageTheme || {}),
+        slideOrder: themeData.pageTheme?.slideOrder || uiData?.config?.slideOrder || nextKeys,
       }));
       onNotify?.("Hero slide order updated on Buyer Home!");
     } catch (err) {
