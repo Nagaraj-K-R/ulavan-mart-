@@ -41,7 +41,7 @@ app.use((req, res, next) => {
   const requestOrigin = req.headers.origin || '*';
   res.header('Access-Control-Allow-Origin', requestOrigin);
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, x-seller-id, x-user-id, Cache-Control');
   res.header('Access-Control-Allow-Credentials', 'true');
 
   if (req.method === 'OPTIONS') {

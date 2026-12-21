@@ -1,3 +1,6 @@
+import { eq, desc } from 'drizzle-orm';
+import { db } from '../config/db.js';
+import { products as productsTable, enquiries as enquiriesTable } from '../models/schema.js';
 import * as userRepository from '../repositories/user.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
 import * as applicationRepository from '../repositories/application.repository.js';
@@ -368,13 +371,152 @@ export const flattenSellerCategoryDetails = (categoryDetails) => {
   return unpacked;
 };
 
+const MS_PER_HOUR = 60 * 60 * 1000;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
+const DEFAULT_IST_TZ_OFFSET_MINUTES = -330;
+const ALLOWED_DASHBOARD_RANGES = ['1D', '7D', '30D'];
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function normalizeDashboardRange(rawRange) {
+  const upper = String(rawRange || '7D').trim().toUpperCase();
+  return ALLOWED_DASHBOARD_RANGES.includes(upper) ? upper : '7D';
+}
+
+function formatHourLabel(utcHour24) {
+  const h = ((utcHour24 % 24) + 24) % 24;
+  if (h === 0) return '12am';
+  if (h === 12) return '12pm';
+  return h < 12 ? `${h}am` : `${h - 12}pm`;
+}
+
+function buildSellerRangeBuckets(range, nowMs, tzOffsetMinutes = DEFAULT_IST_TZ_OFFSET_MINUTES) {
+  const safeOffset = Number.isFinite(tzOffsetMinutes) ? tzOffsetMinutes : DEFAULT_IST_TZ_OFFSET_MINUTES;
+  // Convert JS getTimezoneOffset() (UTC - local, e.g. -330 for IST) to local shift in ms
+  const localShiftMs = -safeOffset * 60 * 1000;
+  const shiftedNow = new Date(nowMs + localShiftMs);
+
+  if (range === '1D') {
+    // Align end of latest 4-hour bucket to top of next local hour
+    const alignedLocalEnd = Date.UTC(
+      shiftedNow.getUTCFullYear(),
+      shiftedNow.getUTCMonth(),
+      shiftedNow.getUTCDate(),
+      shiftedNow.getUTCHours() + 1,
+      0,
+      0,
+      0
+    );
+    const alignedUtcEnd = alignedLocalEnd - localShiftMs;
+    const buckets = [];
+    for (let slot = 5; slot >= 0; slot--) {
+      const end = alignedUtcEnd - slot * 4 * MS_PER_HOUR;
+      const start = end - 4 * MS_PER_HOUR;
+      const localEndDt = new Date(end + localShiftMs);
+      buckets.push({
+        label: slot === 0 ? 'Now' : formatHourLabel(localEndDt.getUTCHours()),
+        start,
+        end,
+        listings: 0,
+        enquiries: 0,
+        views: 0,
+      });
+    }
+    return buckets;
+  }
+
+  const localTodayStartMs =
+    Date.UTC(
+      shiftedNow.getUTCFullYear(),
+      shiftedNow.getUTCMonth(),
+      shiftedNow.getUTCDate(),
+      0,
+      0,
+      0,
+      0
+    ) - localShiftMs;
+
+  if (range === '30D') {
+    const windowSpecs = [
+      { label: 'Wk 1', startOffset: 29, endOffset: 21 },
+      { label: 'Wk 2', startOffset: 20, endOffset: 14 },
+      { label: 'Wk 3', startOffset: 13, endOffset: 7 },
+      { label: 'This Wk', startOffset: 6, endOffset: 0 },
+    ];
+    return windowSpecs.map((w) => ({
+      label: w.label,
+      start: localTodayStartMs - w.startOffset * MS_PER_DAY,
+      end: localTodayStartMs - (w.endOffset - 1) * MS_PER_DAY,
+      listings: 0,
+      enquiries: 0,
+      views: 0,
+    }));
+  }
+
+  // Default 7D: 7 daily buckets ending Today
+  const buckets = [];
+  for (let offset = 6; offset >= 0; offset--) {
+    const start = localTodayStartMs - offset * MS_PER_DAY;
+    const end = start + MS_PER_DAY;
+    const localDay = new Date(start + localShiftMs);
+    buckets.push({
+      label: offset === 0 ? 'Today' : SHORT_WEEKDAYS[localDay.getUTCDay()],
+      start,
+      end,
+      listings: 0,
+      enquiries: 0,
+      views: 0,
+    });
+  }
+  return buckets;
+}
+
+function buildSellerAnalyticsMap(sellerProducts = [], sellerEnquiries = [], tzOffsetMinutes) {
+  const nowMs = Date.now();
+  const analytics = {};
+
+  for (const r of ALLOWED_DASHBOARD_RANGES) {
+    const buckets = buildSellerRangeBuckets(r, nowMs, tzOffsetMinutes);
+
+    for (const p of sellerProducts) {
+      const ts = new Date(p.createdAt || p.updatedAt || 0).getTime();
+      if (!Number.isFinite(ts) || ts <= 0) continue;
+      const match = buckets.find((b) => ts >= b.start && ts < b.end);
+      if (match) {
+        match.listings += 1;
+        match.views += Number(p.viewsCount || 0);
+      }
+    }
+
+    for (const e of sellerEnquiries) {
+      const ts = new Date(e.createdAt || e.updatedAt || 0).getTime();
+      if (!Number.isFinite(ts) || ts <= 0) continue;
+      const match = buckets.find((b) => ts >= b.start && ts < b.end);
+      if (match) {
+        match.enquiries += 1;
+      }
+    }
+
+    analytics[r] = buckets.map((b) => ({
+      label: b.label,
+      start: b.start,
+      end: b.end,
+      listings: b.listings,
+      enquiries: b.enquiries,
+      views: b.views,
+    }));
+  }
+
+  return analytics;
+}
+
 /**
  * Service: Fetch Seller Dashboard
  * Guard: Requires user.sellerOnboarded === true
  * @param {string} userId
+ * @param {{ range?: string, tzOffset?: number }} [options]
  * @returns {Promise<object>}
  */
-export const getSellerDashboardService = async (userId) => {
+export const getSellerDashboardService = async (userId, options = {}) => {
   if (!userId) {
     const error = new Error('User authentication required.');
     error.statusCode = 401;
@@ -419,7 +561,20 @@ export const getSellerDashboardService = async (userId) => {
     throw error;
   }
 
-  const profile = await profileRepository.findSellerWithCategories(userId);
+  const [profile, sellerProducts, sellerEnquiries] = await Promise.all([
+    profileRepository.findSellerWithCategories(userId),
+    db
+      .select()
+      .from(productsTable)
+      .where(eq(productsTable.sellerId, userId))
+      .orderBy(desc(productsTable.createdAt)),
+    db
+      .select()
+      .from(enquiriesTable)
+      .where(eq(enquiriesTable.sellerId, userId))
+      .orderBy(desc(enquiriesTable.createdAt)),
+  ]);
+
   const unpackedFields = profile ? flattenSellerCategoryDetails(profile.categoryDetails) : {};
   const flattenedProfile = profile
     ? {
@@ -428,6 +583,21 @@ export const getSellerDashboardService = async (userId) => {
         connectedCategories: profile.connectedCategories || [],
       }
     : null;
+
+  const activeRange = normalizeDashboardRange(options?.range);
+  const analytics = buildSellerAnalyticsMap(sellerProducts, sellerEnquiries, options?.tzOffset);
+  const activeBuckets = analytics[activeRange] || analytics['7D'];
+
+  const publishedCount = sellerProducts.filter((p) =>
+    ['PUBLISHED', 'APPROVED', 'ACTIVE', 'LIVE'].includes(String(p.status || '').toUpperCase())
+  ).length;
+  const pendingCount = sellerProducts.filter((p) =>
+    ['SUBMITTED', 'UNDER_REVIEW', 'PENDING_REVIEW'].includes(String(p.status || '').toUpperCase())
+  ).length;
+  const awaitingReplyCount = sellerEnquiries.filter((e) =>
+    ['NEW', 'SENT', 'OPEN', 'PENDING', 'UNREAD'].includes(String(e.status || '').toUpperCase())
+  ).length;
+  const totalViews = sellerProducts.reduce((sum, p) => sum + Number(p.viewsCount || 0), 0);
 
   return {
     success: true,
@@ -440,12 +610,33 @@ export const getSellerDashboardService = async (userId) => {
         sellerOnboarded: true,
       },
       profile: flattenedProfile,
+      activeRange,
+      analytics,
+      rangeSummary: {
+        range: activeRange,
+        listings: activeBuckets.reduce((sum, b) => sum + b.listings, 0),
+        enquiries: activeBuckets.reduce((sum, b) => sum + b.enquiries, 0),
+        views: activeBuckets.reduce((sum, b) => sum + b.views, 0),
+      },
+      stats: {
+        totalProducts: sellerProducts.length,
+        liveCount: publishedCount,
+        pendingCount,
+        totalEnquiries: sellerEnquiries.length,
+        awaitingReply: awaitingReplyCount,
+        totalViews,
+      },
       metrics: {
-        totalListings: 0,
-        activeOrders: 0,
+        totalListings: sellerProducts.length,
+        publishedListings: publishedCount,
+        pendingListings: pendingCount,
+        totalEnquiries: sellerEnquiries.length,
+        awaitingReply: awaitingReplyCount,
+        totalViews,
+        activeOrders: sellerEnquiries.length,
         revenue: 0,
       },
-      listings: [],
+      listings: sellerProducts.slice(0, 20),
     },
   };
 };

@@ -47,6 +47,9 @@ const DEFAULT_PAGE_THEME = {
   bgColor: '#F4FCEB',
   bgGradientEnd: '#E6F6D5',
   bgImageUrl: '',
+  slideOrder: [],
+  headingColor: '#0B311E',
+  accentColor: '#68B82B',
 };
 
 const mapRow = (row) => ({
@@ -258,6 +261,19 @@ export const updateBuyerPageTheme = async (data = {}) => {
     bgGradientEnd:
       data.bgGradientEnd !== undefined ? String(data.bgGradientEnd).trim() || '#E6F6D5' : cur.bgGradientEnd,
     bgImageUrl: data.bgImageUrl !== undefined ? String(data.bgImageUrl).trim() : cur.bgImageUrl,
+    slideOrder: Array.isArray(data.slideOrder)
+      ? data.slideOrder.map((k) => String(k || '').trim()).filter(Boolean)
+      : Array.isArray(cur.slideOrder)
+        ? cur.slideOrder
+        : [],
+    headingColor:
+      data.headingColor !== undefined
+        ? String(data.headingColor).trim() || '#0B311E'
+        : cur.headingColor || '#0B311E',
+    accentColor:
+      data.accentColor !== undefined
+        ? String(data.accentColor).trim() || '#68B82B'
+        : cur.accentColor || '#68B82B',
   };
   await db.execute(sql`
     INSERT INTO public.platform_settings (key, value, updated_at)

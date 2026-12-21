@@ -19,7 +19,16 @@ export const getDashboard = async (req, res) => {
       requireSellerOnboarded: true,
     });
 
-    const result = await onboardingService.getSellerDashboardService(authUser.id);
+    const rangeParam = typeof req.query?.range === 'string' ? req.query.range : '7D';
+    const tzOffsetParam =
+      req.query?.tzOffset !== undefined && req.query?.tzOffset !== ''
+        ? Number(req.query.tzOffset)
+        : undefined;
+
+    const result = await onboardingService.getSellerDashboardService(authUser.id, {
+      range: rangeParam,
+      tzOffset: Number.isFinite(tzOffsetParam) ? tzOffsetParam : undefined,
+    });
     return res.status(200).json(result);
   } catch (err) {
     return res.status(err.statusCode || 500).json({

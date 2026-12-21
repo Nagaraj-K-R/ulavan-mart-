@@ -49,12 +49,64 @@ export const queryClient = postgres(connectionString, {
   prepare: false,
   fetch_types: false,
   ssl: 'require',
-  max: process.env.VERCEL ? 1 : 15,
-  idle_timeout: 20,
-  connect_timeout: 10,
-  keep_alive: 15,
+  max: process.env.VERCEL ? 1 : 10,
+  idle_timeout: 30,
+  connect_timeout: 25,
   max_lifetime: 60 * 5,
 });
+
+const TRANSIENT_PG_CODES = new Set(['08001', '08006', '57P01', '57P02', '57P03']);
+const isTransientPgError = (err) => {
+  if (!err) return false;
+  const code = String(err.code || err.cause?.code || '');
+  if (TRANSIENT_PG_CODES.has(code) || ['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'CONNECT_TIMEOUT', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED'].includes(code)) {
+    return true;
+  }
+  const msg = String(err.message || err.cause?.message || '').toLowerCase();
+  return (
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('connect_timeout') ||
+    msg.includes('connection_ended') ||
+    msg.includes('connection_closed') ||
+    msg.includes('terminated unexpectedly') ||
+    msg.includes('socket') ||
+    msg.includes('connection terminated')
+  );
+};
+
+const origUnsafe = queryClient.unsafe.bind(queryClient);
+queryClient.unsafe = (query, params, queryOptions) => {
+  const execWithRetry = async (useValues) => {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const pending = origUnsafe(query, params, queryOptions);
+        return useValues ? await pending.values() : await pending;
+      } catch (err) {
+        lastErr = err;
+        if (!isTransientPgError(err) || attempt >= 3) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, attempt * 200));
+      }
+    }
+    throw lastErr;
+  };
+
+  let cachedPromise = null;
+  const getPromise = () => {
+    if (!cachedPromise) cachedPromise = execWithRetry(false);
+    return cachedPromise;
+  };
+
+  return {
+    values: () => execWithRetry(true),
+    then: (onFulfilled, onRejected) => getPromise().then(onFulfilled, onRejected),
+    catch: (onRejected) => getPromise().catch(onRejected),
+    finally: (onFinally) => getPromise().finally(onFinally),
+  };
+};
 
 /**
  * 2. Drizzle ORM instance

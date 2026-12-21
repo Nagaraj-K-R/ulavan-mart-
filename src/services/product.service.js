@@ -10,6 +10,39 @@ import * as autoBotService from './autoBot.service.js';
 const IMAGES_BUCKET = 'product_images';
 const CERTIFICATES_BUCKET = 'product_certificates';
 
+async function uploadToSupabaseWithRetry(bucket, storagePath, fileBuffer, contentType, maxAttempts = 3) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const { error } = await supabase.storage
+        .from(bucket)
+        .upload(storagePath, fileBuffer, {
+          contentType,
+          upsert: true,
+        });
+      if (!error) return { error: null };
+      lastError = error;
+      const msg = String(error.message || '').toLowerCase();
+      const isTransient =
+        msg.includes('fetch failed') ||
+        msg.includes('timeout') ||
+        msg.includes('econnreset') ||
+        msg.includes('socket') ||
+        msg.includes('502') ||
+        msg.includes('503') ||
+        msg.includes('504');
+      if (!isTransient || attempt >= maxAttempts) {
+        return { error };
+      }
+    } catch (err) {
+      lastError = { message: err?.message || 'Storage upload failed' };
+      if (attempt >= maxAttempts) return { error: lastError };
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt * 450));
+  }
+  return { error: lastError || { message: 'Storage upload failed' } };
+}
+
 const compactObj = (obj = {}) => {
   const clean = {};
   for (const [k, v] of Object.entries(obj || {})) {
@@ -576,12 +609,12 @@ export const uploadProductImageService = async ({ file, sellerId } = {}) => {
 
   console.log(`[STORAGE] Uploading image to bucket '${IMAGES_BUCKET}': ${storagePath}`);
 
-  const { error: uploadError } = await supabase.storage
-    .from(IMAGES_BUCKET)
-    .upload(storagePath, file.buffer, {
-      contentType: file.mimetype,
-      upsert: true,
-    });
+  const { error: uploadError } = await uploadToSupabaseWithRetry(
+    IMAGES_BUCKET,
+    storagePath,
+    file.buffer,
+    file.mimetype
+  );
 
   if (uploadError) {
     console.error('[STORAGE ERROR]', uploadError.message);
@@ -633,12 +666,12 @@ export const uploadProductCertificateService = async ({ file, sellerId } = {}) =
 
   console.log(`[STORAGE] Uploading certificate to bucket '${CERTIFICATES_BUCKET}': ${storagePath}`);
 
-  const { error: uploadError } = await supabase.storage
-    .from(CERTIFICATES_BUCKET)
-    .upload(storagePath, file.buffer, {
-      contentType: file.mimetype,
-      upsert: true,
-    });
+  const { error: uploadError } = await uploadToSupabaseWithRetry(
+    CERTIFICATES_BUCKET,
+    storagePath,
+    file.buffer,
+    file.mimetype
+  );
 
   if (uploadError) {
     console.error('[STORAGE ERROR]', uploadError.message);
