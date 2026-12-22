@@ -134,7 +134,18 @@ export default function WhyChooseUsSection() {
   return (
     <section ref={sectionRef} className="py-14 sm:py-20 bg-[#F5F5EB] border-b border-gray-200/60 overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+        {/* Mobile-only Heading + Subtitle above image matching img2 */}
+        <div className="lg:hidden space-y-3 mb-7">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight leading-tight">
+            Bringing Agriculture <br />
+            <span className="text-[#729B59]">Closer to Opportunity</span>
+          </h2>
+          <p className="text-sm sm:text-base text-[#263329]/80 leading-relaxed font-normal">
+            A common marketplace designed to connect agricultural producers, suppliers and businesses.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 items-center">
           {/* Left Column: Real Agricultural Image (Slide in from left side + scale 0.94 -> 1) */}
           <div
             className={`lg:col-span-5 relative transform transition-all duration-1050 ease-[cubic-bezier(0.16,1,0.3,1)] ${
@@ -143,12 +154,12 @@ export default function WhyChooseUsSection() {
                 : "opacity-0 -translate-x-8 sm:-translate-x-10 scale-[0.94]"
             }`}
           >
-            <div className="relative mx-auto max-w-md lg:max-w-none">
-              {/* Backing decorative frame */}
-              <div className="absolute -top-4 -left-4 w-full h-full rounded-3xl bg-[#729B59]/20 -z-10" />
+            <div className="relative mx-auto max-w-md lg:max-w-none max-lg:p-2 max-lg:rounded-[28px] max-lg:bg-[#DAE5CF]">
+              {/* Backing decorative frame (desktop only) */}
+              <div className="hidden lg:block absolute -top-4 -left-4 w-full h-full rounded-3xl bg-[#729B59]/20 -z-10" />
 
               {/* Main Photograph: Indian Farmer in Real Lush Green Agricultural Field */}
-              <div className="rounded-3xl overflow-hidden shadow-xl border-4 border-white bg-white aspect-[4/5] relative group">
+              <div className="rounded-3xl overflow-hidden shadow-xl border-4 border-white bg-white aspect-square lg:aspect-[4/5] relative group">
                 <Image
                   src="/images/photographs/coconut-harvest-supplied.png"
                   alt="Worker harvesting coconuts in a coconut plantation"
@@ -179,14 +190,14 @@ export default function WhyChooseUsSection() {
                 : "opacity-0 translate-x-8 sm:translate-x-10"
             }`}
           >
-            {/* Main Heading */}
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#174B35] tracking-tight leading-tight">
+            {/* Main Heading (desktop only; mobile renders above image) */}
+            <h2 className="hidden lg:block text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#174B35] tracking-tight leading-tight">
               Bringing Agriculture <br className="hidden sm:inline" />
               <span className="text-[#729B59]">Closer to Opportunity</span>
             </h2>
 
-            {/* Supporting Description */}
-            <p className="text-base sm:text-lg text-[#263329]/80 leading-relaxed font-normal">
+            {/* Supporting Description (desktop only; mobile renders above image) */}
+            <p className="hidden lg:block text-base sm:text-lg text-[#263329]/80 leading-relaxed font-normal">
               A common marketplace designed to connect agricultural producers, suppliers and businesses.
             </p>
 

@@ -195,5 +195,11 @@
 .audience-copy .audience-action { margin-top:16px; }
 @media(max-width:600px) {
  .audience-row .audience-copy { padding:22px; border-radius:18px; }
- .audience-photo-caption-mob { display:inline-block; bottom:2px; padding:11px 28px; min-width:165px; text-align:center; z-index:3; box-shadow:0 2px 6px #174b3518; }
+ .audience-photo-caption-mob { display:inline-block; left:49%; bottom:18%; padding:9px 22px; min-width:148px; text-align:center; z-index:3; box-shadow:0 2px 6px #174b3518; }
 }
+
+.audience-art.audience-clean-art { padding:10px; }
+.audience-circle-clean { border:6px solid #EFEFE6; box-shadow:0 12px 30px #174b3512; }
+.audience-circle-clean img { transform:scale(1.24); object-position:center 46% !important; }
+.audience-row:hover .audience-circle-clean img { transform:scale(1.28); }
+.audience-clean-art .audience-photo-caption { bottom:2px; padding:10px 22px; z-index:3; }

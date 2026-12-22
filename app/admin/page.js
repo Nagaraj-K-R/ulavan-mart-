@@ -121,6 +121,7 @@ function AdminPortalContent() {
             if (Array.isArray(parsed) && parsed.length > 0) {
               const cleaned = parsed.filter(
                 (p) =>
+                  String(p?.status || "").toLowerCase() !== "draft" &&
                   !["PRD-1001", "PRD-1002", "PRD-1003", "PRD-1004"].includes(p?.id) &&
                   p?.seller !== "Kongu Natural Organic Farmers Collective" &&
                   p?.seller !== "Cauvery Delta Direct Paddy Cultivators"
@@ -215,7 +216,9 @@ function AdminPortalContent() {
           productsRes?.data?.products ||
           (Array.isArray(productsRes?.data) ? productsRes.data : null);
         if (productsRes?.success && Array.isArray(rawProds)) {
-          const mappedProds = rawProds.map(mapDbProductToAdminUi);
+          const mappedProds = rawProds
+            .filter((p) => String(p?.status || "").toUpperCase() !== "DRAFT")
+            .map(mapDbProductToAdminUi);
           setProducts(mappedProds);
           try {
             localStorage.setItem("ulavan_admin_products", JSON.stringify(mappedProds));

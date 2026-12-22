@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-const links = [["home", "Home"], ["who-its-for", "Who it’s for"], ["how-it-works", "How it works"], ["plans", "Plans"], ["contact", "Contact Us"]];
+const links = [["home", "Home"], ["about", "About Us"], ["who-its-for", "Who it’s for"], ["how-it-works", "How it works"], ["categories", "Categories"], ["plans", "Plans"]];
 export default function ReferenceNavbar() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("home");

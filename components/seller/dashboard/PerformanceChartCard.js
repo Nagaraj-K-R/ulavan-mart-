@@ -279,20 +279,27 @@ export default function PerformanceChartCard({
 
       {/* Light-Green Theme SVG Chart Canvas */}
       <div className="relative w-full">
-        {hoveredPoint && (
-          <div className="mb-2 inline-flex items-center gap-3 px-3 py-1.5 rounded-lg bg-[#F1F9D8] border border-[#C5E37A] text-xs font-semibold text-[#0B3C26]">
-            <span>{hoveredPoint.label}:</span>
-            <span>{hoveredPoint.listings} listing{hoveredPoint.listings === 1 ? "" : "s"}</span>
-            <span className="text-[#54754B]">&middot;</span>
-            <span>{hoveredPoint.enquiries} enquir{hoveredPoint.enquiries === 1 ? "y" : "ies"}</span>
-          </div>
-        )}
+        <div className="min-h-[32px] mb-2 flex items-center">
+          {hoveredPoint ? (
+            <div className="inline-flex items-center gap-3 px-3 py-1 rounded-lg bg-[#F1F9D8] border border-[#C5E37A] text-xs font-semibold text-[#0B3C26]">
+              <span>{hoveredPoint.label}:</span>
+              <span>{hoveredPoint.listings} listing{hoveredPoint.listings === 1 ? "" : "s"}</span>
+              <span className="text-[#54754B]">&middot;</span>
+              <span>{hoveredPoint.enquiries} enquir{hoveredPoint.enquiries === 1 ? "y" : "ies"}</span>
+            </div>
+          ) : (
+            <span className="text-[11px] font-medium text-[#6B8562]">
+              Hover a point to view daily listings &amp; enquiries
+            </span>
+          )}
+        </div>
 
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-44 sm:h-48 overflow-visible"
           role="img"
           aria-label="Storefront activity chart"
+          onMouseLeave={() => setHoveredIdx(null)}
         >
           <defs>
             <linearGradient id="ulavanLightGreenArea" x1="0" y1="0" x2="0" y2="1">
@@ -368,7 +375,6 @@ export default function PerformanceChartCard({
                   fill="transparent"
                   className="cursor-pointer"
                   onMouseEnter={() => setHoveredIdx(i)}
-                  onMouseLeave={() => setHoveredIdx(null)}
                 />
               </g>
             );

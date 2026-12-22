@@ -531,16 +531,13 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                           ? seller.status
                           : "Pending";
 
-                    const fieldCount = Array.isArray(seller?.submittedUserData) ? seller.submittedUserData.length : 0;
-                    const docCount = Array.isArray(seller?.certifications) ? seller.certifications.length : 0;
-                    const totalInsights = Math.max(1, fieldCount + docCount);
-                    const barWidthPct = Math.min(100, Math.max(22, Math.round((totalInsights / 7) * 100)));
-                    const displayId = seller.sellerCode || (seller.id ? String(seller.id).slice(0, 8).toUpperCase() : "—");
-
                     const attempts = Array.isArray(seller.paymentAttempts) ? seller.paymentAttempts : [];
                     const failedCount = attempts.filter((a) => String(a.status || "").toUpperCase() === "FAILED").length;
                     const isPaid = Boolean(seller.sellerPaid || seller.isPaid);
                     const paidAmt = seller.amount || seller.payment?.amount;
+                    const onboardingStep = isPaid ? 3 : isApproved ? 2 : 1;
+                    const barWidthPct = Math.round((onboardingStep / 3) * 100);
+                    const displayId = seller.sellerCode || (seller.id ? String(seller.id).slice(0, 8).toUpperCase() : "—");
 
                     return (
                       <tr
@@ -663,7 +660,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                               {insight.tone === "pending" && (
                                 <span className="inline-block w-3 h-3 rounded-full border-2 border-amber-500 border-t-transparent animate-spin shrink-0" />
                               )}
-                              <span className="truncate">{totalInsights} {totalInsights === 1 ? "Insight" : "Insights"}</span>
+                              <span className="truncate">Step {onboardingStep} / 3</span>
                             </div>
 
                             <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">

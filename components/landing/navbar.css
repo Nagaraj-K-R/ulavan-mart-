@@ -53,13 +53,14 @@
  .reference-home .reference-nav { min-height:68px; padding:0 20px; }
  .reference-home .reference-brand { font-size:21px; }
  .reference-home .reference-toggle { display:flex; align-items:center; gap:12px; min-height:44px; padding:8px 16px; background:#063d22; color:white; border:0; border-radius:25px; cursor:pointer; }
- .reference-home .reference-navigation { display:none; position:absolute; top:78px; left:16px; right:16px; padding:16px; background:#fff; border:1px solid #dce5db; border-radius:22px; box-shadow:0 12px 30px #0002; }
+ .reference-home .reference-navigation { display:none; position:absolute; top:70px; left:0; right:0; padding:14px 16px 18px; background:#fff; border-top:1px solid #e5ece2; border-bottom:1px solid #dce5db; border-left:0; border-right:0; border-radius:0 0 20px 20px; box-shadow:0 14px 32px rgba(6, 61, 34, 0.14); }
  .reference-home .reference-navigation.is-open { display:flex; flex-direction:column; gap:14px; }
- .reference-home .reference-pill { flex-direction:column; align-items:stretch; border-radius:16px; box-shadow:none; }
- .reference-home .reference-pill a { padding:12px 16px; }
- .reference-home .reference-contact { align-self:stretch; }
- .reference-home .reference-auth { display:flex; padding:4px; justify-content:space-between; }
- .reference-home .reference-login { color:#063d22; padding:10px 16px; }
+ .reference-home .reference-pill { flex-direction:column; align-items:stretch; border-radius:16px; padding:10px 8px; gap:4px; box-shadow:none; }
+ .reference-home .reference-pill a { padding:11px 16px; font-size:14.5px; border-radius:10px; }
+ .reference-home .reference-auth { display:grid; grid-template-columns:1fr 1.35fr; gap:10px; padding:0; align-items:stretch; }
+ .reference-home .reference-login { display:flex; align-items:center; justify-content:center; color:#063d22; background:#fff; border:1.5px solid #063d22; border-radius:999px; padding:10px 16px; font-size:14.5px; font-weight:700; min-height:46px; }
+ .reference-home .reference-contact { align-self:stretch; justify-content:center; gap:10px; padding:6px 8px 6px 18px; font-size:14.5px; min-height:46px; }
+ .reference-home .reference-contact>span { width:34px; height:34px; }
  .marketplace-footer { flex-direction:column; align-items:flex-start; }
 }
 @media(prefers-reduced-motion:reduce) { .reference-home .reference-header { transition:none; } }
@@ -156,9 +157,9 @@
  .reference-home .reference-nav { min-height:56px; }
  .reference-home .reference-brand { font-size:19px; }
  .reference-home .reference-toggle { padding:8px 14px; font-size:12px; }
- .reference-home .reference-navigation { top:66px; max-height:calc(100svh - 82px); overflow-y:auto; }
- .reference-home .reference-pill a { padding:12px 16px; }
- .reference-home .reference-contact { min-height:44px; }
+ .reference-home .reference-navigation { top:66px; max-height:calc(100svh - 76px); overflow-y:auto; }
+ .reference-home .reference-pill a { padding:11px 16px; }
+ .reference-home .reference-contact { min-height:46px; }
 }
 @media(max-width:640px) {
  .marketplace-sections section { padding-top:44px; padding-bottom:44px; }

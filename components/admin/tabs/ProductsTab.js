@@ -82,7 +82,6 @@ export const PRODUCT_STATUS_TABS = [
   "Approved",
   "Published",
   "Paused",
-  "Draft",
   "Rejected",
   "Inactive",
 ];
@@ -177,6 +176,7 @@ export default function ProductsTab({
   ).sort();
 
   const filteredProducts = products.filter((prod) => {
+    if (String(prod?.status || "").toLowerCase() === "draft") return false;
     const q = searchTerm.toLowerCase();
     const matchesSearch =
       prod.title?.toLowerCase().includes(q) ||

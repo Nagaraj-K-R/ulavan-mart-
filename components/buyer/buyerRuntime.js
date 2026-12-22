@@ -3324,30 +3324,73 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       var liveSaved = (S.saved || [])
         .map(function (id) { return P.find(function (p) { return p[0] === id; }); })
         .filter(Boolean);
-      var staticSavedIds = [];
-      try { staticSavedIds = JSON.parse(localStorage.getItem("pibi_saved_ids") || "[]"); } catch (e) {}
-      var staticSaved = [];
-      var totalSaved = liveSaved.length + staticSaved.length;
+      var savedQ = String(window.__SAVED_Q__ || "").trim();
+      var savedCat = String(window.__SAVED_CAT__ || "All");
+      var savedCatSet = {};
+      liveSaved.forEach(function (p) {
+        var cName = CAT[p[2]] || "Agricultural Products";
+        if (cName) savedCatSet[cName] = true;
+      });
+      var savedCats = Object.keys(savedCatSet).sort();
+      if (savedCat !== "All" && !savedCatSet[savedCat]) {
+        savedCat = "All";
+        window.__SAVED_CAT__ = "All";
+      }
+      var buildSavedBodyHtml = function (qText, catVal) {
+        var qLow = String(qText || "").trim().toLowerCase();
+        var filtered = liveSaved.filter(function (p) {
+          var cName = CAT[p[2]] || "Agricultural Products";
+          if (catVal && catVal !== "All" && cName !== catVal) return false;
+          if (qLow) {
+            var titleStr = String(p[1] || "").toLowerCase();
+            var sellerInfo = (typeof SEL !== "undefined" && SEL[p[3]]) || [];
+            var sellerStr = String(sellerInfo[0] || "").toLowerCase();
+            if (titleStr.indexOf(qLow) < 0 && sellerStr.indexOf(qLow) < 0 && cName.toLowerCase().indexOf(qLow) < 0) {
+              return false;
+            }
+          }
+          return true;
+        });
+        if (filtered.length > 0) {
+          return '<div class="pibi-products-grid">' + filtered.map(renderPibiLiveProductCard).join("") + '</div>';
+        }
+        return (
+          '<div class="pibi-empty-card">' +
+            '<div style="width:58px;height:58px;margin:0 auto 14px;border-radius:50%;background:#EBF8E1;border:2px solid #9AE060;display:flex;align-items:center;justify-content:center;font-size:26px">🔖</div>' +
+            '<h3 style="margin:0 0 6px;color:#0B311E;font-size:19px;font-weight:800">' + (liveSaved.length > 0 ? "No matching saved items" : "No saved products yet") + '</h3>' +
+            '<p style="margin:0 0 18px;color:#586B5E;font-size:14px">' + (liveSaved.length > 0 ? "Try clearing your search or selecting All Categories." : "Tap the heart or bookmark icon on any product to save it here for quick access.") + '</p>' +
+            '<button type="button" class="btn-primary-green" onclick="go(\'home\')">Browse Products →</button>' +
+          '</div>'
+        );
+      };
+      window.__filterSavedItems = function (qVal, catVal) {
+        if (typeof qVal === "string") window.__SAVED_Q__ = qVal;
+        if (typeof catVal === "string") window.__SAVED_CAT__ = catVal;
+        var gridEl = document.getElementById("pibiSavedGrid");
+        if (gridEl) {
+          gridEl.innerHTML = buildSavedBodyHtml(window.__SAVED_Q__ || "", window.__SAVED_CAT__ || "All");
+        }
+      };
       $("#v").innerHTML =
         '<div class=pbk><button class=bkb onclick="back()" aria-label="Go back">' + ic("back", 20) + '</button><span style="cursor:pointer" onclick="back()">Back</span></div>' +
-        '<div class="pibi-page-head">' +
-          '<div>' +
-            '<h2 style="margin:0;color:#0B311E;font-size:22px;font-weight:800">🌿 Saved Products (' + totalSaved + ')</h2>' +
-            '<p style="margin:4px 0 0;color:#586B5E;font-size:13.5px">Your bookmarked produce, ingredients &amp; verified seller listings.</p>' +
+        '<h2 class="pibi-saved-title">Saved Items</h2>' +
+        '<div class="pibi-saved-bar">' +
+          '<div class="pibi-saved-search">' +
+            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+            '<input id="pibiSavedSearchInput" type="search" value="' + esc(savedQ) + '" placeholder="Search saved items..." oninput="window.__filterSavedItems(this.value, null)" />' +
           '</div>' +
-          '<button type="button" class="btn-primary-green" onclick="go(\'discover\')">Explore Marketplace →</button>' +
+          '<span class="pibi-saved-div" aria-hidden="true"></span>' +
+          '<div class="pibi-saved-cat-wrap">' +
+            '<select id="pibiSavedCatSelect" aria-label="Filter saved items by category" onchange="window.__filterSavedItems(null, this.value)">' +
+              '<option value="All"' + (savedCat === "All" ? " selected" : "") + '>All Categories</option>' +
+              savedCats.map(function (c) {
+                return '<option value="' + esc(c) + '"' + (savedCat === c ? " selected" : "") + '>' + esc(c) + '</option>';
+              }).join("") +
+            '</select>' +
+            '<svg class="pibi-saved-cat-chev" viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true"><path d="M5.5 7.5L10 12L14.5 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</div>' +
         '</div>' +
-        (totalSaved > 0
-          ? '<div class="pibi-products-grid">' +
-              liveSaved.map(renderPibiLiveProductCard).join("") +
-              staticSaved.map(function (x) { return renderPibiStaticCard(x.item, x.idx); }).join("") +
-            '</div>'
-          : '<div class="pibi-empty-card">' +
-              '<div style="width:58px;height:58px;margin:0 auto 14px;border-radius:50%;background:#EBF8E1;border:2px solid #9AE060;display:flex;align-items:center;justify-content:center;font-size:26px">🔖</div>' +
-              '<h3 style="margin:0 0 6px;color:#0B311E;font-size:19px;font-weight:800">No saved products yet</h3>' +
-              '<p style="margin:0 0 18px;color:#586B5E;font-size:14px">Tap the heart or bookmark icon on any product to save it here for quick access.</p>' +
-              '<button type="button" class="btn-primary-green" onclick="go(\'home\')">Browse Products →</button>' +
-            '</div>');
+        '<div id="pibiSavedGrid">' + buildSavedBodyHtml(savedQ, savedCat) + '</div>';
       return;
     }
 
