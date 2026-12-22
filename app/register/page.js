@@ -8,6 +8,18 @@ import FormInput from "@/components/forms/FormInput";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
 import { clearAuthCookies } from "@/services/sessionAuth";
 
+function PasswordEyeIcon({ isVisible }) {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+      {isVisible && (
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 3l18 18" />
+      )}
+    </svg>
+  );
+}
+
 export default function BasicRegistrationPage() {
   const router = useRouter();
 
@@ -345,6 +357,12 @@ export default function BasicRegistrationPage() {
     }>
             <div className="login-header mb-6">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#e0f8cf] text-[#104b2e] text-xs sm:text-sm font-bold uppercase mb-3">
+                <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <line x1="19" y1="8" x2="19" y2="14" />
+                  <line x1="22" y1="11" x2="16" y2="11" />
+                </svg>
                 <span>Account Registration</span>
               </div>
               <h1 id="register-title" className="text-3xl sm:text-4xl font-extrabold text-[#104b32] tracking-tight">
@@ -374,6 +392,12 @@ export default function BasicRegistrationPage() {
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                   placeholder="e.g. Ramesh Kumar"
+                  icon={
+                    <svg aria-hidden="true" className="w-[1.2rem] h-[1.2rem] text-[#104b32]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="12" cy="8" r="4" />
+                      <path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" />
+                    </svg>
+                  }
                   required
                 />
               </div>
@@ -388,6 +412,12 @@ export default function BasicRegistrationPage() {
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   placeholder="ramesh@example.com"
+                  icon={
+                    <svg aria-hidden="true" className="w-[1.2rem] h-[1.2rem] text-[#104b32]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <path d="m3 7 9 6 9-6" />
+                    </svg>
+                  }
                   required
                 />
               </div>
@@ -398,7 +428,10 @@ export default function BasicRegistrationPage() {
                   Mobile Number (10 Digits) <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-xs font-bold text-gray-400 pointer-events-none">
+                  <svg aria-hidden="true" className="login-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+                  </svg>
+                  <span className="absolute inset-y-0 left-10 flex items-center text-xs font-bold text-gray-500 pointer-events-none">
                     +91
                   </span>
                   <input
@@ -407,7 +440,8 @@ export default function BasicRegistrationPage() {
                     value={formData.mobile}
                     onChange={(e) => setFormData({ ...formData, mobile: e.target.value.replace(/\D/g, "") })}
                     placeholder="9876543210"
-                    className="w-full pl-12 pr-4 py-2.5 sm:py-3 rounded-xl border border-[#d5ddeb] bg-[#e8effc] focus:outline-none focus:ring-2 focus:ring-[#174B35] text-sm text-gray-900"
+                    style={{ paddingLeft: "4.5rem" }}
+                    className="w-full pr-4 py-2.5 sm:py-3 rounded-xl border border-[#d5ddeb] bg-[#e8effc] focus:outline-none focus:ring-2 focus:ring-[#174B35] text-sm text-gray-900"
                     required
                   />
                 </div>
@@ -420,13 +454,17 @@ export default function BasicRegistrationPage() {
                     Password <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
+                    <svg aria-hidden="true" className="login-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="5" y="10" width="14" height="11" rx="2" />
+                      <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+                    </svg>
                     <input
                       id="password"
                       type={showPassword ? "text" : "password"}
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                       placeholder="Min 8 characters"
-                      className="w-full pl-4 pr-11 py-2.5 sm:py-3 rounded-xl border border-[#d5ddeb] bg-[#e8effc] focus:outline-none focus:ring-2 focus:ring-[#174B35] text-sm text-gray-900"
+                      className="w-full pl-11 pr-11 py-2.5 sm:py-3 rounded-xl border border-[#d5ddeb] bg-[#e8effc] focus:outline-none focus:ring-2 focus:ring-[#174B35] text-sm text-gray-900"
                       required
                     />
                     <button
@@ -435,16 +473,7 @@ export default function BasicRegistrationPage() {
                       className="absolute inset-y-0 right-0 px-3.5 flex items-center text-[#174B35] hover:text-emerald-800 cursor-pointer"
                       aria-label={showPassword ? "Hide password" : "Show password"}
                     >
-                      {showPassword ? (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
-                        </svg>
-                      ) : (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
-                      )}
+                      <PasswordEyeIcon isVisible={showPassword} />
                     </button>
                   </div>
                 </div>
@@ -454,13 +483,17 @@ export default function BasicRegistrationPage() {
                     Confirm Password <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
+                    <svg aria-hidden="true" className="login-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="5" y="10" width="14" height="11" rx="2" />
+                      <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+                    </svg>
                     <input
                       id="confirmPassword"
                       type={showConfirmPassword ? "text" : "password"}
                       value={formData.confirmPassword}
                       onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
                       placeholder="Re-enter password"
-                      className="w-full pl-4 pr-11 py-2.5 sm:py-3 rounded-xl border border-[#d5ddeb] bg-[#e8effc] focus:outline-none focus:ring-2 focus:ring-[#174B35] text-sm text-gray-900"
+                      className="w-full pl-11 pr-11 py-2.5 sm:py-3 rounded-xl border border-[#d5ddeb] bg-[#e8effc] focus:outline-none focus:ring-2 focus:ring-[#174B35] text-sm text-gray-900"
                       required
                     />
                     <button
@@ -469,16 +502,7 @@ export default function BasicRegistrationPage() {
                       className="absolute inset-y-0 right-0 px-3.5 flex items-center text-[#174B35] hover:text-emerald-800 cursor-pointer"
                       aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
                     >
-                      {showConfirmPassword ? (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
-                        </svg>
-                      ) : (
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
-                      )}
+                      <PasswordEyeIcon isVisible={showConfirmPassword} />
                     </button>
                   </div>
                 </div>
