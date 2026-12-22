@@ -65,7 +65,13 @@ export default function SellerPortal({
   onOpenSellerOnboarding,
   onUserUpdated,
 }) {
-  const [activeTab, setActiveTab] = useState('home'); // home | dashboard | products | addProduct | enquiries | subscription | notifications | profile
+  const [activeTab, setActiveTab] = useState(preOnboardOnly ? 'home' : 'dashboard'); // home | dashboard | products | addProduct | enquiries | subscription | notifications | profile
+
+  useEffect(() => {
+    if (!preOnboardOnly && activeTab === 'home') {
+      setActiveTab('dashboard');
+    }
+  }, [preOnboardOnly]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [productsLoading, setProductsLoading] = useState(false);
@@ -431,13 +437,17 @@ export default function SellerPortal({
   return (
     <View style={s.screen}>
       <SellerTopHeader
+        sellerName={profile.businessName || profile.ownerName || 'Seller'}
         initials={profile.avatarInitials}
+        activeRoute={activeTab}
         enquiryCount={newEnqCount}
         notificationCount={unreadNotifCount}
         enquiries={enquiries}
         notifications={notifications}
         onOpenDrawer={() => setDrawerOpen(true)}
         onNavigate={navigate}
+        onSwitchRole={onNavigateToGetStarted}
+        onLogout={handleLogout}
       />
 
       {activeTab === 'enquiries' ? (
@@ -528,6 +538,7 @@ export default function SellerPortal({
           <SellerProductsView
             products={products}
             profile={profile}
+            token={activeToken}
             categories={categories}
             categoriesLoading={categoriesLoading}
             categoriesError={categoriesError}
@@ -665,6 +676,7 @@ export default function SellerPortal({
           <SellerProfileView
             mode={activeTab}
             profile={profile}
+            products={products}
             user={mergedUser}
             token={activeToken}
             verifyPhonePrompt={verifyPhonePrompt}

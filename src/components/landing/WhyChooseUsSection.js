@@ -86,7 +86,7 @@ export default function WhyChooseUsSection() {
         </View>
       </View>
 
-      {/* 5 Feature Cards Styled Like AboutSection (img3) */}
+      {/* 5 Feature Cards Styled Like AboutSection (img1) */}
       <View style={styles.featuresList}>
         {FEATURES.map((item) => (
           <View
@@ -96,7 +96,12 @@ export default function WhyChooseUsSection() {
               item.isToneGreen ? styles.toneGreen : styles.toneWhite,
             ]}
           >
-            <View style={styles.iconCircle}>
+            <View
+              style={[
+                styles.iconCircle,
+                item.isToneGreen && { backgroundColor: '#F6FBF2' },
+              ]}
+            >
               <Image
                 source={item.iconImage}
                 style={styles.iconImage}
@@ -104,11 +109,10 @@ export default function WhyChooseUsSection() {
               />
             </View>
 
-            <Text style={styles.featureTitle}>
-              <Text style={styles.featureNum}>{item.number}  </Text>
-              {item.title}
-            </Text>
-            <Text style={styles.featureDesc}>{item.description}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.featureTitle}>{item.title}</Text>
+              <Text style={styles.featureDesc}>{item.description}</Text>
+            </View>
           </View>
         ))}
       </View>
@@ -199,7 +203,10 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   featureCard: {
-    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    padding: 18,
     borderRadius: 20,
     borderWidth: 1.5,
   },
@@ -212,23 +219,23 @@ const styles = StyleSheet.create({
     borderColor: '#C1E83C',
   },
   iconCircle: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: 12,
-    backgroundColor: '#E8F0E3',
+    backgroundColor: '#EEF5E8',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginTop: 2,
   },
   iconImage: {
-    width: 26,
-    height: 26,
+    width: 24,
+    height: 24,
   },
   featureTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: '#174B35',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   featureNum: {
     fontSize: 16,

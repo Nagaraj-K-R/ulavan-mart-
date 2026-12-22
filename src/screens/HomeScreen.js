@@ -15,6 +15,7 @@ import BuyerProductDetailModal from '../components/buyer/BuyerProductDetailModal
 import BuyerSavedView from '../components/buyer/BuyerSavedView';
 import {
   BUYER_THEME,
+  doesProductMatchLocations,
   formatDateShort,
   getProductOrigin,
   getProductSellerId,
@@ -96,6 +97,7 @@ export default function HomeScreen({
   const [activeEnquiryId, setActiveEnquiryId] = useState(null);
   const [notifsOpen, setNotifsOpen] = useState(false);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
+  const [accountNavTarget, setAccountNavTarget] = useState(null);
 
   // Razorpay Checkout Orders
   const [topupOrder, setTopupOrder] = useState(null);
@@ -119,7 +121,7 @@ export default function HomeScreen({
       .then((raw) => {
         if (raw) setSeenNotifsMap(JSON.parse(raw));
       })
-      .catch(() => {});
+      .catch(() => { });
 
     AsyncStorage.getItem(BUYER_HOME_CACHE_KEY)
       .then((raw) => {
@@ -141,7 +143,7 @@ export default function HomeScreen({
           setPageTheme((prev) => prev || cached.pageTheme);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const syncBuyerPortalData = useCallback(async () => {
@@ -226,14 +228,6 @@ export default function HomeScreen({
       if (accRes?.success && accRes?.access) setBuyerAccess(accRes.access);
       if (profRes?.success && profRes?.profile) {
         setBuyerProfile(profRes.profile);
-        if (!didApplyDefaultLocRef.current) {
-          didApplyDefaultLocRef.current = true;
-          const profCity = profRes.profile.city || profRes.profile.district;
-          if (profCity) {
-            setSelectedLocations((prev) => (prev.length === 0 ? [profCity] : prev));
-            setSelectedLocation((prev) => (prev === 'All India' ? profCity : prev));
-          }
-        }
       }
       if (payRes?.success && Array.isArray(payRes.payments)) {
         setPaymentHistory(payRes.payments);
@@ -252,7 +246,7 @@ export default function HomeScreen({
             };
             return AsyncStorage.setItem(BUYER_HOME_CACHE_KEY, JSON.stringify(mergedCache));
           })
-          .catch(() => {});
+          .catch(() => { });
       }
 
       // Hydrate live product ratings in throttled batches to avoid mobile network congestion
@@ -304,22 +298,30 @@ export default function HomeScreen({
             setEnquiries(r.enquiries);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }, 5000);
     return () => clearInterval(timer);
   }, [activeTab, selectedProduct, activeToken]);
 
   const approval = resolveRoleApproval(liveUser || user, 'buyer');
 
-  // Derived Buyer Access & Slots
-  const slotsLimit = Number(buyerAccess?.slotsLimit ?? 10);
+  // Derived Buyer Access & Slots (aligned with ulanvanmart_backend /api/v1/buyer/access)
+  const slotsLimit = Number(
+    buyerAccess?.sellerSlotsLimit ?? buyerAccess?.slotsLimit ?? 10
+  );
   const unlockedSellers = useMemo(() => {
+    if (Array.isArray(buyerAccess?.unlockedSellerIds)) {
+      return Array.from(new Set(buyerAccess.unlockedSellerIds.map(String)));
+    }
     const fromAccess = Array.isArray(buyerAccess?.unlockedSellers)
       ? buyerAccess.unlockedSellers
       : [];
     const fromEnqs = enquiries.map((e) => e.sellerId).filter(Boolean);
     return Array.from(new Set([...fromAccess, ...fromEnqs].map(String)));
   }, [buyerAccess, enquiries]);
+  const sellersUsedCount = Number.isFinite(Number(buyerAccess?.usedSlots))
+    ? Math.max(Number(buyerAccess.usedSlots), unlockedSellers.length)
+    : unlockedSellers.length;
 
   const { daysRemaining } = computeRemainingDaysFromDates({
     startDate:
@@ -359,10 +361,10 @@ export default function HomeScreen({
           : norm.includes('reseller') || norm.includes('retail')
             ? 100
             : norm.includes('business') ||
-                norm.includes('wholesale') ||
-                norm.includes('trader') ||
-                norm.includes('bakery') ||
-                norm.includes('hotel')
+              norm.includes('wholesale') ||
+              norm.includes('trader') ||
+              norm.includes('bakery') ||
+              norm.includes('hotel')
               ? 500
               : null;
     return {
@@ -376,6 +378,13 @@ export default function HomeScreen({
 
   // Match web buyerRuntime.js: show all live marketplace products and prompt quantity confirmation when connecting
   const visibleProducts = products;
+
+  const locationFilteredProducts = useMemo(() => {
+    if (!Array.isArray(selectedLocations) || selectedLocations.length === 0) {
+      return visibleProducts;
+    }
+    return visibleProducts.filter((p) => doesProductMatchLocations(p, selectedLocations));
+  }, [visibleProducts, selectedLocations]);
 
   const availableLocations = useMemo(() => {
     return Array.from(new Set(visibleProducts.map(getProductOrigin).filter(Boolean))).sort();
@@ -499,9 +508,61 @@ export default function HomeScreen({
     );
   };
 
+  const handleSellerUnlocked = useCallback(
+    (sellerId, unlockRes) => {
+      const sid = String(sellerId || '').trim();
+      const serverAccess =
+        unlockRes?.data && typeof unlockRes.data === 'object' && Array.isArray(unlockRes.data.unlockedSellerIds)
+          ? unlockRes.data
+          : unlockRes?.raw?.data && typeof unlockRes.raw.data === 'object' && Array.isArray(unlockRes.raw.data.unlockedSellerIds)
+            ? unlockRes.raw.data
+            : null;
+
+      if (serverAccess) {
+        setBuyerAccess(serverAccess);
+      } else if (sid) {
+        setBuyerAccess((prev) => {
+          const base = prev && typeof prev === 'object' ? prev : {};
+          const prevIds = Array.isArray(base.unlockedSellerIds)
+            ? base.unlockedSellerIds
+            : Array.isArray(base.unlockedSellers)
+              ? base.unlockedSellers
+              : [];
+          const nextIds = Array.from(new Set([...prevIds.map(String), sid]));
+          return {
+            ...base,
+            unlockedSellerIds: nextIds,
+            unlockedSellers: nextIds,
+            usedSlots: nextIds.length,
+          };
+        });
+      }
+      syncBuyerPortalData();
+    },
+    [syncBuyerPortalData]
+  );
+
   const handleSubmitEnquiry = async (payload) => {
     const res = await submitBuyerEnquiry(payload, activeToken);
     if (res?.success) {
+      const sid = String(payload?.sellerId || '').trim();
+      if (sid) {
+        setBuyerAccess((prev) => {
+          const base = prev && typeof prev === 'object' ? prev : {};
+          const prevIds = Array.isArray(base.unlockedSellerIds)
+            ? base.unlockedSellerIds
+            : Array.isArray(base.unlockedSellers)
+              ? base.unlockedSellers
+              : [];
+          const nextIds = Array.from(new Set([...prevIds.map(String), sid]));
+          return {
+            ...base,
+            unlockedSellerIds: nextIds,
+            unlockedSellers: nextIds,
+            usedSlots: nextIds.length,
+          };
+        });
+      }
       await syncBuyerPortalData();
       const createdId = res?.data?.id || res?.raw?.data?.id;
       if (createdId) setActiveEnquiryId(createdId);
@@ -528,13 +589,13 @@ export default function HomeScreen({
       nextMap[n.id] = n.sig;
     }
     setSeenNotifsMap(nextMap);
-    await AsyncStorage.setItem(SEEN_NOTIFS_KEY, JSON.stringify(nextMap)).catch(() => {});
+    await AsyncStorage.setItem(SEEN_NOTIFS_KEY, JSON.stringify(nextMap)).catch(() => { });
   };
 
   const handleOpenNotification = async (notif) => {
     const nextMap = { ...seenNotifsMap, [notif.id]: notif.sig };
     setSeenNotifsMap(nextMap);
-    AsyncStorage.setItem(SEEN_NOTIFS_KEY, JSON.stringify(nextMap)).catch(() => {});
+    AsyncStorage.setItem(SEEN_NOTIFS_KEY, JSON.stringify(nextMap)).catch(() => { });
     setNotifsOpen(false);
     setActiveEnquiryId(notif.id);
     setActiveTab('enquiries');
@@ -579,9 +640,35 @@ export default function HomeScreen({
     <View style={styles.safeArea}>
       <BuyerHeader
         preOnboardOnly={preOnboardOnly}
+        activeTab={activeTab}
+        userName={buyerProfile?.businessName || liveUser?.name || user?.name || ''}
+        userCity={buyerProfile?.district || buyerProfile?.city || ''}
+        sellersUsedCount={sellersUsedCount}
+        slotsLimit={slotsLimit}
         selectedLocation={selectedLocation}
         selectedLocations={selectedLocations}
         availableLocations={availableLocations}
+        categories={categories}
+        products={visibleProducts}
+        onSelectSearchCategory={(catName) => {
+          setSelectedCategory(catName);
+          setActiveTab('discover');
+        }}
+        onSelectSearchProduct={(prod) => {
+          setSelectedProduct(prod);
+          if (prod?.id) {
+            setProducts((prev) =>
+              prev.map((p) =>
+                p.id === prod.id ? { ...p, viewsCount: Number(p.viewsCount || 0) + 1 } : p
+              )
+            );
+            trackProductView(prod.id, activeToken);
+          }
+        }}
+        onSubmitSearchQuery={(q) => {
+          setSearchQuery(q);
+          setActiveTab('discover');
+        }}
         onApplyLocations={(locs) => {
           setSelectedLocations(locs);
           setSelectedLocation(
@@ -611,6 +698,20 @@ export default function HomeScreen({
           setActiveTab('discover');
           setSearchFocusTick((n) => n + 1);
         }}
+        onPressAccount={() => setActiveTab('account')}
+        onSelectProfileOption={(optKey) => {
+          const tick = Date.now();
+          if (optKey === 'profile') {
+            setAccountNavTarget({ subTab: 'details', infoModal: null, tick });
+          } else if (optKey === 'plan') {
+            setAccountNavTarget({ subTab: 'plan', infoModal: null, tick });
+          } else if (optKey === 'terms') {
+            setAccountNavTarget({ subTab: 'terms', infoModal: null, tick });
+          } else if (optKey === 'help') {
+            setAccountNavTarget({ subTab: 'help', infoModal: null, tick });
+          }
+          setActiveTab('account');
+        }}
         onPressGetStarted={handleStartBuyerOnboarding}
         onPressLogout={handleLogoutPress}
         onLongPressLogo={() => setShowConfigModal(true)}
@@ -620,7 +721,7 @@ export default function HomeScreen({
         {activeTab === 'home' && (
           <BuyerHomeView
             preOnboardOnly={preOnboardOnly}
-            products={visibleProducts}
+            products={locationFilteredProducts}
             categories={categories}
             savedProductIds={savedProductIds}
             ratingsMap={ratingsMap}
@@ -628,7 +729,7 @@ export default function HomeScreen({
             defaultSlides={defaultSlides}
             pageTheme={pageTheme}
             planPrices={livePlanPrices}
-            sellersUsedCount={unlockedSellers.length}
+            sellersUsedCount={sellersUsedCount}
             slotsLimit={slotsLimit}
             isExpired={isExpired}
             refreshing={refreshing}
@@ -736,6 +837,7 @@ export default function HomeScreen({
           <BuyerSavedView
             products={products}
             savedProductIds={savedProductIds}
+            categories={categories}
             ratingsMap={ratingsMap}
             refreshing={refreshing}
             onRefresh={syncBuyerPortalData}
@@ -751,10 +853,7 @@ export default function HomeScreen({
               }
             }}
             onToggleSave={handleToggleSave}
-            onOpenDiscover={() => setActiveTab('discover')}
             onOpenHome={() => setActiveTab('home')}
-            onOpenEnquiries={() => setActiveTab('enquiries')}
-            onOpenPlan={() => setActiveTab('account')}
           />
         )}
 
@@ -780,13 +879,16 @@ export default function HomeScreen({
             user={liveUser || user}
             buyerProfile={buyerProfile}
             planPrices={livePlanPrices}
-            sellersUsedCount={unlockedSellers.length}
+            sellersUsedCount={sellersUsedCount}
             slotsLimit={slotsLimit}
             daysRemaining={daysRemaining}
             isExpired={isExpired}
+            planExpiresAt={buyerAccess?.planExpiresAt || liveUser?.buyerPlanExpiresAt || null}
             paymentHistory={paymentHistory}
             refreshing={refreshing}
             onRefresh={syncBuyerPortalData}
+            onBack={() => setActiveTab('home')}
+            onOpenSaved={() => setActiveTab('saved')}
             onSaveProfile={handleSaveProfile}
             onPressAddSellers={handleStartAddSellers}
             onPressRenewPlan={handleStartRenewPlan}
@@ -794,6 +896,7 @@ export default function HomeScreen({
             onOpenServerConfig={() => setShowConfigModal(true)}
             onSwitchToSeller={onNavigateToGetStarted}
             onLogout={handleLogoutPress}
+            requestedSection={accountNavTarget}
           />
         )}
       </View>
@@ -828,7 +931,7 @@ export default function HomeScreen({
         hasEnquiry={Boolean(selectedProductEnquiry)}
         hasReviewAccess={hasReviewAccessFromEnquiry(selectedProductEnquiry)}
         contactedSellerIds={unlockedSellers}
-        sellersUsedCount={unlockedSellers.length}
+        sellersUsedCount={sellersUsedCount}
         slotsLimit={slotsLimit}
         isExpired={isExpired}
         defaultDeliveryLocation={selectedLocation !== 'All India' ? selectedLocation : ''}
@@ -842,6 +945,7 @@ export default function HomeScreen({
           setActiveTab('enquiries');
         }}
         onSubmitEnquiry={handleSubmitEnquiry}
+        onSellerUnlocked={handleSellerUnlocked}
         onPressAddSellers={handleStartAddSellers}
         onPressRenewPlan={handleStartRenewPlan}
         onPressStartOnboarding={handleStartBuyerOnboarding}

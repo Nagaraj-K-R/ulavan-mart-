@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,6 +11,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { fetchProductReviews } from '../../services/sellerPortalApi';
+import { getSessionCache } from '../../services/authService';
 import {
   OptionPickerModal,
   SELLER_CREAM,
@@ -40,6 +42,13 @@ const STAGE_STATUS_MAP = {
   'Inactive / Issues': ['Inactive', 'Rejected', 'Expired / Unavailable'],
 };
 
+const SORT_OPTIONS = [
+  'Latest First',
+  'Oldest First',
+  'Name (A–Z)',
+  'Name (Z–A)',
+];
+
 const AVAILABILITY_OPTIONS = [
   'All',
   'Available',
@@ -50,6 +59,7 @@ const AVAILABILITY_OPTIONS = [
 export default function SellerProductsView({
   products = [],
   profile = null,
+  token = '',
   categories = [],
   categoriesLoading = false,
   categoriesError = '',
@@ -67,8 +77,51 @@ export default function SellerProductsView({
   const [categoryFilter, setCategoryFilter] = useState('All categories');
   const [statusFilter, setStatusFilter] = useState(initialStatusFilter || 'All statuses');
   const [availabilityFilter, setAvailabilityFilter] = useState('All');
-  const [pickerType, setPickerType] = useState(null); // 'category' | 'status' | 'availability'
+  const [activeSubTab, setActiveSubTab] = useState('all'); // 'all' | 'active' | 'pending' | 'inactive'
+  const [sortBy, setSortBy] = useState('Latest First');
+  const [pickerType, setPickerType] = useState(null); // 'category' | 'status' | 'sort' | 'availability'
   const [viewProduct, setViewProduct] = useState(null);
+  const [viewReviewsData, setViewReviewsData] = useState({
+    loading: false,
+    averageRating: 0,
+    totalCount: 0,
+    reviews: [],
+  });
+
+  useEffect(() => {
+    if (!viewProduct?.id) {
+      setViewReviewsData({ loading: false, averageRating: 0, totalCount: 0, reviews: [] });
+      return;
+    }
+    let alive = true;
+    setViewReviewsData({
+      loading: true,
+      averageRating: Number(viewProduct.averageRating || 0),
+      totalCount: Number(viewProduct.reviewCount || 0),
+      reviews: [],
+    });
+    const activeToken = token || getSessionCache()?.token || '';
+    fetchProductReviews(viewProduct.id, activeToken)
+      .then((res) => {
+        if (!alive) return;
+        if (res?.success) {
+          setViewReviewsData({
+            loading: false,
+            averageRating: Number(res.averageRating || 0),
+            totalCount: Number(res.totalCount || res.reviews?.length || 0),
+            reviews: Array.isArray(res.reviews) ? res.reviews : [],
+          });
+        } else {
+          setViewReviewsData((prev) => ({ ...prev, loading: false }));
+        }
+      })
+      .catch(() => {
+        if (alive) setViewReviewsData((prev) => ({ ...prev, loading: false }));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [viewProduct?.id, token]);
 
   React.useEffect(() => {
     if (initialStatusFilter) setStatusFilter(initialStatusFilter);
@@ -160,9 +213,51 @@ export default function SellerProductsView({
 
   const categoryOptions = categoryResolution.options;
 
+  const kpiCounts = useMemo(() => {
+    let active = 0;
+    let pending = 0;
+    let inactive = 0;
+    for (const p of products) {
+      const st = String(p?.listingStatus || p?.status || '').toLowerCase();
+      if (st === 'published' || st === 'approved' || st === 'active') {
+        active += 1;
+      } else if (st === 'submitted' || st === 'under review' || st === 'in review' || st === 'pending') {
+        pending += 1;
+      } else {
+        inactive += 1;
+      }
+    }
+    return {
+      total: products.length,
+      active,
+      pending,
+      inactive,
+    };
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const selectedNorm = String(categoryFilter || '').trim().toLowerCase();
-    return products.filter((item) => {
+    const list = products.filter((item) => {
+      const st = String(item?.listingStatus || item?.status || '').toLowerCase();
+      if (activeSubTab === 'active') {
+        if (st !== 'published' && st !== 'approved' && st !== 'active') return false;
+      } else if (activeSubTab === 'pending') {
+        if (st !== 'submitted' && st !== 'under review' && st !== 'in review' && st !== 'pending') {
+          return false;
+        }
+      } else if (activeSubTab === 'inactive') {
+        if (
+          st === 'published' ||
+          st === 'approved' ||
+          st === 'active' ||
+          st === 'submitted' ||
+          st === 'under review' ||
+          st === 'in review' ||
+          st === 'pending'
+        ) {
+          return false;
+        }
+      }
       if (
         searchName &&
         !String(item.name || '').toLowerCase().includes(searchName.toLowerCase()) &&
@@ -194,7 +289,16 @@ export default function SellerProductsView({
       }
       return true;
     });
-  }, [products, searchName, categoryFilter, statusFilter, availabilityFilter, categoryResolution]);
+
+    if (sortBy === 'Oldest First') {
+      list.reverse();
+    } else if (sortBy === 'Name (A–Z)') {
+      list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    } else if (sortBy === 'Name (Z–A)') {
+      list.sort((a, b) => String(b.name || '').localeCompare(String(a.name || '')));
+    }
+    return list;
+  }, [products, activeSubTab, searchName, categoryFilter, statusFilter, availabilityFilter, sortBy, categoryResolution]);
 
   const confirmDelete = (item) => {
     Alert.alert(
@@ -213,122 +317,153 @@ export default function SellerProductsView({
 
   return (
     <View style={s.container}>
-      {/* Header */}
-      <View style={s.header}>
-        <Text style={s.pageTitle}>My products</Text>
-        <Text style={s.pageSubtitle}>
-          Create, edit and manage your agricultural product listings
-        </Text>
+      {/* 2x2 KPI Summary Cards (img3) */}
+      <View style={s.kpiGrid2x2}>
         <TouchableOpacity
-          accessibilityRole="button"
-          style={s.primaryAddBtn}
-          onPress={onAddProduct}
+          style={s.kpiCardNew}
+          onPress={() => setActiveSubTab('all')}
           activeOpacity={0.85}
         >
-          <Text style={s.primaryAddText}>+  Add product</Text>
+          <View style={[s.kpiIconCircle, { backgroundColor: '#EAF5E4' }]}>
+            <SellerIcon name="box" color="#174B35" size={18} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.kpiLabelNew} numberOfLines={1}>Total Products</Text>
+            <Text style={s.kpiValNew}>{kpiCounts.total}</Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={s.kpiCardNew}
+          onPress={() => setActiveSubTab('active')}
+          activeOpacity={0.85}
+        >
+          <View style={[s.kpiIconCircle, { backgroundColor: '#E9F5E1' }]}>
+            <SellerIcon name="check" color="#22A83B" size={18} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.kpiLabelNew} numberOfLines={1}>Active Products</Text>
+            <Text style={s.kpiValNew}>{kpiCounts.active}</Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={s.kpiCardNew}
+          onPress={() => setActiveSubTab('pending')}
+          activeOpacity={0.85}
+        >
+          <View style={[s.kpiIconCircle, { backgroundColor: '#FEF5E2' }]}>
+            <SellerIcon name="clock" color="#B45309" size={18} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.kpiLabelNew} numberOfLines={1}>Pending Approval</Text>
+            <Text style={s.kpiValNew}>{kpiCounts.pending}</Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={s.kpiCardNew}
+          onPress={() => setActiveSubTab('inactive')}
+          activeOpacity={0.85}
+        >
+          <View style={[s.kpiIconCircle, { backgroundColor: '#F3F4F6' }]}>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: '#4B5563' }}>⏸</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.kpiLabelNew} numberOfLines={1}>Inactive Products</Text>
+            <Text style={s.kpiValNew}>{kpiCounts.inactive}</Text>
+          </View>
         </TouchableOpacity>
       </View>
 
-      {/* Filters Card */}
-      <View style={s.card}>
-        <View style={s.fieldBlock}>
-          <Text style={s.fieldLabel}>Search by product name</Text>
-          <View style={s.searchRow}>
-            <View style={[s.searchBox, { flex: 1 }]}>
-              <TextInput
-                style={s.searchInput}
-                placeholder="e.g. Millet flour"
-                placeholderTextColor="#9EA8A1"
-                value={searchName}
-                onChangeText={setSearchName}
-              />
-              <SellerIcon name="search" color="#8D9A91" size={15} />
-            </View>
+      {/* Underline Status Tabs (img3) */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.tabsBarRow}
+        style={s.tabsBarScroll}
+      >
+        {[
+          { key: 'all', label: `All Products (${kpiCounts.total})` },
+          { key: 'active', label: `Active (${kpiCounts.active})` },
+          { key: 'pending', label: `Pending (${kpiCounts.pending})` },
+          { key: 'inactive', label: `Inactive (${kpiCounts.inactive})` },
+        ].map((t) => {
+          const active = activeSubTab === t.key;
+          return (
             <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Toggle product filters"
-              style={[
-                s.filterIconBtn,
-                (filtersOpen || hasActiveFilters) && s.filterIconBtnActive,
-              ]}
-              onPress={() => setFiltersOpen((prev) => !prev)}
+              key={t.key}
+              style={[s.underlineTab, active && s.underlineTabActive]}
+              onPress={() => setActiveSubTab(t.key)}
               activeOpacity={0.8}
             >
-              <SellerIcon
-                name="filter"
-                color={filtersOpen || hasActiveFilters ? '#FFFFFF' : SELLER_DARK_GREEN}
-                size={16}
-              />
-              {hasActiveFilters && <View style={s.filterDot} />}
+              <Text style={[s.underlineTabText, active && s.underlineTabTextActive]}>
+                {t.label}
+              </Text>
             </TouchableOpacity>
-          </View>
+          );
+        })}
+      </ScrollView>
+
+      {/* Search & Dropdown Filters Card (img3) */}
+      <View style={s.card}>
+        <View style={s.searchBoxNew}>
+          <SellerIcon name="search" color="#8D9A91" size={16} />
+          <TextInput
+            style={s.searchInputNew}
+            placeholder="Search by product name..."
+            placeholderTextColor="#9EA8A1"
+            value={searchName}
+            onChangeText={setSearchName}
+          />
         </View>
 
-        {filtersOpen && (
-          <View style={s.expandedFilters}>
-            <View style={s.fieldBlock}>
-              <Text style={s.fieldLabel}>Category</Text>
-              <TouchableOpacity
-                style={s.selectBtn}
-                onPress={() => setPickerType('category')}
-              >
-                <Text style={s.selectValue} numberOfLines={1}>
-                  {categoryFilter}
-                </Text>
-                <Text style={s.chevron}>⌄</Text>
-              </TouchableOpacity>
-            </View>
+        <View style={s.filterDropRow}>
+          <TouchableOpacity
+            style={[s.selectBtn, { flex: 1 }]}
+            onPress={() => setPickerType('category')}
+            activeOpacity={0.8}
+          >
+            <Text style={s.selectValue} numberOfLines={1}>
+              {categoryFilter}
+            </Text>
+            <Text style={s.chevron}>⌄</Text>
+          </TouchableOpacity>
 
-            <View style={s.fieldBlock}>
-              <Text style={s.fieldLabel}>Listing status</Text>
-              <TouchableOpacity
-                style={s.selectBtn}
-                onPress={() => setPickerType('status')}
-              >
-                <Text style={s.selectValue} numberOfLines={1}>
-                  {statusFilter}
-                </Text>
-                <Text style={s.chevron}>⌄</Text>
-              </TouchableOpacity>
-            </View>
+          <TouchableOpacity
+            style={[s.selectBtn, { flex: 1 }]}
+            onPress={() => setPickerType('status')}
+            activeOpacity={0.8}
+          >
+            <Text style={s.selectValue} numberOfLines={1}>
+              {statusFilter}
+            </Text>
+            <Text style={s.chevron}>⌄</Text>
+          </TouchableOpacity>
+        </View>
 
-            <View style={s.fieldBlock}>
-              <Text style={s.fieldLabel}>Availability</Text>
-              <TouchableOpacity
-                style={s.selectBtn}
-                onPress={() => setPickerType('availability')}
-              >
-                <Text style={s.selectValue} numberOfLines={1}>
-                  {availabilityFilter}
-                </Text>
-                <Text style={s.chevron}>⌄</Text>
-              </TouchableOpacity>
-            </View>
-
-            {hasActiveFilters && (
-              <TouchableOpacity
-                style={s.clearFiltersLink}
-                onPress={() => {
-                  setCategoryFilter('All categories');
-                  setStatusFilter('All statuses');
-                  setAvailabilityFilter('All');
-                }}
-              >
-                <Text style={s.clearFiltersText}>Clear filters</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+        <TouchableOpacity
+          style={s.selectBtn}
+          onPress={() => setPickerType('sort')}
+          activeOpacity={0.8}
+        >
+          <Text style={s.selectValue} numberOfLines={1}>
+            {sortBy}
+          </Text>
+          <Text style={s.chevron}>⌄</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Products List / Empty State */}
-      <View style={s.listCard}>
-        {loading ? (
+      {/* Products List / Empty State (img3) */}
+      {loading ? (
+        <View style={s.listCard}>
           <View style={s.loadingBox}>
             <ActivityIndicator color={SELLER_GREEN} size="small" />
             <Text style={s.loadingText}>Loading products from backend...</Text>
           </View>
-        ) : filteredProducts.length === 0 ? (
+        </View>
+      ) : filteredProducts.length === 0 ? (
+        <View style={s.listCard}>
           <View style={s.emptyWrap}>
             <View style={s.emptyCircle}>
               <SellerIcon name="box" color="#1B4D36" size={22} />
@@ -356,6 +491,7 @@ export default function SellerProductsView({
                 style={s.emptyClearBtn}
                 onPress={() => {
                   setSearchName('');
+                  setActiveSubTab('all');
                   setCategoryFilter('All categories');
                   setStatusFilter('All statuses');
                   setAvailabilityFilter('All');
@@ -366,75 +502,69 @@ export default function SellerProductsView({
               </TouchableOpacity>
             )}
           </View>
-        ) : (
-          <View style={s.productRows}>
-            {filteredProducts.map((p, index) => (
-              <View
-                key={p.id}
-                style={[
-                  s.productCard,
-                  index < filteredProducts.length - 1 && s.productCardBorder,
-                ]}
-              >
-                <View style={s.productTop}>
-                  <View style={s.thumbBox}>
+        </View>
+      ) : (
+        <View style={{ gap: 12 }}>
+          {filteredProducts.map((p) => {
+            const priceLabel =
+              p.moqData?.price ||
+              (p.moqData?.priceAmount
+                ? `₹${Number(p.moqData.priceAmount).toLocaleString('en-IN')} / ${p.moqData?.unit || 'kg'}`
+                : 'Price on request');
+            const isLive = p.listingStatus === 'Published' || p.listingStatus === 'Active';
+            return (
+              <View key={p.id} style={s.prodCardNew}>
+                <View style={s.prodTopNew}>
+                  <View style={s.thumbBoxNew}>
                     {p.image ? (
                       <Image
                         source={{ uri: p.image }}
                         style={s.thumbImg}
-                        resizeMode="contain"
+                        resizeMode="cover"
                       />
                     ) : (
-                      <SellerIcon name="box" color="#1B4D36" size={18} />
+                      <SellerIcon name="box" color="#1B4D36" size={24} />
                     )}
                   </View>
 
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={s.productName} numberOfLines={1}>
+                    <Text style={s.prodTitleNew} numberOfLines={1}>
                       {p.name}
                     </Text>
-                    <Text style={s.productType} numberOfLines={1}>
-                      {p.type || p.category}
-                    </Text>
-                  </View>
-
-                  <StatusPill status={p.listingStatus} compact />
-                </View>
-
-                <View style={s.metaGrid}>
-                  <View style={s.metaCell}>
-                    <Text style={s.metaLabel}>Category</Text>
-                    <Text style={s.metaVal} numberOfLines={1}>
+                    <Text style={s.prodCatNew} numberOfLines={2}>
                       {p.category}
+                      {p.type ? `\n${p.type}` : ''}
                     </Text>
-                  </View>
-                  <View style={s.metaCell}>
-                    <Text style={s.metaLabel}>Place of Origin</Text>
-                    <Text style={s.metaVal} numberOfLines={1}>
-                      {p.origin}
-                    </Text>
-                  </View>
-                  <View style={s.metaCell}>
-                    <Text style={s.metaLabel}>MOQ</Text>
-                    <Text style={s.metaVal} numberOfLines={1}>
-                      {p.moq}
-                    </Text>
-                  </View>
-                  <View style={s.metaCell}>
-                    <Text style={s.metaLabel}>Price</Text>
-                    <Text style={[s.metaVal, { color: '#174B35', fontWeight: '800' }]} numberOfLines={1}>
-                      {p.moqData?.price ||
-                        (p.moqData?.priceAmount
-                          ? `₹${Number(p.moqData.priceAmount).toLocaleString('en-IN')}`
-                          : '—')}
-                    </Text>
-                  </View>
-                  <View style={s.metaCell}>
-                    <Text style={s.metaLabel}>Availability</Text>
-                    <View style={{ marginTop: 2 }}>
-                      <StatusPill status={p.availability} compact />
+                    <View style={s.prodLocRow}>
+                      <Text style={s.prodLocPin}>📍</Text>
+                      <Text style={s.prodLocText} numberOfLines={1}>
+                        {p.origin || 'India'}
+                      </Text>
                     </View>
                   </View>
+                </View>
+
+                <View style={s.prodMidRow}>
+                  <View style={{ gap: 2 }}>
+                    <Text style={s.prodMoqLine}>
+                      MOQ: <Text style={s.prodMoqBold}>{p.moq}</Text>
+                    </Text>
+                    <Text style={s.prodMoqLine}>
+                      Stock:{' '}
+                      <Text
+                        style={[
+                          s.prodStockBold,
+                          String(p.availability || '').toLowerCase().includes('out') && {
+                            color: '#B91C1C',
+                          },
+                        ]}
+                      >
+                        {p.availability || 'Available'}
+                      </Text>
+                    </Text>
+                  </View>
+
+                  <Text style={s.prodPriceRight}>{priceLabel}</Text>
                 </View>
 
                 {!!p.adminComments && (
@@ -445,52 +575,59 @@ export default function SellerProductsView({
                   </View>
                 )}
 
-                <View style={s.actionsRow}>
-                  <TouchableOpacity
-                    style={s.actionBtnWide}
-                    onPress={() => setViewProduct(p)}
-                  >
-                    <SellerIcon name="eye" color="#4A574E" size={13} />
-                    <Text style={s.actionBtnText}>View</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={s.actionBtnWide}
-                    onPress={() => onEditProduct(p)}
-                  >
-                    <Text style={s.actionBtnText}>✎ Edit</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={s.actionBtnIcon}
-                    onPress={() =>
-                      onToggleStatus(
-                        p.id,
-                        p.listingStatus === 'Published' ? 'INACTIVE' : 'PUBLISHED'
-                      )
-                    }
-                  >
-                    <Text style={s.powerGlyph}>
-                      {p.listingStatus === 'Published' ? '⏸' : '▶'}
+                <View style={s.prodFooterNew}>
+                  <View style={s.statusPillSoft}>
+                    <Text style={s.statusPillSoftText}>
+                      {isLive ? '● ' : '⏸ '}
+                      {p.listingStatus || 'Draft'}
                     </Text>
-                  </TouchableOpacity>
+                  </View>
 
-                  <TouchableOpacity
-                    style={[s.actionBtnIcon, { borderColor: '#FAC7C7' }]}
-                    onPress={() => confirmDelete(p)}
-                  >
-                    <SellerIcon name="trash" color="#B91C1C" size={13} />
-                  </TouchableOpacity>
+                  <View style={s.prodActionsRight}>
+                    <TouchableOpacity
+                      style={s.actionChipBtn}
+                      onPress={() => setViewProduct(p)}
+                      activeOpacity={0.8}
+                    >
+                      <SellerIcon name="eye" color="#113322" size={13} />
+                      <Text style={s.actionChipText}>View</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={s.actionChipBtn}
+                      onPress={() => onEditProduct(p)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.actionChipText}>✎ Edit</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={s.powerIconBtn}
+                      onPress={() =>
+                        onToggleStatus(p.id, isLive ? 'INACTIVE' : 'PUBLISHED')
+                      }
+                      activeOpacity={0.8}
+                    >
+                      <Text style={s.powerIconText}>{isLive ? '⏸' : '⏻'}</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
-            ))}
-          </View>
-        )}
-      </View>
+            );
+          })}
+        </View>
+      )}
 
-      <Text style={s.footerNote}>
-        Row actions: View product · Edit product · Activate / Deactivate · Delete · Admin reviews listings and approves or publishes them to Buyers.
-      </Text>
+      {/* Bottom Summary Card (img3) */}
+      <View style={s.bottomSummaryCard}>
+        <Text style={s.bottomSummaryTitle}>
+          Showing <Text style={{ fontWeight: '800' }}>{filteredProducts.length}</Text> of{' '}
+          <Text style={{ fontWeight: '800' }}>{products.length}</Text> products
+        </Text>
+        <Text style={s.bottomSummarySub}>
+          Admin reviews submitted listings before publishing them live to buyers.
+        </Text>
+      </View>
 
       {/* Filter Option Modal */}
       <OptionPickerModal
@@ -500,21 +637,27 @@ export default function SellerProductsView({
             ? 'Filter by category'
             : pickerType === 'status'
               ? 'Filter by listing status'
-              : 'Filter by availability'
+              : pickerType === 'sort'
+                ? 'Sort products'
+                : 'Filter by availability'
         }
         options={
           pickerType === 'category'
             ? categoryOptions
             : pickerType === 'status'
               ? STATUS_OPTIONS
-              : AVAILABILITY_OPTIONS
+              : pickerType === 'sort'
+                ? SORT_OPTIONS
+                : AVAILABILITY_OPTIONS
         }
         selectedValue={
           pickerType === 'category'
             ? categoryFilter
             : pickerType === 'status'
               ? statusFilter
-              : availabilityFilter
+              : pickerType === 'sort'
+                ? sortBy
+                : availabilityFilter
         }
         searchable={pickerType === 'category'}
         searchPlaceholder="Search categories..."
@@ -526,6 +669,8 @@ export default function SellerProductsView({
             setCategoryFilter(item.value);
           } else if (pickerType === 'status') {
             setStatusFilter(item.value);
+          } else if (pickerType === 'sort') {
+            setSortBy(item.value);
           } else {
             setAvailabilityFilter(item.value);
           }
@@ -534,97 +679,251 @@ export default function SellerProductsView({
         onClose={() => setPickerType(null)}
       />
 
-      {/* Product Detail Quick View Modal */}
+      {/* Product Detail Quick View Modal (img2, img3, img4) */}
       <Modal
         transparent
         statusBarTranslucent
         navigationBarTranslucent
         visible={!!viewProduct}
-        animationType="fade"
+        animationType="slide"
         onRequestClose={() => setViewProduct(null)}
       >
-        <View style={s.modalShade}>
-          <View style={s.modalCard}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View style={s.modalHead}>
-                <View style={s.modalThumb}>
+        <View style={s.pvBackdrop}>
+          <View style={s.pvSheet}>
+            {/* Top Bar */}
+            <View style={s.pvTopBar}>
+              <TouchableOpacity
+                style={s.pvBackBtnRow}
+                onPress={() => setViewProduct(null)}
+                activeOpacity={0.8}
+              >
+                <View style={s.pvCircleBtn}>
+                  <Text style={s.pvCircleIcon}>←</Text>
+                </View>
+                <Text style={s.pvBackLabel}>Back to My Products</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={s.pvCircleBtn}
+                onPress={() => setViewProduct(null)}
+                activeOpacity={0.8}
+              >
+                <Text style={s.pvCircleIcon}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={s.pvScrollContent}
+            >
+              {/* Card 1: Hero Image (img2) */}
+              <View style={s.pvCard}>
+                <View style={s.pvHeroImgWrap}>
                   {viewProduct?.image ? (
                     <Image
                       source={{ uri: viewProduct.image }}
-                      style={s.thumbImg}
+                      style={s.pvHeroImg}
                       resizeMode="cover"
                     />
                   ) : (
-                    <SellerIcon name="box" color="#24583B" size={24} />
+                    <SellerIcon name="box" color="#24583B" size={44} />
                   )}
                 </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.modalTitle}>{viewProduct?.name}</Text>
-                  <Text style={s.modalSub}>{viewProduct?.type}</Text>
-                  <View style={s.modalBadges}>
-                    <StatusPill status={viewProduct?.listingStatus} compact />
-                    <StatusPill status={viewProduct?.availability} compact />
-                  </View>
-                </View>
-                <TouchableOpacity
-                  onPress={() => setViewProduct(null)}
-                  style={{ padding: 4 }}
-                >
-                  <Text style={{ fontSize: 18, color: '#6B7870' }}>✕</Text>
-                </TouchableOpacity>
               </View>
 
-              <View style={s.modalGrid}>
-                <View style={s.modalCell}>
-                  <Text style={s.metaLabel}>Category</Text>
-                  <Text style={s.metaVal}>{viewProduct?.category || '—'}</Text>
+              {/* Card 2: Title, Pills, MOQ, Description, Status (img2) */}
+              <View style={s.pvCard}>
+                <Text style={s.pvTitle}>{viewProduct?.name}</Text>
+
+                <View style={s.pvPillsCol}>
+                  <View style={s.pvPillGreen}>
+                    <Text style={s.pvPillGreenText}>
+                      {viewProduct?.listingStatus || 'Draft'}
+                    </Text>
+                  </View>
+                  <View style={s.pvPillOutline}>
+                    <Text style={s.pvPillOutlineText}>
+                      🛡  {viewProduct?.category || 'Agricultural Produce'}
+                    </Text>
+                  </View>
+                  <View style={s.pvPillOutline}>
+                    <Text style={s.pvPillOutlineText}>
+                      🕒  {viewProduct?.availability || 'Available'}
+                    </Text>
+                  </View>
                 </View>
-                <View style={s.modalCell}>
-                  <Text style={s.metaLabel}>Place of Origin</Text>
-                  <Text style={s.metaVal}>{viewProduct?.origin || '—'}</Text>
+
+                <View style={s.pvMoqBox}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.pvMoqKicker}>MINIMUM ORDER QUANTITY (MOQ)</Text>
+                    <Text style={s.pvMoqVal}>{viewProduct?.moq || '—'}</Text>
+                  </View>
+                  <View style={s.pvMoqIconBox}>
+                    <SellerIcon name="box" color="#174B35" size={18} />
+                  </View>
                 </View>
-                <View style={s.modalCell}>
-                  <Text style={s.metaLabel}>Minimum Order Quantity (MOQ)</Text>
-                  <Text style={s.metaVal}>{viewProduct?.moq || '—'}</Text>
-                </View>
-                <View style={s.modalCell}>
-                  <Text style={s.metaLabel}>Listing Status</Text>
-                  <Text style={s.metaVal}>
-                    {viewProduct?.listingStatus || '—'}
+
+                <Text style={s.pvDescHeading}>Product Description</Text>
+                <Text style={s.pvDescBody}>
+                  {viewProduct?.description || 'No description provided.'}
+                </Text>
+
+                <View style={s.pvStatusLine}>
+                  <SellerIcon name="box" color="#4F9E1E" size={14} />
+                  <Text style={s.pvStatusLabel}>
+                    Status:{' '}
+                    <Text style={s.pvStatusBold}>
+                      {viewProduct?.listingStatus || 'Draft'}
+                    </Text>
                   </Text>
                 </View>
               </View>
 
-              {!!viewProduct?.description && (
-                <View style={s.modalDescBox}>
-                  <Text style={s.modalDescLabel}>Description</Text>
-                  <Text style={s.modalDescText}>{viewProduct.description}</Text>
+              {/* Card 3: Buyer Ratings & Reviews (img3 & img4) */}
+              {(() => {
+                const reviews = viewReviewsData.reviews || [];
+                const totalRatings = Math.max(
+                  viewReviewsData.totalCount || 0,
+                  reviews.length
+                );
+                const avg =
+                  totalRatings > 0
+                    ? Number(viewReviewsData.averageRating || 0).toFixed(1)
+                    : '0.0';
+                const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+                reviews.forEach((r) => {
+                  const sVal = Math.min(5, Math.max(1, Math.round(Number(r?.rating || 0))));
+                  if (sVal) counts[sVal] += 1;
+                });
+                const breakdown = [
+                  { star: 5, label: 'Very Good' },
+                  { star: 4, label: 'Good' },
+                  { star: 3, label: 'Ok-Ok' },
+                  { star: 2, label: 'Bad' },
+                  { star: 1, label: 'Very Bad' },
+                ];
+                return (
+                  <View style={s.pvCard}>
+                    <View style={s.pvRvHeadRow}>
+                      <Text style={s.pvSectionTitle}>Buyer Ratings &amp; Reviews</Text>
+                      <Text style={s.pvRvCountText}>
+                        {totalRatings} {totalRatings === 1 ? 'rating' : 'ratings'}
+                      </Text>
+                    </View>
+
+                    <View style={s.pvRvInnerBox}>
+                      <View style={s.pvRvScoreBanner}>
+                        <Text style={s.pvRvBigScore}>{avg} ★</Text>
+                        <Text style={s.pvRvBannerSub}>
+                          {totalRatings} {totalRatings === 1 ? 'rating' : 'ratings'}
+                        </Text>
+                        <Text style={s.pvRvBannerSub}>
+                          {reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}
+                        </Text>
+                      </View>
+
+                      <View style={s.pvRvBarsWrap}>
+                        {breakdown.map((row) => {
+                          const pct =
+                            reviews.length > 0
+                              ? Math.round((counts[row.star] / reviews.length) * 100)
+                              : 0;
+                          return (
+                            <View key={row.star} style={s.pvRvBarRow}>
+                              <Text style={s.pvRvBarLabel}>{row.label}</Text>
+                              <View style={s.pvRvBarTrack}>
+                                <View
+                                  style={[s.pvRvBarFill, { width: `${pct}%` }]}
+                                />
+                              </View>
+                              <Text style={s.pvRvBarPct}>{pct}%</Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    {viewReviewsData.loading ? (
+                      <ActivityIndicator
+                        color={SELLER_GREEN}
+                        size="small"
+                        style={{ marginTop: 12 }}
+                      />
+                    ) : reviews.length === 0 ? (
+                      <Text style={s.pvRvEmpty}>No buyer reviews yet.</Text>
+                    ) : (
+                      <View style={{ gap: 10, marginTop: 12 }}>
+                        {reviews.map((rev, idx) => {
+                          const rName =
+                            rev.buyerName || rev.reviewerName || rev.userName || 'Verified Buyer';
+                          const rInitial = String(rName).trim().charAt(0).toUpperCase() || 'B';
+                          const rStars = Number(rev.rating || 5);
+                          const rDate = rev.createdAt
+                            ? new Date(rev.createdAt).toLocaleDateString('en-GB', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })
+                            : '';
+                          return (
+                            <View key={rev.id || idx} style={s.pvRvItemCard}>
+                              <View style={s.pvRvItemTop}>
+                                <View style={s.pvRvAvatar}>
+                                  <Text style={s.pvRvAvatarText}>{rInitial}</Text>
+                                </View>
+                                <Text style={s.pvRvAuthor} numberOfLines={1}>
+                                  {rName}
+                                </Text>
+                                <View style={s.pvRvStarPill}>
+                                  <Text style={s.pvRvStarPillText}>{rStars}★</Text>
+                                </View>
+                                {!!rDate && <Text style={s.pvRvDate}>{rDate}</Text>}
+                              </View>
+                              <Text style={s.pvRvComment}>
+                                {rev.comment || rev.reviewText || ''}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                );
+              })()}
+
+              {/* Card 4: Product Details (img3 & img4) */}
+              <View style={s.pvCard}>
+                <Text style={s.pvSectionTitle}>Product Details</Text>
+                <View style={s.pvDetailsList}>
+                  {[
+                    { label: 'Category', value: viewProduct?.category || '—' },
+                    { label: 'Product Type', value: viewProduct?.type || '—' },
+                    { label: 'Minimum Order (MOQ)', value: viewProduct?.moq || '—' },
+                    { label: 'Availability', value: viewProduct?.availability || '—' },
+                  ].map((row, idx, arr) => (
+                    <View
+                      key={row.label}
+                      style={[
+                        s.pvDetailRow,
+                        idx === arr.length - 1 && { borderBottomWidth: 0, paddingBottom: 0 },
+                      ]}
+                    >
+                      <Text style={s.pvDetailLabel}>{row.label}</Text>
+                      <Text style={s.pvDetailVal}>{row.value}</Text>
+                    </View>
+                  ))}
                 </View>
-              )}
 
-              <View style={s.modalInfoNote}>
-                <Text style={s.modalDescLabel}>Producer Listing Details:</Text>
-                <Text style={s.modalDescText}>
-                  Verified agricultural listing showcased on Ulavan Santhai. Subject to platform rules and administrator approval.
-                </Text>
-              </View>
-
-              <View style={s.modalActions}>
                 <TouchableOpacity
-                  style={s.modalEditBtn}
+                  style={s.pvEditBtn}
                   onPress={() => {
                     const target = viewProduct;
                     setViewProduct(null);
                     onEditProduct(target);
                   }}
+                  activeOpacity={0.85}
                 >
                   <Text style={s.modalEditText}>✎  Edit this product</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={s.modalCloseBtn}
-                  onPress={() => setViewProduct(null)}
-                >
-                  <Text style={s.modalCloseText}>Close</Text>
                 </TouchableOpacity>
               </View>
             </ScrollView>
@@ -918,5 +1217,562 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   modalCloseText: { color: '#38463D', fontSize: 13, fontWeight: '700' },
+  kpiGrid2x2: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  kpiCardNew: {
+    width: '48.3%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E1EEDB',
+    borderRadius: 16,
+    padding: 14,
+  },
+  kpiIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiLabelNew: {
+    fontSize: 12,
+    color: '#5A6B5E',
+    fontWeight: '500',
+  },
+  kpiValNew: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#113322',
+    marginTop: 2,
+  },
+  tabsBarScroll: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#DCEBD4',
+  },
+  tabsBarRow: {
+    flexDirection: 'row',
+    gap: 18,
+    paddingHorizontal: 4,
+  },
+  underlineTab: {
+    paddingVertical: 10,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  underlineTabActive: {
+    borderBottomColor: '#174B35',
+  },
+  underlineTabText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#5A6B5E',
+  },
+  underlineTabTextActive: {
+    color: '#113322',
+    fontWeight: '800',
+  },
+  searchBoxNew: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    backgroundColor: '#FAFDFA',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 42,
+    marginBottom: 10,
+  },
+  searchInputNew: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#113322',
+  },
+  filterDropRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 10,
+  },
+  prodCardNew: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E1EEDB',
+    padding: 14,
+  },
+  prodTopNew: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 12,
+  },
+  thumbBoxNew: {
+    width: 86,
+    height: 86,
+    borderRadius: 12,
+    backgroundColor: '#F6FBF2',
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prodTitleNew: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 3,
+  },
+  prodCatNew: {
+    fontSize: 12.5,
+    color: '#5A6B5E',
+    lineHeight: 17,
+    marginBottom: 6,
+  },
+  prodLocRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  prodLocPin: {
+    fontSize: 12,
+  },
+  prodLocText: {
+    fontSize: 12.5,
+    color: '#4B5E52',
+    fontWeight: '500',
+  },
+  prodMidRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  prodMoqLine: {
+    fontSize: 12.5,
+    color: '#5A6B5E',
+  },
+  prodMoqBold: {
+    fontWeight: '800',
+    color: '#113322',
+  },
+  prodStockBold: {
+    fontWeight: '800',
+    color: '#174B35',
+  },
+  prodPriceRight: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  prodFooterNew: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    gap: 8,
+  },
+  statusPillSoft: {
+    backgroundColor: '#F3F6F4',
+    borderWidth: 1,
+    borderColor: '#DCE5DF',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  statusPillSoftText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#4B5E52',
+  },
+  prodActionsRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  actionChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  actionChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#113322',
+  },
+  powerIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#EEF7E6',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  powerIconText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  bottomSummaryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E1EEDB',
+    padding: 14,
+  },
+  bottomSummaryTitle: {
+    fontSize: 13,
+    color: '#4B5E52',
+    marginBottom: 4,
+  },
+  bottomSummarySub: {
+    fontSize: 12,
+    color: '#6B7C6E',
+    lineHeight: 17,
+  },
+  pvBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 49, 30, 0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 28,
+  },
+  pvSheet: {
+    flex: 1,
+    maxHeight: '92%',
+    backgroundColor: '#F3FAEC',
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+  },
+  pvTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E1EEDB',
+  },
+  pvBackBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  pvCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pvCircleIcon: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  pvBackLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  pvScrollContent: {
+    padding: 14,
+    gap: 14,
+  },
+  pvCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    padding: 16,
+  },
+  pvHeroImgWrap: {
+    width: '100%',
+    height: 210,
+    borderRadius: 14,
+    backgroundColor: '#F6FBF2',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pvHeroImg: {
+    width: '100%',
+    height: '100%',
+  },
+  pvTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 10,
+  },
+  pvPillsCol: {
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: 14,
+  },
+  pvPillGreen: {
+    backgroundColor: '#E9F5E1',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  pvPillGreenText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  pvPillOutline: {
+    backgroundColor: '#F6FBF2',
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  pvPillOutlineText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#174B35',
+  },
+  pvMoqBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F6FBF2',
+    borderWidth: 1,
+    borderColor: '#E1EEDB',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+  },
+  pvMoqKicker: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#5A6B5E',
+    marginBottom: 4,
+  },
+  pvMoqVal: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  pvMoqIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pvDescHeading: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 4,
+  },
+  pvDescBody: {
+    fontSize: 13.5,
+    color: '#4B5E52',
+    lineHeight: 20,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  pvStatusLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingTop: 12,
+  },
+  pvStatusLabel: {
+    fontSize: 13,
+    color: '#4B5E52',
+  },
+  pvStatusBold: {
+    fontWeight: '800',
+    color: '#113322',
+  },
+  pvRvHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  pvSectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  pvRvCountText: {
+    fontSize: 13,
+    color: '#5A6B5E',
+    fontWeight: '600',
+  },
+  pvRvInnerBox: {
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    borderRadius: 16,
+    padding: 12,
+    gap: 14,
+  },
+  pvRvScoreBanner: {
+    backgroundColor: '#174B35',
+    borderRadius: 14,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pvRvBigScore: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    marginBottom: 4,
+  },
+  pvRvBannerSub: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.88)',
+    fontWeight: '500',
+  },
+  pvRvBarsWrap: {
+    gap: 7,
+  },
+  pvRvBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pvRvBarLabel: {
+    width: 68,
+    fontSize: 12,
+    color: '#4B5E52',
+    fontWeight: '500',
+  },
+  pvRvBarTrack: {
+    flex: 1,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#E5E7EB',
+    overflow: 'hidden',
+  },
+  pvRvBarFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: '#16A34A',
+  },
+  pvRvBarPct: {
+    width: 38,
+    fontSize: 12,
+    color: '#4B5E52',
+    textAlign: 'right',
+    fontWeight: '600',
+  },
+  pvRvEmpty: {
+    fontSize: 13,
+    color: '#5A6B5E',
+    textAlign: 'center',
+    marginTop: 12,
+  },
+  pvRvItemCard: {
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    backgroundColor: '#FAFDFA',
+    borderRadius: 14,
+    padding: 12,
+  },
+  pvRvItemTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  pvRvAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#E9F5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pvRvAvatarText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#174B35',
+  },
+  pvRvAuthor: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#113322',
+  },
+  pvRvStarPill: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  pvRvStarPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  pvRvDate: {
+    fontSize: 11.5,
+    color: '#6B7C6E',
+  },
+  pvRvComment: {
+    fontSize: 13,
+    color: '#374151',
+    lineHeight: 19,
+  },
+  pvDetailsList: {
+    marginTop: 8,
+  },
+  pvDetailRow: {
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+    gap: 3,
+  },
+  pvDetailLabel: {
+    fontSize: 12,
+    color: '#6B7C6E',
+    fontWeight: '500',
+  },
+  pvDetailVal: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  pvEditBtn: {
+    marginTop: 14,
+    backgroundColor: '#174B35',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
 });
 

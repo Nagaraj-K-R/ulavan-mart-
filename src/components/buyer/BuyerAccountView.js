@@ -12,13 +12,120 @@ import {
   View,
 } from 'react-native';
 import { BUYER_THEME, formatDateShort } from './buyerHelpers';
+import { downloadPaymentReceiptPdf } from '../../utils/receiptPdf';
 import {
   INDIAN_STATES,
   getDistrictOptions,
   findStateForDistrict,
 } from '../../utils/indiaLocations';
 
+function getPaymentAmountInr(p) {
+  if (p?.amountInr !== undefined && p?.amountInr !== null && !Number.isNaN(Number(p.amountInr))) {
+    return Number(p.amountInr);
+  }
+  const raw = Number(p?.amount || 0);
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  if (raw >= 10000 && raw % 100 === 0) {
+    return raw / 100;
+  }
+  return raw;
+}
+
 const BUYER_TYPES = ['Individual', 'Business', 'Manufacturer', 'Reseller', 'Other'];
+
+const TERMS_ITEMS = [
+  {
+    title: 'Platform purpose.',
+    body: 'Ulavan Santhai is an agricultural product discovery and buyer-seller connection platform.',
+  },
+  {
+    title: 'Buyer account.',
+    body: 'Provide accurate account and business details.',
+  },
+  {
+    title: 'Product information.',
+    body: 'Descriptions, availability, prices, quality and specifications are provided by sellers.',
+  },
+  {
+    title: 'Enquiries.',
+    body: 'An enquiry is a request for information or supply discussion. It is not an order, purchase commitment or delivery booking.',
+  },
+  {
+    title: 'Seller communication.',
+    body: 'Confirm price, quantity, quality, packaging, availability and commercial terms directly with the seller.',
+  },
+  {
+    title: 'Buyer access payment.',
+    body: '₹365 gives access to enquire with up to 10 unique sellers. Only the first successful enquiry to a seller uses a credit. Additional access (₹10 per 10 sellers) applies only where enabled.',
+  },
+  {
+    title: 'No delivery guarantee.',
+    body: 'The platform does not promise dispatch, transport or delivery in this enquiry-only release.',
+  },
+  {
+    title: 'Certifications.',
+    body: 'Submitted certifications are not independently verified unless the platform states so.',
+  },
+  {
+    title: 'Privacy.',
+    body: 'Personal contact details and private documents follow the Privacy Policy and access rules.',
+  },
+  {
+    title: 'Misuse.',
+    body: 'Fraudulent, misleading or abusive activity may lead to account restrictions.',
+  },
+  {
+    title: 'Changes to terms.',
+    body: 'Updates will be communicated in-app and by email.',
+  },
+  {
+    title: 'Support and disputes.',
+    body: 'Raise concerns through the official support channel.',
+  },
+];
+
+const HELP_FAQS = [
+  {
+    q: 'How do I find a product?',
+    a: 'Use the Home or Discover tab to browse categories, search by crop or seller name, or filter by location, grade, organic status, and MOQ.',
+  },
+  {
+    q: 'How can I contact a seller?',
+    a: 'Open any product and tap "Seller · Connect & Chat" to send an enquiry, or tap "Contact Seller" to view direct phone and email details.',
+  },
+  {
+    q: 'What does MOQ mean?',
+    a: 'MOQ stands for Minimum Order Quantity — the smallest batch size a seller accepts for a wholesale enquiry.',
+  },
+  {
+    q: 'What does Grade A / B / C mean?',
+    a: 'Sellers tag produce by quality grade (Grade A export/premium, Grade B standard commercial, Grade C processing grade) to help you compare.',
+  },
+  {
+    q: 'How does buyer access work?',
+    a: 'Your annual buyer plan unlocks browsing and enquiry access to verified sellers for 365 days.',
+  },
+  {
+    q: 'When is a credit used?',
+    a: 'A seller slot is used only the first time you contact or enquire with a new unique seller.',
+  },
+  {
+    q: 'Do repeat enquiries use another credit?',
+    a: 'No. Follow-up chats, new enquiries, or viewing contact details for a seller you have already contacted are completely free.',
+  },
+  {
+    q: 'Does an enquiry confirm an order?',
+    a: 'No. An enquiry starts a direct negotiation with the seller; pricing, payment, and delivery are confirmed directly between buyer and seller.',
+  },
+  {
+    q: 'Where do I see seller replies?',
+    a: 'Open the Enquiries tab in the bottom bar to view all active threads and seller responses.',
+  },
+  {
+    q: 'How do I report wrong product information?',
+    a: 'Contact support through the official Ulavan Mart support channel with the product title and seller name.',
+  },
+];
 
 export default function BuyerAccountView({
   user,
@@ -28,9 +135,12 @@ export default function BuyerAccountView({
   slotsLimit = 10,
   daysRemaining = 365,
   isExpired = false,
+  planExpiresAt = null,
   paymentHistory = [],
   refreshing = false,
   onRefresh,
+  onBack,
+  onOpenSaved,
   onSaveProfile,
   onPressAddSellers,
   onPressRenewPlan,
@@ -38,8 +148,10 @@ export default function BuyerAccountView({
   onOpenServerConfig,
   onSwitchToSeller,
   onLogout,
+  requestedSection,
 }) {
-  const [subTab, setSubTab] = useState('details'); // 'details' | 'plan' | 'settings'
+  const [subTab, setSubTab] = useState('details'); // 'details' | 'plan' | 'terms' | 'help'
+  const [openFaqIdx, setOpenFaqIdx] = useState(null);
   const [businessName, setBusinessName] = useState('');
   const [buyerType, setBuyerType] = useState('Individual');
   const [city, setCity] = useState('');
@@ -51,6 +163,16 @@ export default function BuyerAccountView({
   const [infoModal, setInfoModal] = useState(null); // 'help' | 'terms' | null
   const [locPicker, setLocPicker] = useState(null); // 'state' | 'district' | null
   const [locSearch, setLocSearch] = useState('');
+
+  useEffect(() => {
+    if (!requestedSection) return;
+    if (requestedSection.subTab) {
+      setSubTab(requestedSection.subTab);
+    }
+    if (requestedSection.infoModal !== undefined) {
+      setInfoModal(requestedSection.infoModal);
+    }
+  }, [requestedSection]);
 
   useEffect(() => {
     const nextDist = buyerProfile?.district || user?.buyerData?.district || '';
@@ -79,6 +201,22 @@ export default function BuyerAccountView({
       .toUpperCase() || 'B';
   const pctUsed =
     slotsLimit > 0 ? Math.min(100, Math.round((sellersUsedCount / slotsLimit) * 100)) : 0;
+  const sellersLeft = Math.max(0, slotsLimit - sellersUsedCount);
+  const buyerAnnual = Number(planPrices?.buyerAnnual || 365);
+  const buyerTopup10 = Number(planPrices?.buyerTopup10 || 2);
+  const extraPacksCount = Math.max(0, Math.round((slotsLimit - 10) / 2));
+  const totalPaidAmount = paymentHistory.reduce((sum, p) => {
+    const st = String(p?.status || '').toUpperCase();
+    if (st && st !== 'CONFIRMED' && st !== 'SUCCESS' && st !== 'PAID') return sum;
+    const amt = getPaymentAmountInr(p);
+    return sum + (Number.isFinite(amt) ? amt : 0);
+  }, 0);
+  const expiryDisplay = planExpiresAt
+    ? formatDateShort(planExpiresAt)
+    : (() => {
+        const dt = new Date(Date.now() + Math.max(0, daysRemaining) * 86400000);
+        return formatDateShort(dt.toISOString());
+      })();
 
   const handleSave = async () => {
     setSaving(true);
@@ -105,168 +243,199 @@ export default function BuyerAccountView({
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
       >
-        {/* Profile Hero */}
-        <View style={styles.heroCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials}</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <View style={styles.nameRow}>
-              <Text style={styles.heroName} numberOfLines={1}>
-                {displayName}
-              </Text>
-              <View style={styles.statusPill}>
-                <Text style={styles.statusPillText}>
-                  {user?.buyerOnboarded ? '✓ Approved Buyer' : 'Pending Approval'}
-                </Text>
-              </View>
+        {(subTab === 'details' || subTab === 'plan') && (
+          <TouchableOpacity
+            style={styles.backRow}
+            onPress={() => {
+              if (subTab === 'plan') {
+                setSubTab('details');
+              } else {
+                onBack?.();
+              }
+            }}
+            activeOpacity={0.75}
+          >
+            <View style={styles.backCircle}>
+              <Text style={styles.backArrow}>←</Text>
             </View>
-            <Text style={styles.heroMeta} numberOfLines={1}>
-              {user?.email || ''}
-              {user?.mobile ? ` · ${user.mobile}` : ''}
-            </Text>
-          </View>
-        </View>
-
-        {/* Segmented Tabs */}
-        <View style={styles.segBar}>
-          {[
-            { key: 'details', label: 'Details' },
-            { key: 'plan', label: 'My Plan' },
-            { key: 'settings', label: 'Settings' },
-          ].map((t) => {
-            const on = subTab === t.key;
-            return (
-              <TouchableOpacity
-                key={t.key}
-                style={[styles.segBtn, on && styles.segBtnOn]}
-                onPress={() => setSubTab(t.key)}
-              >
-                <Text style={[styles.segText, on && styles.segTextOn]}>{t.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {subTab === 'details' && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Profile & Business Details</Text>
-
-            <Text style={styles.label}>Buyer / Business Name</Text>
-            <TextInput
-              style={styles.input}
-              value={businessName}
-              onChangeText={setBusinessName}
-            />
-
-            <Text style={styles.label}>Buyer Classification</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.typeChipsRow}
-            >
-              {BUYER_TYPES.map((t) => {
-                const on = buyerType === t;
-                return (
-                  <TouchableOpacity
-                    key={t}
-                    style={[styles.typeChip, on && styles.typeChipOn]}
-                    onPress={() => setBuyerType(t)}
-                  >
-                    <Text style={[styles.typeChipText, on && styles.typeChipTextOn]}>
-                      {t}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              style={[styles.input, styles.inputReadonly]}
-              value={user?.email || ''}
-              editable={false}
-            />
-
-            <Text style={styles.label}>Mobile</Text>
-            <TextInput
-              style={[styles.input, styles.inputReadonly]}
-              value={user?.mobile || ''}
-              editable={false}
-            />
-
-            <Text style={styles.label}>State</Text>
-            <TouchableOpacity
-              style={styles.selectInput}
-              onPress={() => {
-                setLocSearch('');
-                setLocPicker('state');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.selectText, !stateName && styles.selectPlaceholder]}>
-                {stateName || 'Select State'}
-              </Text>
-              <Text style={styles.selectChevron}>⌄</Text>
-            </TouchableOpacity>
-
-            <Text style={styles.label}>District</Text>
-            <TouchableOpacity
-              style={[styles.selectInput, !stateName && styles.inputReadonly]}
-              onPress={() => {
-                setLocSearch('');
-                setLocPicker(stateName ? 'district' : 'state');
-              }}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.selectText, !district && styles.selectPlaceholder]}>
-                {district || (stateName ? 'Select District' : 'Select State first')}
-              </Text>
-              <Text style={styles.selectChevron}>⌄</Text>
-            </TouchableOpacity>
-
-            <Text style={styles.label}>City / Town</Text>
-            <TextInput style={styles.input} value={city} onChangeText={setCity} />
-
-            <Text style={styles.label}>PIN Code</Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="numeric"
-              maxLength={6}
-              value={pinCode}
-              onChangeText={(txt) => setPinCode(String(txt || '').replace(/\D/g, '').slice(0, 6))}
-            />
-
-            {buyerType !== 'Individual' && (
-              <>
-                <Text style={styles.label}>GSTIN (Business Only)</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="33XXXXX0000X1Z5"
-                  placeholderTextColor={BUYER_THEME.textMuted}
-                  value={gstin}
-                  onChangeText={setGstin}
-                />
-              </>
-            )}
-
-            <TouchableOpacity
-              style={styles.saveBtn}
-              onPress={handleSave}
-              disabled={saving}
-            >
-              <Text style={styles.saveBtnText}>
-                {saving ? 'Saving...' : 'Save Profile Changes →'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+            <Text style={styles.backText}>Back</Text>
+          </TouchableOpacity>
         )}
 
-        {subTab === 'plan' && (
-          <View>
+        {subTab === 'details' && (
+          <>
+            {/* Dark Green Profile Hero (img3) */}
+            <View style={styles.heroCardDark}>
+              <View style={styles.heroTopRow}>
+                <View style={styles.avatarDark}>
+                  <Text style={styles.avatarTextDark}>{initials}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.nameRow}>
+                    <Text style={styles.heroNameDark} numberOfLines={1}>
+                      {displayName}
+                    </Text>
+                    <View style={styles.statusPillLight}>
+                      <Text style={styles.statusPillTextLight}>
+                        {user?.buyerOnboarded ? '✓ APPROVED BUYER' : 'PENDING APPROVAL'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.heroMetaDark} numberOfLines={1}>
+                    {user?.email || ''}
+                    {user?.mobile ? ` · ${user.mobile}` : ''}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.heroDividerDark} />
+
+              <View style={styles.heroQuickRow}>
+                <TouchableOpacity
+                  style={styles.heroQuickBtn}
+                  onPress={() => setSubTab('plan')}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.heroQuickText}>Plan &amp;{'\n'}Payments</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.heroQuickBtn}
+                  onPress={() => onOpenSaved?.()}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.heroQuickText}>Saved{'\n'}Products</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.heroQuickBtn}
+                  onPress={() => onOpenNotifications?.()}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.heroQuickText}>Notifications</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Profile & Business Details (img3 & img4) */}
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Profile &amp; Business Details</Text>
+
+              <Text style={styles.label}>Buyer / business name</Text>
+              <TextInput
+                style={styles.input}
+                value={businessName}
+                onChangeText={setBusinessName}
+              />
+
+              <Text style={styles.label}>Buyer classification</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.typeChipsRow}
+              >
+                {BUYER_TYPES.map((t) => {
+                  const on = buyerType === t;
+                  return (
+                    <TouchableOpacity
+                      key={t}
+                      style={[styles.typeChip, on && styles.typeChipOn]}
+                      onPress={() => setBuyerType(t)}
+                    >
+                      <Text style={[styles.typeChipText, on && styles.typeChipTextOn]}>
+                        {t}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={styles.label}>Email</Text>
+              <TextInput
+                style={[styles.input, styles.inputReadonly]}
+                value={user?.email || ''}
+                editable={false}
+              />
+
+              <Text style={styles.label}>Mobile</Text>
+              <TextInput
+                style={[styles.input, styles.inputReadonly]}
+                value={user?.mobile || ''}
+                editable={false}
+              />
+
+              <Text style={styles.label}>City / town</Text>
+              <TextInput style={styles.input} value={city} onChangeText={setCity} />
+
+              <Text style={styles.label}>State</Text>
+              <TouchableOpacity
+                style={styles.selectInput}
+                onPress={() => {
+                  setLocSearch('');
+                  setLocPicker('state');
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.selectText, !stateName && styles.selectPlaceholder]}>
+                  {stateName || 'Select State'}
+                </Text>
+                <Text style={styles.selectChevron}>⌄</Text>
+              </TouchableOpacity>
+
+              <Text style={styles.label}>District</Text>
+              <TouchableOpacity
+                style={[styles.selectInput, !stateName && styles.inputReadonly]}
+                onPress={() => {
+                  setLocSearch('');
+                  setLocPicker(stateName ? 'district' : 'state');
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.selectText, !district && styles.selectPlaceholder]}>
+                  {district || (stateName ? 'Select District' : 'Select State first')}
+                </Text>
+                <Text style={styles.selectChevron}>⌄</Text>
+              </TouchableOpacity>
+
+              <Text style={styles.label}>PIN code</Text>
+              <TextInput
+                style={styles.input}
+                keyboardType="numeric"
+                maxLength={6}
+                value={pinCode}
+                onChangeText={(txt) => setPinCode(String(txt || '').replace(/\D/g, '').slice(0, 6))}
+              />
+
+              {buyerType !== 'Individual' && (
+                <>
+                  <Text style={styles.label}>GSTIN (business only)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="33XXXXX0000X1Z5"
+                    placeholderTextColor={BUYER_THEME.textMuted}
+                    value={gstin}
+                    onChangeText={setGstin}
+                  />
+                </>
+              )}
+
+              <Text style={styles.classificationHint}>
+                Your classification personalises recommendations. It does not restrict any category.
+              </Text>
+
+              <TouchableOpacity
+                style={styles.saveBtn}
+                onPress={handleSave}
+                disabled={saving}
+              >
+                <Text style={styles.saveBtnText}>
+                  {saving ? 'Saving...' : 'Save Profile Changes →'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Monthly Buyer Plan Card (img4 & img5) */}
             <View style={styles.card}>
               <View style={styles.planHead}>
-                <Text style={styles.cardTitle}>Annual Buyer Plan</Text>
+                <Text style={styles.cardTitleNoBorder}>Monthly Buyer Plan</Text>
                 <View style={[styles.daysPill, isExpired && styles.daysPillExpired]}>
                   <Text
                     style={[
@@ -274,7 +443,7 @@ export default function BuyerAccountView({
                       isExpired && styles.daysPillTextExpired,
                     ]}
                   >
-                    {isExpired ? 'Expired' : `${daysRemaining}d left`}
+                    {isExpired ? 'EXPIRED' : `${daysRemaining}D LEFT`}
                   </Text>
                 </View>
               </View>
@@ -293,88 +462,265 @@ export default function BuyerAccountView({
 
               <TouchableOpacity
                 style={styles.saveBtn}
-                onPress={isExpired ? onPressRenewPlan : onPressAddSellers}
+                onPress={() => setSubTab('plan')}
+                activeOpacity={0.85}
               >
-                <Text style={styles.saveBtnText}>
-                  {isExpired
-                    ? `Renew Annual Plan (₹${Number(planPrices?.buyerAnnual || 365)}) →`
-                    : `+ Add 2 More Sellers (₹${Number(planPrices?.buyerTopup10 || 2)}) →`}
-                </Text>
+                <Text style={styles.saveBtnText}>Manage Plan &amp; Top-Up →</Text>
               </TouchableOpacity>
             </View>
 
+            {/* Account Settings Card (img5) */}
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Payment History</Text>
+              <Text style={styles.cardTitle}>Account Settings</Text>
+
+              <View style={styles.settingRow}>
+                <Text style={styles.settingLabel}>Email Verification</Text>
+                <View style={styles.verifiedBadge}>
+                  <Text style={styles.verifiedBadgeText}>VERIFIED</Text>
+                </View>
+              </View>
+
+              <View style={styles.settingsBtnGrid}>
+                <TouchableOpacity
+                  style={styles.settingsSoftBtn}
+                  onPress={() => setSubTab('terms')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.settingsSoftBtnText}>Terms &amp; Conditions</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.settingsSoftBtn}
+                  onPress={() => setSubTab('help')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.settingsSoftBtnText}>Help &amp; FAQs</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={[styles.settingsBtnGrid, { marginTop: 10 }]}>
+                {onSwitchToSeller && (
+                  <TouchableOpacity
+                    style={styles.settingsDarkBtn}
+                    onPress={onSwitchToSeller}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.settingsDarkBtnText}>Switch to Seller View</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={styles.settingsLogoutBtn}
+                  onPress={onLogout}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.settingsLogoutBtnText}>Log out</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </>
+        )}
+
+        {subTab === 'plan' && (
+          <View>
+            <Text style={styles.pageHeroTitle}>Plan &amp; payments</Text>
+            <Text style={styles.pageHeroSub}>
+              Your seller enquiry allowance · Expires on {expiryDisplay} ({daysRemaining} days left)
+            </Text>
+
+            <View style={styles.card}>
+              <Text style={styles.planLabelMuted}>Sellers contacted</Text>
+              <View style={styles.planCountActionRow}>
+                <Text style={styles.planBigCount}>
+                  {sellersUsedCount}{' '}
+                  <Text style={styles.planBigSlash}>/ {slotsLimit}</Text>
+                </Text>
+                <TouchableOpacity
+                  style={styles.planAddPillBtn}
+                  onPress={isExpired ? onPressRenewPlan : onPressAddSellers}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.planAddPillText}>
+                    {isExpired
+                      ? `Renew Plan · ₹${buyerAnnual}`
+                      : `Add 2 more sellers · ₹${buyerTopup10}`}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={[styles.progressTrack, { marginVertical: 12 }]}>
+                <View style={[styles.progressFill, { width: `${pctUsed}%` }]} />
+              </View>
+
+              <Text style={styles.planFootNote}>
+                {sellersLeft} {sellersLeft === 1 ? 'seller' : 'sellers'} left. Repeat enquiries to
+                sellers you've already contacted are free.
+              </Text>
+            </View>
+
+            {/* 2x2 KPI Grid (img6) */}
+            <View style={styles.kpiGrid}>
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabel}>Base plan</Text>
+                <Text style={styles.kpiVal}>₹{buyerAnnual}</Text>
+                <View style={[styles.kpiActivePill, isExpired && styles.daysPillExpired]}>
+                  <Text
+                    style={[
+                      styles.kpiActiveText,
+                      isExpired && styles.daysPillTextExpired,
+                    ]}
+                  >
+                    {isExpired ? 'Expired' : 'Active'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabel}>Extra packs</Text>
+                <Text style={styles.kpiVal}>{extraPacksCount}</Text>
+              </View>
+
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabel}>Total paid</Text>
+                <Text style={styles.kpiVal}>₹{totalPaidAmount || buyerAnnual}</Text>
+              </View>
+
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabel}>Sellers left</Text>
+                <Text style={styles.kpiVal}>{sellersLeft}</Text>
+              </View>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.howTitle}>How it works</Text>
+              <Text style={styles.howBody}>
+                ₹{buyerAnnual} includes 10 sellers. After that, every ₹{buyerTopup10} adds 2 more
+                sellers. Browsing and saving are always free.
+              </Text>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.howTitle}>Payment history</Text>
               {paymentHistory.length === 0 ? (
                 <Text style={styles.emptyPayText}>No payment records found yet.</Text>
               ) : (
-                paymentHistory.map((p, idx) => (
-                  <View key={p.id || idx} style={styles.payRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.payTitle}>
-                        {p.planId || p.planName || 'Buyer Plan'}
-                      </Text>
-                      <Text style={styles.payDate}>
-                        {formatDateShort(p.createdAt || p.paidAt)} ·{' '}
-                        {p.status || 'PAID'}
-                      </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={styles.payTable}>
+                    <View style={styles.payTableHead}>
+                      <Text style={[styles.payTh, { width: 78 }]}>Date</Text>
+                      <Text style={[styles.payTh, { width: 102 }]}>Description</Text>
+                      <Text style={[styles.payTh, { width: 64 }]}>Amount</Text>
+                      <Text style={[styles.payTh, { width: 78 }]}>Status</Text>
+                      <Text style={[styles.payTh, { width: 96 }]}>Receipt</Text>
                     </View>
-                    <Text style={styles.payAmount}>
-                      ₹{Number(p.amountInr ?? (Number(p.amount || 0) / 100)).toFixed(0)}
-                    </Text>
+                    {paymentHistory.map((p, idx) => {
+                      const amtVal = getPaymentAmountInr(p);
+                      const amt = Number.isInteger(amtVal) ? String(amtVal) : amtVal.toFixed(2);
+                      const statusRaw = String(p.status || 'Success');
+                      const isOk = /success|confirmed|paid/i.test(statusRaw);
+                      const desc =
+                        p.planId === 'BUYER_TOPUP_10'
+                          ? 'Top-up slots'
+                          : p.planName || 'Buyer access';
+                      const dateStr = formatDateShort(p.createdAt || p.paidAt);
+                      const txnId = p.razorpayPaymentId || p.paymentId || p.id || '-';
+                      return (
+                        <View key={p.id || idx} style={styles.payTableRow}>
+                          <Text style={[styles.payTd, { width: 78 }]}>
+                            {dateStr}
+                          </Text>
+                          <Text style={[styles.payTd, { width: 102 }]} numberOfLines={2}>
+                            {desc}
+                          </Text>
+                          <Text style={[styles.payTdBold, { width: 64 }]}>₹{amt}</Text>
+                          <View style={{ width: 78, justifyContent: 'center' }}>
+                            <View style={[styles.payStatusPill, !isOk && styles.daysPillExpired]}>
+                              <Text style={[styles.payStatusText, !isOk && styles.daysPillTextExpired]}>
+                                {isOk ? 'Success' : statusRaw}
+                              </Text>
+                            </View>
+                          </View>
+                          <View style={{ width: 96, justifyContent: 'center' }}>
+                            <TouchableOpacity
+                              style={styles.receiptDownloadBtn}
+                              activeOpacity={0.8}
+                              onPress={() =>
+                                downloadPaymentReceiptPdf(
+                                  {
+                                    id: p.id,
+                                    date: dateStr,
+                                    amount: `₹${amt}`,
+                                    paymentType: p.paymentMethod || 'Online',
+                                    status: isOk ? 'Success' : statusRaw,
+                                    subscriptionDetails: desc,
+                                    transactionId: txnId,
+                                  },
+                                  displayName
+                                )
+                              }
+                            >
+                              <Text style={styles.receiptDownloadText}>⬇ Download</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    })}
                   </View>
-                ))
+                </ScrollView>
               )}
             </View>
           </View>
         )}
 
-        {subTab === 'settings' && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Account Settings</Text>
+        {subTab === 'terms' && (
+          <View>
+            <Text style={styles.pageHeroTitle}>Terms &amp; conditions</Text>
+            <Text style={styles.pageHeroSub}>Draft for legal review before launch</Text>
 
-            <View style={styles.settingRow}>
-              <Text style={styles.settingLabel}>Email Verification</Text>
-              <View style={styles.verifiedBadge}>
-                <Text style={styles.verifiedBadgeText}>✓ Verified</Text>
-              </View>
+            <View style={styles.card}>
+              {TERMS_ITEMS.map((item, idx) => (
+                <View
+                  key={item.title}
+                  style={[
+                    styles.termsItemRow,
+                    idx === TERMS_ITEMS.length - 1 && { borderBottomWidth: 0, paddingBottom: 2 },
+                  ]}
+                >
+                  <Text style={styles.termsBullet}>•</Text>
+                  <Text style={styles.termsBodyText}>
+                    <Text style={styles.termsBold}>{item.title} </Text>
+                    {item.body}
+                  </Text>
+                </View>
+              ))}
             </View>
+          </View>
+        )}
 
-            <TouchableOpacity style={styles.menuRow} onPress={onOpenNotifications}>
-              <Text style={styles.menuRowText}>🔔 Notifications</Text>
-              <Text style={styles.menuChevron}>›</Text>
-            </TouchableOpacity>
+        {subTab === 'help' && (
+          <View>
+            <Text style={styles.pageHeroTitle}>Help and FAQs</Text>
 
-            <TouchableOpacity
-              style={styles.menuRow}
-              onPress={() => setInfoModal('help')}
-            >
-              <Text style={styles.menuRowText}>❓ Help & FAQs</Text>
-              <Text style={styles.menuChevron}>›</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.menuRow}
-              onPress={() => setInfoModal('terms')}
-            >
-              <Text style={styles.menuRowText}>📄 Terms & Conditions</Text>
-              <Text style={styles.menuChevron}>›</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.menuRow} onPress={onOpenServerConfig}>
-              <Text style={styles.menuRowText}>⚙ Server Configuration</Text>
-              <Text style={styles.menuChevron}>›</Text>
-            </TouchableOpacity>
-
-            {onSwitchToSeller && (
-              <TouchableOpacity style={styles.sellerBtn} onPress={onSwitchToSeller}>
-                <Text style={styles.sellerBtnText}>Switch to Seller View</Text>
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity style={styles.logoutBtn} onPress={onLogout}>
-              <Text style={styles.logoutBtnText}>Log out</Text>
-            </TouchableOpacity>
+            <View style={[styles.card, { paddingVertical: 6 }]}>
+              {HELP_FAQS.map((item, idx) => {
+                const isOpen = openFaqIdx === idx;
+                return (
+                  <TouchableOpacity
+                    key={item.q}
+                    style={[
+                      styles.faqRow,
+                      idx === HELP_FAQS.length - 1 && { borderBottomWidth: 0 },
+                    ]}
+                    onPress={() => setOpenFaqIdx(isOpen ? null : idx)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.faqHeadRow}>
+                      <Text style={styles.faqArrow}>{isOpen ? '▾' : '▸'}</Text>
+                      <Text style={styles.faqQuestion}>{item.q}</Text>
+                    </View>
+                    {isOpen && <Text style={styles.faqAnswer}>{item.a}</Text>}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
         )}
       </ScrollView>
@@ -729,9 +1075,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   saveBtn: {
-    backgroundColor: '#3C931B',
-    borderRadius: 999,
-    paddingVertical: 12,
+    backgroundColor: '#174B35',
+    borderRadius: 12,
+    paddingVertical: 13,
     alignItems: 'center',
     marginTop: 4,
   },
@@ -747,18 +1093,21 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   daysPill: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#EFF8EA',
+    borderWidth: 1,
+    borderColor: '#A7D49A',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
   daysPillExpired: {
     backgroundColor: '#FEE2E2',
+    borderColor: '#FECACA',
   },
   daysPillText: {
     fontSize: 11.5,
     fontWeight: '800',
-    color: '#15803D',
+    color: '#174B35',
   },
   daysPillTextExpired: {
     color: '#DC2626',
@@ -836,15 +1185,17 @@ const styles = StyleSheet.create({
     color: BUYER_THEME.text,
   },
   verifiedBadge: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#EFF8EA',
+    borderWidth: 1,
+    borderColor: '#A7D49A',
     borderRadius: 999,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 3,
   },
   verifiedBadgeText: {
     fontSize: 11.5,
     fontWeight: '800',
-    color: '#15803D',
+    color: '#174B35',
   },
   menuRow: {
     flexDirection: 'row',
@@ -923,6 +1274,373 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: '#374151',
     lineHeight: 20,
+  },
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 14,
+  },
+  backCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backArrow: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  backText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  heroCardDark: {
+    backgroundColor: '#174B35',
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 14,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  avatarDark: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarTextDark: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  heroNameDark: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  statusPillLight: {
+    backgroundColor: '#EBF8E1',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  statusPillTextLight: {
+    color: '#174B35',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  heroMetaDark: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 12.5,
+    marginTop: 4,
+  },
+  heroDividerDark: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    marginVertical: 14,
+  },
+  heroQuickRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  heroQuickBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroQuickText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  classificationHint: {
+    fontSize: 12,
+    color: '#5A6B5E',
+    marginTop: 10,
+    lineHeight: 17,
+  },
+  cardTitleNoBorder: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  settingsBtnGrid: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  settingsSoftBtn: {
+    flex: 1,
+    backgroundColor: '#F5FAF1',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsSoftBtnText: {
+    color: '#174B35',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  settingsDarkBtn: {
+    flex: 1,
+    backgroundColor: '#174B35',
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsDarkBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  settingsLogoutBtn: {
+    flex: 1,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsLogoutBtnText: {
+    color: '#C81E3A',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  pageHeroTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 4,
+  },
+  pageHeroSub: {
+    fontSize: 13,
+    color: '#5A6B5E',
+    marginBottom: 14,
+  },
+  planLabelMuted: {
+    fontSize: 13,
+    color: '#5A6B5E',
+    fontWeight: '500',
+    marginBottom: 6,
+  },
+  planCountActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  planBigCount: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  planBigSlash: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#5A6B5E',
+  },
+  planAddPillBtn: {
+    backgroundColor: '#174B35',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  planAddPillText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  planFootNote: {
+    fontSize: 12.5,
+    color: '#5A6B5E',
+    lineHeight: 18,
+  },
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 14,
+  },
+  kpiCard: {
+    width: '48.3%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    padding: 14,
+  },
+  kpiLabel: {
+    fontSize: 12.5,
+    color: '#5A6B5E',
+    fontWeight: '500',
+    marginBottom: 6,
+  },
+  kpiVal: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  kpiActivePill: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    backgroundColor: '#E9F5E1',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  kpiActiveText: {
+    color: '#174B35',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  howTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 6,
+  },
+  howBody: {
+    fontSize: 13.5,
+    color: '#4B5E52',
+    lineHeight: 20,
+  },
+  payTable: {
+    minWidth: 460,
+  },
+  payTableHead: {
+    flexDirection: 'row',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5EFE0',
+  },
+  payTh: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#4B5E52',
+  },
+  payTableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F6EC',
+  },
+  payTd: {
+    fontSize: 12.5,
+    color: '#1F3B2B',
+  },
+  payTdBold: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#113322',
+  },
+  payStatusPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#E9F5E1',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  payStatusText: {
+    color: '#174B35',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  payTdRef: {
+    fontSize: 12,
+    color: '#4B5E52',
+  },
+  receiptDownloadBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F3FAEC',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  receiptDownloadText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  termsItemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  termsBullet: {
+    fontSize: 15,
+    color: '#113322',
+    lineHeight: 20,
+  },
+  termsBodyText: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#4B5E52',
+    lineHeight: 20,
+  },
+  termsBold: {
+    fontWeight: '800',
+    color: '#113322',
+  },
+  faqRow: {
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  faqHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  faqArrow: {
+    fontSize: 12,
+    color: '#113322',
+    width: 14,
+  },
+  faqQuestion: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#113322',
+  },
+  faqAnswer: {
+    fontSize: 13.5,
+    color: '#4B5E52',
+    lineHeight: 20,
+    marginTop: 8,
+    paddingLeft: 22,
   },
 });
 

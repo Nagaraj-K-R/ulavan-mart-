@@ -309,38 +309,32 @@ export function DaysRing({ days = 365 }) {
 }
 
 export function SellerTopHeader({
+  sellerName = 'Seller',
   initials = 'S',
+  activeRoute = 'dashboard',
   enquiryCount = 0,
   notificationCount = 0,
   enquiries = [],
   notifications = [],
   onOpenDrawer,
   onNavigate,
+  onSwitchRole,
+  onLogout,
 }) {
-  const [openMenu, setOpenMenu] = React.useState(null); // 'enquiries' | 'notifications' | null
+  const [openMenu, setOpenMenu] = React.useState(null); // 'enquiries' | 'notifications' | 'profile' | null
 
   return (
     <>
       <View style={st.topHeader}>
         <View style={st.topLeft}>
           <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Open navigation menu"
-            style={st.menuBtn}
-            onPress={onOpenDrawer}
-            activeOpacity={0.7}
-          >
-            <SellerIcon name="menu" color="#374151" size={18} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
             onPress={() => onNavigate('dashboard')}
             activeOpacity={0.85}
             style={st.brandPress}
           >
             <BrandLogo style={st.brandLogo} />
-            <View style={st.sellerTag}>
-              <Text style={st.sellerTagText}>SELLER</Text>
+            <View style={st.sellerTagLime}>
+              <Text style={st.sellerTagLimeText}>SELLER</Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -349,11 +343,11 @@ export function SellerTopHeader({
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Buyer enquiries"
-            style={[st.iconBtn, openMenu === 'enquiries' && st.iconBtnActive]}
+            style={st.sellerMailCircleBtn}
             onPress={() => setOpenMenu((cur) => (cur === 'enquiries' ? null : 'enquiries'))}
-            activeOpacity={0.75}
+            activeOpacity={0.8}
           >
-            <SellerIcon name="mail" color="#374151" size={15} />
+            <SellerIcon name="mail" color="#FFFFFF" size={15} />
             {enquiryCount > 0 && (
               <View style={st.iconBadgeAmber}>
                 <Text style={st.iconBadgeText}>{enquiryCount}</Text>
@@ -364,13 +358,13 @@ export function SellerTopHeader({
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Notifications"
-            style={[st.iconBtn, openMenu === 'notifications' && st.iconBtnActive]}
+            style={st.sellerBellCircleBtn}
             onPress={() => setOpenMenu((cur) => (cur === 'notifications' ? null : 'notifications'))}
-            activeOpacity={0.75}
+            activeOpacity={0.8}
           >
-            <SellerIcon name="bell" color="#374151" size={15} />
+            <SellerIcon name="bell" color="#174B35" size={15} />
             {notificationCount > 0 && (
-              <View style={st.iconBadgeGreen}>
+              <View style={st.iconBadgeRed}>
                 <Text style={st.iconBadgeText}>{notificationCount}</Text>
               </View>
             )}
@@ -379,21 +373,111 @@ export function SellerTopHeader({
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Profile and settings"
-            style={st.avatarBtn}
-            onPress={() => onNavigate('profile')}
+            style={st.sellerAccountPill}
+            onPress={() => setOpenMenu((cur) => (cur === 'profile' ? null : 'profile'))}
             activeOpacity={0.8}
           >
-            <Text style={st.avatarBtnText}>{initials || 'S'}</Text>
+            <View style={st.sellerAccountAvatar}>
+              <Text style={st.sellerAccountAvatarText}>{initials || 'S'}</Text>
+            </View>
+            <Text style={st.sellerAccountChevron}>
+              {openMenu === 'profile' ? '⌃' : '⌄'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Profile Dropdown Menu (img3) */}
+      <Modal
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        visible={openMenu === 'profile'}
+        animationType="fade"
+        onRequestClose={() => setOpenMenu(null)}
+      >
+        <Pressable style={st.popoverOverlay} onPress={() => setOpenMenu(null)}>
+          <Pressable style={st.sellerProfileMenuCard} onPress={() => {}}>
+            <View style={st.sellerProfileMenuHead}>
+              <Text style={st.sellerProfileMenuName} numberOfLines={1}>
+                {sellerName || 'Seller'}
+              </Text>
+            </View>
+
+            <View style={st.sellerProfileMenuDivider} />
+
+            {[
+              { key: 'subscription', label: 'Subscription', icon: 'lock' },
+              { key: 'billing', label: 'Billing', icon: 'card' },
+              { key: 'profile', label: 'Profile', icon: 'user' },
+              { key: 'settings', label: 'Settings', icon: 'settings' },
+            ].map((item) => {
+              const isCur = activeRoute === item.key;
+              return (
+                <TouchableOpacity
+                  key={item.key}
+                  style={[
+                    st.sellerProfileMenuItem,
+                    isCur && st.sellerProfileMenuItemActive,
+                  ]}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    setOpenMenu(null);
+                    onNavigate(item.key);
+                  }}
+                >
+                  <SellerIcon name={item.icon} color="#174B35" size={16} />
+                  <Text
+                    style={[
+                      st.sellerProfileMenuItemText,
+                      isCur && { fontWeight: '800' },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            <View style={st.sellerProfileMenuDivider} />
+
+            {onSwitchRole && (
+              <TouchableOpacity
+                style={st.sellerProfileMenuItem}
+                activeOpacity={0.75}
+                onPress={() => {
+                  setOpenMenu(null);
+                  onSwitchRole();
+                }}
+              >
+                <SellerIcon name="store" color="#174B35" size={16} />
+                <Text style={st.sellerProfileMenuItemText}>Switch to Buyer Portal</Text>
+              </TouchableOpacity>
+            )}
+
+            {onLogout && (
+              <TouchableOpacity
+                style={st.sellerProfileMenuItem}
+                activeOpacity={0.75}
+                onPress={() => {
+                  setOpenMenu(null);
+                  onLogout();
+                }}
+              >
+                <SellerIcon name="logout" color="#C81E3A" size={16} />
+                <Text style={st.sellerProfileLogoutText}>Log out</Text>
+              </TouchableOpacity>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Quick Alert / Enquiry Popover Modal */}
       <Modal
         transparent
         statusBarTranslucent
         navigationBarTranslucent
-        visible={!!openMenu}
+        visible={openMenu === 'enquiries' || openMenu === 'notifications'}
         animationType="fade"
         onRequestClose={() => setOpenMenu(null)}
       >
@@ -1579,5 +1663,132 @@ const st = StyleSheet.create({
     gap: 10,
   },
   modalEmptyText: { fontSize: 13, color: '#6B7280', textAlign: 'center' },
+  sellerTagLime: {
+    backgroundColor: '#DAFC4B',
+    borderWidth: 1,
+    borderColor: '#C5E838',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  sellerTagLimeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#174B35',
+    letterSpacing: 0.6,
+  },
+  sellerMailCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#174B35',
+    borderWidth: 2,
+    borderColor: '#DCEBD4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sellerBellCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#DAFC4B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBadgeRed: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  sellerAccountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F5FAF1',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingLeft: 3,
+    paddingRight: 9,
+    paddingVertical: 3,
+    height: 36,
+  },
+  sellerAccountAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#174B35',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sellerAccountAvatarText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  sellerAccountChevron: {
+    color: '#174B35',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: -2,
+  },
+  sellerProfileMenuCard: {
+    width: 238,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    paddingVertical: 10,
+    shadowColor: '#0B311E',
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 12,
+  },
+  sellerProfileMenuHead: {
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+  },
+  sellerProfileMenuName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  sellerProfileMenuDivider: {
+    height: 1,
+    backgroundColor: '#EEF4EA',
+    marginVertical: 6,
+  },
+  sellerProfileMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    marginHorizontal: 8,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  sellerProfileMenuItemActive: {
+    backgroundColor: '#E9F5E1',
+  },
+  sellerProfileMenuItemText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#174B35',
+  },
+  sellerProfileLogoutText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#C81E3A',
+  },
 });
 

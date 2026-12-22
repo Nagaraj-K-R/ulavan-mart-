@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ScrollView,
-  Share,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import BuyerCheckout from '../BuyerCheckout';
 import DocumentUploader from '../DocumentUploader';
 import { SellerIcon, StatusPill } from './SellerUiKit';
+import { downloadPaymentReceiptPdf } from '../../utils/receiptPdf';
 import { resolveSellerVerificationDocuments } from '../../services/categorySyncService';
 import {
   createSellerPlanOrder,
@@ -110,6 +111,8 @@ export default function SellerSubscriptionView({
   const [unlockDocs, setUnlockDocs] = useState({});
   const [uploadingDocMap, setUploadingDocMap] = useState({});
   const [activeBillingPanel, setActiveBillingPanel] = useState(null); // null | 'renew' | 'history'
+  const [catSearch, setCatSearch] = useState('');
+  const [previewCatName, setPreviewCatName] = useState(null);
   const historyY = useRef(0);
   const pendingScrollTarget = useRef(null);
 
@@ -548,42 +551,93 @@ export default function SellerSubscriptionView({
       );
     }
 
+    const filteredLockedCats = lockedCategoryObjects.filter((cat) => {
+      const q = catSearch.trim().toLowerCase();
+      if (!q) return true;
+      const name = String(cat.name || cat.code || '').toLowerCase();
+      const desc = String(cat.description || '').toLowerCase();
+      return name.includes(q) || desc.includes(q);
+    });
+    const activePreviewCat =
+      filteredLockedCats.find((c) => (c.name || c.code) === previewCatName) ||
+      filteredLockedCats[0] ||
+      null;
+
     return (
       <View style={s.container}>
         <SubscriptionPageHeader
-          title="Subscription · Unlock categories"
-          subtitle="Choose a locked category to claim and unlock it for your Seller storefront"
-          actionLabel="Billing & Active Plans"
+          title="Subscription Dashboard"
+          subtitle="Manage your subscription, claim categories and track your access"
+          actionLabel="Billing & Active Plans →"
           onAction={onSwitchTab ? () => onSwitchTab('billing') : null}
         />
 
+        {/* 3 Stacked KPI Cards (img1) */}
+        <View style={s.kpiRow}>
+          {[
+            {
+              key: 'categories',
+              icon: 'checkCircle',
+              label: 'Active Categories',
+              value: String(unlockedList.length),
+            },
+            {
+              key: 'expiry',
+              icon: 'calendarClock',
+              label: 'Next Plan Expiry',
+              value: `${sub.daysRemaining ?? 365} days left`,
+            },
+            {
+              key: 'payments',
+              icon: 'receipt',
+              label: 'Total Payments',
+              value: String(paymentHistory.length),
+            },
+          ].map((item) => (
+            <View key={item.key} style={s.kpiCard}>
+              <KpiCardIcon type={item.icon} />
+              <View style={s.kpiTextCol}>
+                <Text style={s.kpiLabel}>{item.label}</Text>
+                <Text style={s.kpiValue} numberOfLines={1}>
+                  {item.value}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        {/* Your Active Categories (img1) */}
         <View style={s.card}>
-          <View style={s.activeCardHead}>
-            <Text
-              style={s.cardTitle}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-            >
-              ✓ Already Active on Your Account ({unlockedList.length})
+          <View style={s.subSectionHeadRow}>
+            <View style={s.subIconCircleDark}>
+              <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>✓</Text>
+            </View>
+            <Text style={[s.cardTitle, { flex: 1 }]}>
+              Your Active Categories ({unlockedList.length})
             </Text>
-            {onSwitchTab && (
-              <TouchableOpacity
-                style={s.manageLinkBtn}
-                onPress={() => onSwitchTab('billing')}
-                activeOpacity={0.75}
-              >
-                <Text style={s.manageLink}>Manage expiry &amp; billing →</Text>
-              </TouchableOpacity>
-            )}
           </View>
+          {onSwitchTab && (
+            <TouchableOpacity
+              style={s.viewAllPlansPill}
+              onPress={() => onSwitchTab('billing')}
+              activeOpacity={0.8}
+            >
+              <Text style={s.viewAllPlansText}>View All Plans →</Text>
+            </TouchableOpacity>
+          )}
           <View style={s.activePillsCol}>
             {unlockedList.length > 0 ? (
               unlockedList.map((cat) => (
-                <View key={cat} style={s.activeCatPill}>
-                  <Text style={s.activeCatPillText} numberOfLines={1}>
-                    ✓ {cat}
+                <View key={cat} style={s.activeCatRowCard}>
+                  <View style={s.activeCatCheckCircle}>
+                    <Text style={s.activeCatCheckText}>✓</Text>
+                  </View>
+                  <Text style={s.activeCatRowName} numberOfLines={2}>
+                    {cat}
                   </Text>
+                  <View style={s.activeCatGreenBadge}>
+                    <Text style={s.activeCatGreenText}>Active</Text>
+                  </View>
                 </View>
               ))
             ) : (
@@ -592,79 +646,160 @@ export default function SellerSubscriptionView({
           </View>
         </View>
 
+        {/* Available Categories (img1 & img2) */}
         <View style={s.card}>
-          <View style={s.cardHead}>
-            <View style={{ flex: 1, minWidth: 180 }}>
-              <Text style={s.cardTitle}>Available Categories to Claim</Text>
-              <Text style={s.helperNote}>
-                Select a category to view its verification requirements and unlock access
-              </Text>
+          <View style={s.subSectionHeadRow}>
+            <View style={s.availGridIconBox}>
+              <SellerIcon name="box" color="#174B35" size={16} />
             </View>
-            <View style={s.availCountPill}>
-              <Text style={s.availCountText}>{lockedCategoryObjects.length} available</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={s.cardTitle}>Available Categories</Text>
+              <Text style={s.helperNote}>Choose a category to unlock</Text>
             </View>
           </View>
 
-          {lockedCategoryObjects.length === 0 ? (
+          <View style={s.catSearchBox}>
+            <SellerIcon name="search" color="#8D9A91" size={15} />
+            <TextInput
+              style={s.catSearchInput}
+              placeholder="Search categories..."
+              placeholderTextColor="#9EA8A1"
+              value={catSearch}
+              onChangeText={setCatSearch}
+            />
+          </View>
+
+          {filteredLockedCats.length === 0 ? (
             <View style={s.emptyHistory}>
               <Text style={s.emptyHistoryText}>
-                All active marketplace categories are unlocked on your account!
+                {lockedCategoryObjects.length === 0
+                  ? 'All active marketplace categories are unlocked on your account!'
+                  : 'No categories match your search.'}
               </Text>
             </View>
           ) : (
-            <View style={{ gap: 12 }}>
-              {lockedCategoryObjects.map((cat) => {
+            <View style={{ gap: 10 }}>
+              {filteredLockedCats.map((cat) => {
                 const catName = cat.name || cat.code;
-                const docCount = Array.isArray(cat.requiredDocuments)
-                  ? cat.requiredDocuments.length
-                  : 0;
+                const isSelected = (activePreviewCat?.name || activePreviewCat?.code) === catName;
                 return (
-                  <View key={cat.id || catName} style={s.claimCard}>
-                    <View style={s.rowBetween}>
-                      <Text style={s.claimTitle}>{catName}</Text>
-                      <View style={s.pricePill}>
-                        <Text style={s.pricePillText}>₹{unitPlanPrice}</Text>
-                      </View>
+                  <TouchableOpacity
+                    key={cat.id || catName}
+                    style={[s.availCatRow, isSelected && s.availCatRowActive]}
+                    onPress={() => setPreviewCatName(catName)}
+                    activeOpacity={0.85}
+                  >
+                    <View style={[s.availRadioOuter, isSelected && s.availRadioOuterActive]}>
+                      {isSelected && <View style={s.availRadioInner} />}
                     </View>
-                    <Text style={s.claimDesc}>
-                      {cat.description ||
-                        'Unlock this category for 1 year to publish listings under it.'}
-                    </Text>
-                    <Text style={s.claimDocNote}>
-                      {docCount > 0
-                        ? `📄 ${docCount} verification document${docCount > 1 ? 's' : ''} required`
-                        : '📄 No extra documents required'}
-                    </Text>
-                    <TouchableOpacity
-                      style={s.claimBtn}
-                      onPress={() => {
-                        setSelectedUnlockCategory(catName);
-                        setUnlockDocs({});
-                        setNotice('');
-                      }}
-                      activeOpacity={0.85}
-                    >
-                      <Text style={s.claimBtnText}>🔒 Claim &amp; Unlock →</Text>
-                    </TouchableOpacity>
-                  </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={s.availCatName} numberOfLines={1}>
+                        {catName}
+                      </Text>
+                      <Text style={s.availCatDesc} numberOfLines={1}>
+                        {cat.description || `Unlock ${catName} for 1 year`}
+                      </Text>
+                    </View>
+                    <View style={s.availPricePill}>
+                      <Text style={s.availPriceText}>₹{unitPlanPrice} / year</Text>
+                    </View>
+                    <Text style={s.availRowChevron}>›</Text>
+                  </TouchableOpacity>
                 );
               })}
             </View>
           )}
         </View>
+
+        {/* Selected Category PLAN DETAILS Card (img3) */}
+        {activePreviewCat && (() => {
+          const catName = activePreviewCat.name || activePreviewCat.code;
+          const docCount = Array.isArray(activePreviewCat.requiredDocuments)
+            ? activePreviewCat.requiredDocuments.length
+            : 0;
+          return (
+            <View style={s.card}>
+              <View style={s.planDetailHeadRow}>
+                <View style={s.sproutCircle}>
+                  <Text style={{ fontSize: 18 }}>🌱</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.planDetailCatName}>{catName}</Text>
+                  <Text style={s.planDetailCatDesc} numberOfLines={2}>
+                    {activePreviewCat.description || 'Annual seller category access'}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={s.planDetailKicker}>PLAN DETAILS</Text>
+
+              <View style={s.planDetailRows}>
+                <View style={s.planDetailRow}>
+                  <Text style={s.planDetailLabel}>📅  Validity</Text>
+                  <Text style={s.planDetailVal}>1 Year</Text>
+                </View>
+                <View style={s.planDetailRow}>
+                  <Text style={s.planDetailLabel}>📄  Documents Required</Text>
+                  <Text style={s.planDetailVal}>
+                    {docCount > 0
+                      ? `${docCount} document${docCount > 1 ? 's' : ''} required`
+                      : 'No extra documents required'}
+                  </Text>
+                </View>
+                <View style={s.planDetailRow}>
+                  <Text style={s.planDetailLabel}>🏷  Price</Text>
+                  <Text style={s.planDetailVal}>₹{unitPlanPrice} / year</Text>
+                </View>
+              </View>
+
+              <View style={s.planDetailInfoBox}>
+                <Text style={s.planDetailInfoText}>
+                  ✓  Get access to this category and start selling today!
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={s.continueUnlockBtn}
+                onPress={() => {
+                  setSelectedUnlockCategory(catName);
+                  setUnlockDocs({});
+                  setNotice('');
+                }}
+                activeOpacity={0.85}
+              >
+                <Text style={s.continueUnlockText}>🔒  Continue to Unlock  →</Text>
+              </TouchableOpacity>
+            </View>
+          );
+        })()}
       </View>
     );
   }
 
   return (
     <View style={s.container}>
-      <SubscriptionPageHeader
-        title="Billing & active plans"
-        subtitle="Track your already claimed categories, expiry dates, and payment history"
-        actionLabel="🔒 Unlock New Category"
-        onAction={onSwitchTab ? () => onSwitchTab('subscription') : null}
-        isBillingAction
-      />
+      {/* Billing Header (img4) */}
+      <View style={s.billingHeaderRow}>
+        <View style={s.billingIconBox}>
+          <SellerIcon name="card" color="#174B35" size={18} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.pageTitle}>Billing &amp; Active Plans</Text>
+          <Text style={s.pageSubtitle}>
+            Track your plans, view claimed categories, and manage your subscription easily.
+          </Text>
+        </View>
+      </View>
+
+      {onSwitchTab && (
+        <TouchableOpacity
+          style={s.unlockGreenPillBtn}
+          onPress={() => onSwitchTab('subscription')}
+          activeOpacity={0.85}
+        >
+          <Text style={s.unlockGreenPillText}>🔒  Unlock New Category  →</Text>
+        </TouchableOpacity>
+      )}
 
       {/* 3 KPI Summary Cards */}
       <View style={s.kpiRow}>
@@ -700,148 +835,118 @@ export default function SellerSubscriptionView({
         ))}
       </View>
 
-      {/* Claimed Categories & Active Plans */}
+      {/* Claimed Categories & Active Plans (img4 & img5) */}
       {unlockedList.length > 0 && (
         <View style={s.card}>
-          <View style={s.claimedCardHead}>
-            <Text style={s.cardTitle}>Claimed Categories &amp; Active Plans</Text>
-            <Text style={s.helperNote}>
-              Categories you have already unlocked and their annual validity status
-            </Text>
-            <View style={s.claimedStatusPill}>
-              <Text style={s.claimedStatusText}>{sub.status || 'Active'}</Text>
+          <View style={s.accentHeadRow}>
+            <View style={s.greenAccentBar} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.cardTitle}>Claimed Categories &amp; Active Plans</Text>
+              <Text style={s.helperNote}>
+                Categories and plans you've claimed, and their renewal validity status.
+              </Text>
             </View>
+          </View>
+          <View style={s.claimedStatusPill}>
+            <Text style={s.claimedStatusText}>● {sub.status || 'Active'}</Text>
           </View>
 
           <View style={{ gap: 12 }}>
             {unlockedList.map((catName) => (
               <View key={catName} style={s.claimedPlanCard}>
                 <View style={s.claimedPlanTopRow}>
+                  <View style={s.sproutCircleSmall}>
+                    <Text style={{ fontSize: 15 }}>🌱</Text>
+                  </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={s.claimTitle}>{catName}</Text>
                     <Text style={s.claimedSubMeta}>
-                      Verified Seller Annual Membership · ₹{unitPlanPrice} / year
+                      Seller plan · ₹{unitPlanPrice} / year
                     </Text>
                   </View>
-                  <View style={s.activePlanBadge}>
-                    <Text style={s.activePlanBadgeText}>
-                      {sub.status || 'Active'} · {sub.daysRemaining ?? 365}d left
-                    </Text>
-                  </View>
+                </View>
+
+                <View style={s.activePlanBadge}>
+                  <Text style={s.activePlanBadgeText}>
+                    ✓ {sub.status || 'Active'} · {sub.daysRemaining ?? 365}d left
+                  </Text>
                 </View>
 
                 <View style={s.claimedDatesRow}>
                   <View style={s.claimedDateBox}>
-                    <Text style={s.cellLabel}>Activated</Text>
+                    <Text style={s.cellLabel}>📅  Activated On</Text>
                     <Text style={s.cellValue}>{sub.startDate || 'Active'}</Text>
                   </View>
                   <View style={s.claimedDateBox}>
-                    <Text style={s.cellLabel}>Expires on</Text>
+                    <Text style={s.cellLabel}>📅  Expires On</Text>
                     <Text style={s.cellValue}>{sub.expiryDate || '1 year'}</Text>
                   </View>
                 </View>
-
-                {onAddProductForCategory && (
-                  <View style={s.claimedActionRow}>
-                    <TouchableOpacity
-                      style={s.addProdCatBtn}
-                      onPress={() => onAddProductForCategory(catName)}
-                      activeOpacity={0.8}
-                    >
-                      <SellerIcon name="box" color="#1D6A35" size={14} />
-                      <Text style={s.addProdCatBtnText}>Add Product</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
               </View>
             ))}
-          </View>
-
-          <View style={s.claimedFooterRow}>
-            <Text style={s.claimedFooterNote}>
-              Plan pricing and annual duration are managed from Admin configuration.
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-              {onSwitchTab && (
-                <TouchableOpacity
-                  style={s.claimNewBtn}
-                  onPress={() => onSwitchTab('subscription')}
-                >
-                  <Text style={s.claimNewBtnText}>🔒 Claim New Category</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                style={s.switchTabBtn}
-                onPress={() => openOrToggleBillingPanel('history', { toggle: false })}
-              >
-                <Text style={s.switchTabBtnText}>Payment History</Text>
-              </TouchableOpacity>
-            </View>
           </View>
         </View>
       )}
 
-      {/* Current Subscription Card */}
-      <View style={s.card}>
-        <View style={s.cardHead}>
-          <Text style={s.cardTitle}>Current subscription</Text>
-          <StatusPill status={sub.status} compact />
-        </View>
-
-        <View style={s.grid}>
-          <View style={s.cell}>
-            <Text style={s.cellLabel}>Plan</Text>
-            <Text style={s.cellValue}>{sub.plan}</Text>
-          </View>
-          <View style={s.cell}>
-            <Text style={s.cellLabel}>Price</Text>
-            <Text style={s.cellValue}>{sub.price}</Text>
-          </View>
-          <View style={s.cell}>
-            <Text style={s.cellLabel}>Duration</Text>
-            <Text style={s.cellValue}>{sub.duration}</Text>
-          </View>
-          <View style={s.cell} />
-          <View style={s.cell}>
-            <Text style={s.cellLabel}>Start date</Text>
-            <Text style={s.cellValue}>{sub.startDate}</Text>
-          </View>
-          <View style={s.cell}>
-            <Text style={s.cellLabel}>Expiry date</Text>
-            <Text style={s.cellValue}>{sub.expiryDate}</Text>
-          </View>
-          <View style={[s.cell, { width: '100%' }]}>
-            <Text style={s.cellLabel}>Days remaining</Text>
-            <Text style={s.cellValue}>{sub.daysRemaining} days</Text>
+      {/* Payment History (img5 & img6 - always visible in Billing) */}
+      <View
+        style={s.card}
+        onLayout={(e) => {
+          historyY.current = e.nativeEvent.layout.y;
+          if (pendingScrollTarget.current === 'history') {
+            pendingScrollTarget.current = null;
+            onScrollToHistory?.(e.nativeEvent.layout.y);
+          }
+        }}
+      >
+        <View style={s.accentHeadRow}>
+          <View style={s.greenAccentBar} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.cardTitle}>Payment History</Text>
+            <Text style={s.helperNote}>Your recent payments and transactions.</Text>
           </View>
         </View>
 
-        <View style={s.infoBox}>
-          <Text style={s.infoText}>
-            Your plan lets you showcase eligible products on the platform, subject to platform rules and account status. Price and duration are set by the Admin and read from configuration.
-          </Text>
+        <View style={s.invoicesPill}>
+          <Text style={s.invoicesPillText}>📄  Invoices &amp; Receipts</Text>
         </View>
 
-        <TouchableOpacity
-          style={s.primaryBtn}
-          onPress={() => openOrToggleBillingPanel('renew')}
-        >
-          <Text style={s.primaryBtnText}>
-            {activeBillingPanel === 'renew' ? 'Hide renew subscription' : 'Renew subscription'}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={s.secondaryBtn}
-          onPress={() => openOrToggleBillingPanel('history')}
-        >
-          <Text style={s.secondaryBtnText}>
-            {activeBillingPanel === 'history' ? 'Hide payment history' : 'View payment history'}
-          </Text>
-        </TouchableOpacity>
+        {paymentHistory.length === 0 ? (
+          <View style={s.emptyHistory}>
+            <Text style={s.emptyHistoryText}>No payment records found yet.</Text>
+          </View>
+        ) : (
+          <View style={{ gap: 10 }}>
+            {paymentHistory.map((item) => (
+              <View key={item.id} style={s.historyCard}>
+                <View style={s.rowBetween}>
+                  <View>
+                    <Text style={s.historyAmount}>{item.amount}</Text>
+                    <Text style={s.historyMeta}>
+                      {item.date} · {item.paymentType}
+                    </Text>
+                  </View>
+                  <StatusPill status={item.status} compact />
+                </View>
+                <View style={s.historySubBox}>
+                  <Text style={s.historyDetails}>{item.subscriptionDetails}</Text>
+                  <Text style={s.historyTxn}>TXN: {item.transactionId}</Text>
+                </View>
+                <TouchableOpacity
+                  style={{ alignSelf: 'flex-end', marginTop: 4 }}
+                  onPress={() => {
+                    downloadPaymentReceiptPdf(item, profile?.businessName || 'Seller');
+                  }}
+                >
+                  <Text style={s.downloadReceiptLink}>Download receipt</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
 
-      {/* Renew or Buy Plan Card (shown only after clicking Renew subscription) */}
+      {/* Renew or Buy Plan Card (if triggered) */}
       {activeBillingPanel === 'renew' && (
         <View
           style={s.card}
@@ -896,71 +1001,6 @@ export default function SellerSubscriptionView({
           <Text style={s.helperNote}>
             You will be taken to the secure payment gateway. Your subscription activates after payment is confirmed.
           </Text>
-        </View>
-      )}
-
-      {/* Payment History Table (shown only after clicking View payment history) */}
-      {activeBillingPanel === 'history' && (
-        <View
-          style={s.card}
-          onLayout={(e) => {
-            historyY.current = e.nativeEvent.layout.y;
-            if (pendingScrollTarget.current === 'history') {
-              pendingScrollTarget.current = null;
-              onScrollToHistory?.(e.nativeEvent.layout.y);
-            }
-          }}
-        >
-          <View style={s.cardHead}>
-            <Text style={s.cardTitle}>Payment history</Text>
-            <Text style={s.headTag}>Invoices &amp; Records</Text>
-          </View>
-
-          {paymentHistory.length === 0 ? (
-            <View style={s.emptyHistory}>
-              <Text style={s.emptyHistoryText}>No payment records found yet.</Text>
-            </View>
-          ) : (
-            <View style={{ gap: 10 }}>
-              {paymentHistory.map((item) => (
-                <View key={item.id} style={s.historyCard}>
-                  <View style={s.rowBetween}>
-                    <View>
-                      <Text style={s.historyAmount}>{item.amount}</Text>
-                      <Text style={s.historyMeta}>
-                        {item.date} · {item.paymentType}
-                      </Text>
-                    </View>
-                    <StatusPill status={item.status} compact />
-                  </View>
-                  <View style={s.historySubBox}>
-                    <Text style={s.historyDetails}>{item.subscriptionDetails}</Text>
-                    <View style={s.rowBetween}>
-                      <Text style={[s.historyTxn, { flex: 1 }]}>TXN: {item.transactionId}</Text>
-                      <TouchableOpacity
-                        onPress={() => {
-                          Share.share({
-                            title: 'Ulavan Mart Payment Receipt',
-                            message:
-                              `Ulavan Mart — Payment Receipt\n` +
-                              `Seller: ${profile?.businessName || 'Seller'}\n` +
-                              `Date: ${item.date}\n` +
-                              `Amount: ${item.amount}\n` +
-                              `Payment Type: ${item.paymentType}\n` +
-                              `Status: ${item.status}\n` +
-                              `Transaction ID: ${item.transactionId}\n` +
-                              `Details: ${item.subscriptionDetails}`,
-                          }).catch(() => {});
-                        }}
-                      >
-                        <Text style={s.downloadReceiptLink}>Download receipt</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
         </View>
       )}
 
@@ -1578,6 +1618,302 @@ const s = StyleSheet.create({
     gap: 8,
   },
   claimedFooterNote: { fontSize: 11.5, color: '#6E7D72' },
-  downloadReceiptLink: { fontSize: 12, fontWeight: '700', color: '#174B35' },
+  downloadReceiptLink: { fontSize: 12.5, fontWeight: '700', color: '#174B35' },
+  subSectionHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  subIconCircleDark: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#174B35',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewAllPlansPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F5FAF1',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  viewAllPlansText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  activeCatRowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    backgroundColor: '#FAFDFA',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  activeCatCheckCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#4F9E1E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeCatCheckText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#174B35',
+  },
+  activeCatRowName: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#113322',
+  },
+  activeCatGreenBadge: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  activeCatGreenText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  availGridIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#EEF7E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    backgroundColor: '#FAFDFA',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 42,
+  },
+  catSearchInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#113322',
+  },
+  availCatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  availCatRowActive: {
+    borderColor: '#65B731',
+    backgroundColor: '#F6FBF2',
+  },
+  availRadioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#9CA3AF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  availRadioOuterActive: {
+    borderColor: '#174B35',
+  },
+  availRadioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#174B35',
+  },
+  availCatName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  availCatDesc: {
+    fontSize: 12,
+    color: '#5A6B5E',
+    marginTop: 2,
+  },
+  availPricePill: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  availPriceText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  availRowChevron: {
+    fontSize: 16,
+    color: '#6B7C6E',
+    fontWeight: '700',
+  },
+  planDetailHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  sproutCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#EEF7E6',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sproutCircleSmall: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#EEF7E6',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planDetailCatName: {
+    fontSize: 16.5,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  planDetailCatDesc: {
+    fontSize: 12.5,
+    color: '#5A6B5E',
+    marginTop: 2,
+  },
+  planDetailKicker: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#174B35',
+    letterSpacing: 0.6,
+  },
+  planDetailRows: {
+    gap: 10,
+  },
+  planDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  planDetailLabel: {
+    fontSize: 13,
+    color: '#5A6B5E',
+    fontWeight: '500',
+  },
+  planDetailVal: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#113322',
+    textAlign: 'right',
+    flexShrink: 1,
+  },
+  planDetailInfoBox: {
+    backgroundColor: '#F6FBF2',
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    borderRadius: 12,
+    padding: 12,
+  },
+  planDetailInfoText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#174B35',
+    lineHeight: 18,
+  },
+  continueUnlockBtn: {
+    backgroundColor: '#174B35',
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  continueUnlockText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  billingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  billingIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#EEF7E6',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  unlockGreenPillBtn: {
+    backgroundColor: '#4BA81C',
+    borderRadius: 999,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unlockGreenPillText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  accentHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  greenAccentBar: {
+    width: 4,
+    height: 22,
+    borderRadius: 2,
+    backgroundColor: '#4BA81C',
+    marginTop: 2,
+  },
+  invoicesPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FAFDFA',
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  invoicesPillText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#174B35',
+  },
 });
 

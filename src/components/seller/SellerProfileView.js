@@ -124,6 +124,7 @@ function hydrateComplianceMap(questions, profile, user) {
 export default function SellerProfileView({
   mode = 'profile', // 'profile' | 'settings'
   profile,
+  products = [],
   user,
   token,
   verifyPhonePrompt = false,
@@ -195,6 +196,7 @@ export default function SellerProfileView({
   const [otpMessage, setOtpMessage] = useState('');
   const [otpError, setOtpError] = useState('');
   const [localVerifiedPhone, setLocalVerifiedPhone] = useState(false);
+  const [editLocationOpen, setEditLocationOpen] = useState(false);
 
   useEffect(() => {
     if (verifyPhonePrompt) {
@@ -877,11 +879,13 @@ export default function SellerProfileView({
 
         <View style={s.card}>
           <View style={s.prefHeaderBlock}>
-            <View style={s.prefTitleRow}>
+            <View style={[s.prefTitleRow, { flex: 1, minWidth: 0 }]}>
               <View style={s.regIconBadge}>
                 <SettingsSlidersIcon />
               </View>
-              <Text style={s.regCardTitle}>Preferences &amp; notifications</Text>
+              <Text style={[s.regCardTitle, { flex: 1 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+                Preferences &amp; notifications
+              </Text>
             </View>
             {onSwitchToBuyer && (
               <TouchableOpacity
@@ -940,7 +944,6 @@ export default function SellerProfileView({
                 { key: 'inApp', label: 'In-app', icon: 'bell' },
                 { key: 'email', label: 'Email', icon: 'mail' },
                 { key: 'sms', label: 'SMS', icon: 'chat' },
-                { key: 'push', label: 'Push', icon: 'phone' },
               ].map((ch) => {
                 const active = Boolean(form.notificationChannels?.[ch.key]);
                 return (
@@ -1083,65 +1086,138 @@ export default function SellerProfileView({
     );
   }
 
+  const totalProdCount = products.length;
+  const activeProdCount = products.filter((p) => {
+    const st = String(p?.listingStatus || p?.status || '').toLowerCase();
+    return st === 'published' || st === 'approved' || st === 'active';
+  }).length;
+  const pendingProdCount = products.filter((p) => {
+    const st = String(p?.listingStatus || p?.status || '').toLowerCase();
+    return st === 'submitted' || st === 'under review' || st === 'in review' || st === 'pending';
+  }).length;
+  const completionChecks = [
+    Boolean(form.businessName || profile?.businessName),
+    Boolean(form.email || profile?.email),
+    Boolean(isPhoneVerified),
+    Boolean(form.state || profile?.state || form.district || profile?.district),
+  ];
+  const completionPct = Math.round(
+    (completionChecks.filter(Boolean).length / completionChecks.length) * 100
+  );
+
   return (
     <View style={s.container}>
-      {/* Profile Dark Green Banner */}
-      <View style={s.darkBanner}>
-        <View style={s.bannerLeft}>
-          <View style={s.bannerLimeBox}>
-            <Text style={s.bannerLimeIcon}>{profile?.avatarInitials || 'S'}</Text>
+      {/* Greeting Header (img2) */}
+      <View style={s.profGreetWrap}>
+        <Text style={s.profGreetTitle}>
+          Hello, {form.businessName || profile?.businessName || 'Seller'} 👋
+        </Text>
+        <Text style={s.profGreetSub}>
+          Manage your profile and complete your verification
+        </Text>
+      </View>
+
+      {/* Profile Summary + Completion Card (img2) */}
+      <View style={s.card}>
+        <View style={s.profHeroRow}>
+          <View style={s.profAvatarCircle}>
+            <Text style={s.profAvatarText}>{profile?.avatarInitials || 'S'}</Text>
           </View>
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={s.bannerTitle} numberOfLines={1}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={s.profHeroName} numberOfLines={1}>
                 {form.businessName || profile?.businessName || 'Seller'}
               </Text>
-              <StatusPill status={profile?.accountStatus || 'Active'} compact />
+              <View style={s.profActivePill}>
+                <Text style={s.profActivePillText}>
+                  {profile?.accountStatus || 'Active'} ●
+                </Text>
+              </View>
             </View>
-            <Text style={s.bannerSub} numberOfLines={1}>
-              {unlockedCategories.join(', ') || form.sellerType}
+            <Text style={s.profHeroMeta} numberOfLines={1}>
+              ✉  {form.email || profile?.email || '—'}
+            </Text>
+            <Text style={s.profHeroMeta} numberOfLines={1}>
+              📞  {formatMobileDisplay(form.phone || profile?.phone)}
             </Text>
           </View>
         </View>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-          <View style={s.bannerPriceTag}>
-            <Text style={s.bannerPriceTagText}>
-              {profile?.subscription?.price || '₹365 / year'}
-            </Text>
+
+        <View style={s.profCompBlock}>
+          <Text style={s.profCompLabel}>Profile Completion</Text>
+          <View style={s.profCompBarRow}>
+            <Text style={s.profCompPct}>{completionPct}%</Text>
+            <View style={s.profCompTrack}>
+              <View style={[s.profCompFill, { width: `${completionPct}%` }]} />
+            </View>
           </View>
-          {onNavigateTab && (
-            <TouchableOpacity
-              style={s.bannerLimeBtn}
-              onPress={() => onNavigateTab('settings')}
-            >
-              <Text style={s.bannerLimeBtnText}>⚙ Settings</Text>
-            </TouchableOpacity>
-          )}
+          <Text style={s.profCompHint}>
+            Complete your profile to unlock more features
+          </Text>
         </View>
       </View>
 
-      {/* Account Registration Card */}
+      {/* 3-Column Product Stats Card (img2) */}
+      <View style={s.profStatsCard}>
+        <View style={s.profStatCell}>
+          <View style={[s.profStatIcon, { backgroundColor: '#EAF5E4' }]}>
+            <SellerIcon name="box" color="#174B35" size={16} />
+          </View>
+          <Text style={s.profStatNum}>{totalProdCount}</Text>
+          <Text style={s.profStatLabel}>Total Products</Text>
+        </View>
+
+        <View style={s.profStatDiv} />
+
+        <View style={s.profStatCell}>
+          <View style={[s.profStatIcon, { backgroundColor: '#EBF3FE' }]}>
+            <SellerIcon name="check" color="#1D4ED8" size={16} />
+          </View>
+          <Text style={s.profStatNum}>{activeProdCount}</Text>
+          <Text style={s.profStatLabel}>Active Products</Text>
+        </View>
+
+        <View style={s.profStatDiv} />
+
+        <View style={s.profStatCell}>
+          <View style={[s.profStatIcon, { backgroundColor: '#FEF5E2' }]}>
+            <SellerIcon name="clock" color="#B45309" size={16} />
+          </View>
+          <Text style={s.profStatNum}>{pendingProdCount}</Text>
+          <Text style={s.profStatLabel}>Pending Approval</Text>
+        </View>
+      </View>
+
+      {/* Account Details Card (img2 & img3) */}
       <View style={s.card}>
-        <View style={s.regCardHead}>
-          <View style={s.regIconBadge}>
-            <SellerIcon name="user" color={SELLER_DARK_GREEN} size={15} />
+        <View style={s.profCardHeadRow}>
+          <View style={s.profCardIconCircle}>
+            <SellerIcon name="user" color={SELLER_DARK_GREEN} size={16} />
           </View>
-          <Text style={s.regCardTitle}>Account registration</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={s.profCardTitle}>Account Details</Text>
+            <Text style={s.profCardSub}>Your basic account information</Text>
+          </View>
+          {onNavigateTab && (
+            <TouchableOpacity
+              style={s.profEditPillBtn}
+              onPress={() => onNavigateTab('settings')}
+              activeOpacity={0.8}
+            >
+              <Text style={s.profEditPillText}>✎ Edit</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
-        <View style={s.regFieldBlock}>
-          <Text style={s.regLabel}>Username</Text>
-          <View style={s.regReadBox}>
-            <SellerIcon name="user" color="#526458" size={15} />
-            <Text style={s.regReadText} numberOfLines={1}>
-              {user?.name || profile?.ownerName || form.businessName || 'Seller'}
-            </Text>
-          </View>
-        </View>
-
-        <View style={s.regFieldBlock}>
-          <View style={s.regLabelRow}>
-            <Text style={s.regLabel}>Email address</Text>
+        <View style={s.profDetailRows}>
+          <View style={s.profDetailRow}>
+            <SellerIcon name="mail" color="#526458" size={16} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.profDetailLabel}>Email Address</Text>
+              <Text style={s.profDetailVal} numberOfLines={1}>
+                {form.email || profile?.email || '—'}
+              </Text>
+            </View>
             {profile?.emailVerified !== false ? (
               <View style={s.regVerifiedPill}>
                 <Text style={s.regVerifiedText}>Verified</Text>
@@ -1150,17 +1226,27 @@ export default function SellerProfileView({
               <StatusPill status="Pending" compact />
             )}
           </View>
-          <View style={s.regReadBox}>
-            <SellerIcon name="mail" color="#526458" size={15} />
-            <Text style={s.regReadText} numberOfLines={1}>
-              {form.email || profile?.email || '—'}
-            </Text>
-          </View>
-        </View>
 
-        <View style={s.regFieldBlock}>
-          <View style={s.regLabelRow}>
-            <Text style={s.regLabel}>Mobile number</Text>
+          <View style={s.profDetailRow}>
+            <SellerIcon name="check" color="#526458" size={16} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.profDetailLabel}>Account Status</Text>
+              <View style={[s.profActivePill, { alignSelf: 'flex-start', marginTop: 4 }]}>
+                <Text style={s.profActivePillText}>
+                  ● {profile?.accountStatus || 'Active'}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={s.profDetailRow}>
+            <SellerIcon name="phone" color="#526458" size={16} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.profDetailLabel}>Mobile Number</Text>
+              <Text style={s.profDetailVal} numberOfLines={1}>
+                {formatMobileDisplay(form.phone || profile?.phone)}
+              </Text>
+            </View>
             {isPhoneVerified ? (
               <View style={s.regVerifiedPill}>
                 <Text style={s.regVerifiedText}>✓ Verified</Text>
@@ -1181,12 +1267,6 @@ export default function SellerProfileView({
                 </Text>
               </TouchableOpacity>
             )}
-          </View>
-          <View style={s.regReadBox}>
-            <SellerIcon name="phone" color="#526458" size={15} />
-            <Text style={s.regReadText} numberOfLines={1}>
-              {formatMobileDisplay(form.phone || profile?.phone)}
-            </Text>
           </View>
 
           {showPhoneVerify && !isPhoneVerified && (
@@ -1266,23 +1346,128 @@ export default function SellerProfileView({
               )}
             </View>
           )}
+
+          <View style={[s.profDetailRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+            <SellerIcon name="card" color="#526458" size={16} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.profDetailLabel}>Seller Plan</Text>
+              <Text style={s.profDetailVal}>
+                {profile?.subscription?.price || '₹365 / year'}
+              </Text>
+            </View>
+          </View>
         </View>
       </View>
 
-      {/* Seller Onboarding Details Card */}
+      {/* Location Details Card (img3) */}
       <View style={s.card}>
-        <View style={s.regCardHead}>
-          <View style={s.regIconBadge}>
-            <SellerIcon name="store" color={SELLER_DARK_GREEN} size={15} />
+        <View style={s.profCardHeadRow}>
+          <View style={s.profCardIconCircle}>
+            <SellerIcon name="store" color={SELLER_DARK_GREEN} size={16} />
           </View>
-          <Text style={[s.regCardTitle, { flex: 1 }]}>Seller onboarding details</Text>
-          {onUnlockMore && (
-            <TouchableOpacity style={s.unlockMoreBtn} onPress={onUnlockMore}>
-              <SellerIcon name="lock" color={SELLER_DARK_GREEN} size={13} />
-              <Text style={s.unlockMoreText}>Unlock more</Text>
-            </TouchableOpacity>
-          )}
+          <View style={{ flex: 1 }}>
+            <Text style={s.profCardTitle}>Location Details</Text>
+            <Text style={s.profCardSub}>Your business location</Text>
+          </View>
+          <TouchableOpacity
+            style={s.profEditPillBtn}
+            onPress={() => setEditLocationOpen((v) => !v)}
+            activeOpacity={0.8}
+          >
+            <Text style={s.profEditPillText}>
+              {editLocationOpen ? 'Done' : '✎ Edit'}
+            </Text>
+          </TouchableOpacity>
         </View>
+
+        {editLocationOpen ? (
+          <View style={{ gap: 10, marginTop: 10 }}>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>State</Text>
+              <TextInput
+                style={s.input}
+                value={form.state}
+                onChangeText={(v) => setForm((prev) => ({ ...prev, state: v }))}
+                placeholder="State"
+              />
+            </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>District</Text>
+              <TextInput
+                style={s.input}
+                value={form.district}
+                onChangeText={(v) => setForm((prev) => ({ ...prev, district: v }))}
+                placeholder="District"
+              />
+            </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>PIN Code</Text>
+              <TextInput
+                style={s.input}
+                keyboardType="numeric"
+                maxLength={6}
+                value={form.pinCode}
+                onChangeText={(v) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    pinCode: String(v || '').replace(/\D/g, '').slice(0, 6),
+                  }))
+                }
+                placeholder="PIN Code"
+              />
+            </View>
+          </View>
+        ) : (
+          <View style={s.profDetailRows}>
+            <View style={s.profDetailRow}>
+              <Text style={s.profEmojiLead}>🏢</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={s.profDetailLabel}>State</Text>
+                <Text style={s.profDetailVal}>{form.state || profile?.state || '—'}</Text>
+              </View>
+            </View>
+            <View style={s.profDetailRow}>
+              <Text style={s.profEmojiLead}>📍</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={s.profDetailLabel}>District</Text>
+                <Text style={s.profDetailVal}>{form.district || profile?.district || '—'}</Text>
+              </View>
+            </View>
+            <View style={[s.profDetailRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+              <Text style={s.profEmojiLead}>#</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={s.profDetailLabel}>PIN Code</Text>
+                <Text style={s.profDetailVal}>{form.pinCode || profile?.pinCode || '—'}</Text>
+              </View>
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* Business & Seller Classification Card (img3) */}
+      <View style={s.card}>
+        <View style={s.profCardHeadRow}>
+          <View style={s.profCardIconCircle}>
+            <SellerIcon name="box" color={SELLER_DARK_GREEN} size={16} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.profCardTitle}>Business &amp; Seller Classification</Text>
+            <Text style={s.profCardSub}>
+              Your registered business details and active categories
+            </Text>
+          </View>
+        </View>
+
+        {onUnlockMore && (
+          <TouchableOpacity
+            style={s.profUnlockMorePill}
+            onPress={onUnlockMore}
+            activeOpacity={0.8}
+          >
+            <SellerIcon name="lock" color={SELLER_DARK_GREEN} size={13} />
+            <Text style={s.unlockMoreText}>Unlock more</Text>
+          </TouchableOpacity>
+        )}
 
         {unlockedCategories.length > 0 && (
           <View style={s.chipsWrap}>
@@ -2404,7 +2589,10 @@ const s = StyleSheet.create({
     backgroundColor: SELLER_DARK_GREEN,
   },
   prefHeaderBlock: {
-    gap: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#EEF1EC',
@@ -2488,21 +2676,21 @@ const s = StyleSheet.create({
   },
   channelGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 10,
+    alignItems: 'center',
+    gap: 8,
   },
   channelGridBtn: {
-    width: '48.5%',
-    height: 44,
-    borderRadius: 22,
+    flex: 1,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 1,
     borderColor: '#DDE4DA',
     backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
+    paddingHorizontal: 8,
     paddingHorizontal: 10,
   },
   channelGridBtnActive: {
@@ -2651,6 +2839,215 @@ const s = StyleSheet.create({
     fontSize: 13,
     color: '#4B5563',
     lineHeight: 20,
+  },
+  profGreetWrap: {
+    marginBottom: 4,
+  },
+  profGreetTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 3,
+  },
+  profGreetSub: {
+    fontSize: 13,
+    color: '#5A6B5E',
+  },
+  profHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  profAvatarCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: '#3B7A14',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profAvatarText: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  profHeroName: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  profActivePill: {
+    backgroundColor: '#E9F5E1',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  profActivePillText: {
+    color: '#15803D',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  profHeroMeta: {
+    fontSize: 12.5,
+    color: '#4B5E52',
+    marginTop: 3,
+  },
+  profCompBlock: {
+    paddingTop: 12,
+    gap: 6,
+  },
+  profCompLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#355242',
+  },
+  profCompBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  profCompPct: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  profCompTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#E5EFE0',
+    overflow: 'hidden',
+  },
+  profCompFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: '#4BA81C',
+  },
+  profCompHint: {
+    fontSize: 12,
+    color: '#6B7C6E',
+  },
+  profStatsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+  },
+  profStatCell: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  profStatIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  profStatNum: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  profStatLabel: {
+    fontSize: 11.5,
+    color: '#5A6B5E',
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  profStatDiv: {
+    width: 1,
+    height: 48,
+    backgroundColor: '#EEF5EA',
+  },
+  profCardHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  profCardIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EEF7E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profCardTitle: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  profCardSub: {
+    fontSize: 12,
+    color: '#5A6B5E',
+    marginTop: 1,
+  },
+  profEditPillBtn: {
+    backgroundColor: '#F5FAF1',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  profEditPillText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  profDetailRows: {
+    marginTop: 6,
+  },
+  profDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  profDetailLabel: {
+    fontSize: 12,
+    color: '#6B7C6E',
+    fontWeight: '500',
+  },
+  profDetailVal: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#113322',
+    marginTop: 2,
+  },
+  profEmojiLead: {
+    fontSize: 15,
+    width: 18,
+    textAlign: 'center',
+    color: '#526458',
+  },
+  profUnlockMorePill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F5FAF1',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    marginTop: 12,
   },
 });
 

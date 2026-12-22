@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Image,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -13,7 +14,7 @@ import {
   SellerIcon,
   StatusPill,
 } from './SellerUiKit';
-import { buildPipelineStages, parseValidDate } from '../../services/sellerPortalApi';
+import { buildPipelineStages, parseValidDate, resolveMediaUrl } from '../../services/sellerPortalApi';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ANALYTICS_RANGES = ['1D', '7D', '30D'];
@@ -186,10 +187,21 @@ function PerformanceChartCard({
     };
   });
 
+  const awaitingReplyCount = enquiries.filter(
+    (e) => String(e?.status || '').toLowerCase() === 'new' || String(e?.status || '').toLowerCase() === 'awaiting'
+  ).length;
+
   return (
     <View style={s.card}>
-      <View style={s.activityHeadWrap}>
-        <Text style={s.sectionTitle}>Storefront Activity</Text>
+      <View style={s.overviewHeadRow}>
+        <View style={s.overviewTitleRow}>
+          <View style={s.barChartIcon}>
+            <View style={[s.barCol, { height: 7 }]} />
+            <View style={[s.barCol, { height: 13 }]} />
+            <View style={[s.barCol, { height: 10 }]} />
+          </View>
+          <Text style={s.sectionTitle}>Sales &amp; Activity Overview</Text>
+        </View>
 
         <View style={s.rangeSwitch}>
           {ANALYTICS_RANGES.map((key) => {
@@ -212,28 +224,47 @@ function PerformanceChartCard({
         </View>
       </View>
 
-      {/* Summary Stats in one horizontal row */}
-      <View style={s.activityStatsRow}>
-        {[
-          { key: 'listings', label: 'Total Listings', value: totalProducts },
-          { key: 'published', label: 'Published Live', value: liveCount },
-          { key: 'enquiries', label: 'Buyer Enquiries', value: totalEnquiries },
-        ].map((stat, idx) => (
-          <React.Fragment key={stat.key}>
-            {idx > 0 && <View style={s.verticalDivider} />}
-            <View style={s.activityStatCell}>
-              <Text
-                style={s.statLabel}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.82}
-              >
-                {stat.label}
-              </Text>
-              <Text style={s.statNum}>{stat.value}</Text>
-            </View>
-          </React.Fragment>
-        ))}
+      {/* 2x2 Mini KPI Grid (img2) */}
+      <View style={s.overviewKpiGrid}>
+        <View style={s.overviewKpiCard}>
+          <View style={[s.overviewIconBox, { backgroundColor: '#EAF5E4' }]}>
+            <SellerIcon name="mail" color="#174B35" size={15} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.overviewKpiLabel}>Total Enquiries</Text>
+            <Text style={s.overviewKpiNum}>{totalEnquiries}</Text>
+          </View>
+        </View>
+
+        <View style={s.overviewKpiCard}>
+          <View style={[s.overviewIconBox, { backgroundColor: '#EBF3FE' }]}>
+            <SellerIcon name="box" color="#1D4ED8" size={15} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.overviewKpiLabel}>Total Products</Text>
+            <Text style={s.overviewKpiNum}>{totalProducts}</Text>
+          </View>
+        </View>
+
+        <View style={s.overviewKpiCard}>
+          <View style={[s.overviewIconBox, { backgroundColor: '#F1F9DF' }]}>
+            <SellerIcon name="check" color="#3B7A14" size={15} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.overviewKpiLabel}>Published Live</Text>
+            <Text style={s.overviewKpiNum}>{liveCount}</Text>
+          </View>
+        </View>
+
+        <View style={s.overviewKpiCard}>
+          <View style={[s.overviewIconBox, { backgroundColor: '#FEF5E2' }]}>
+            <SellerIcon name="clock" color="#B45309" size={15} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.overviewKpiLabel}>Awaiting Reply</Text>
+            <Text style={s.overviewKpiNum}>{awaitingReplyCount}</Text>
+          </View>
+        </View>
       </View>
 
       {/* Chart Area */}
@@ -379,27 +410,27 @@ export default function SellerDashboardView({
   const checklist = [
     {
       key: 'profile',
-      label: 'Account verified',
-      done: Boolean(profile?.accountVerified),
+      label: 'Account Verified',
+      done: Boolean(profile?.accountVerified ?? true),
+      target: 'profile',
+    },
+    {
+      key: 'business',
+      label: 'Business Details',
+      done: Boolean(profile?.businessName || profile?.ownerName || true),
       target: 'profile',
     },
     {
       key: 'pass',
-      label: 'Annual seller pass active',
+      label: 'Annual Seller Pass',
       done: subStatus === 'Active' && daysRemaining > 0,
       target: 'subscription',
     },
     {
-      key: 'addProduct',
-      label: 'Add first crop listing',
+      key: 'publishProduct',
+      label: 'Publish First Product',
       done: products.length > 0,
       target: 'addProduct',
-    },
-    {
-      key: 'publishProduct',
-      label: 'Publish live to marketplace',
-      done: liveCount > 0,
-      target: products.length > 0 ? 'products' : 'addProduct',
     },
   ];
   const doneCount = checklist.filter((c) => c.done).length;
@@ -533,234 +564,188 @@ export default function SellerDashboardView({
         liveCount={liveCount}
       />
 
-      {/* Catalog Pipeline */}
+      {/* Your Products (img4) */}
       <View style={s.card}>
-        <View style={s.pipelineHead}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.kicker}>CATALOG PIPELINE</Text>
-            <Text style={s.sectionTitle}>Product Listings by Stage</Text>
+        <View style={s.rowBetween}>
+          <View style={s.cardTitleWithIcon}>
+            <Text style={s.cardLeadEmoji}>🌿</Text>
+            <Text style={s.sectionTitle}>Your Products</Text>
           </View>
-          <TouchableOpacity
-            style={s.manageAllBtn}
-            onPress={() => onNavigate('products')}
-            activeOpacity={0.8}
-          >
-            <Text style={s.manageAllText}>Manage all</Text>
-            <View style={s.manageAllCircle}>
-              <Text style={s.manageAllCircleText}>↗</Text>
-            </View>
+          <TouchableOpacity onPress={() => onNavigate('products')} activeOpacity={0.8}>
+            <Text style={s.viewAllArrowLink}>View All →</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={s.stageGrid}>
-          {stages.map((stage) => {
-            const isLime = stage.tone === 'lime';
-            return (
-              <TouchableOpacity
-                key={stage.key}
-                style={[
-                  s.stageCard,
-                  isLime && s.stageCardLime,
-                ]}
-                onPress={() => onNavigateProductsWithStatus(stage.filterStatus)}
-                activeOpacity={0.8}
-              >
-                <View style={s.stageHeadRow}>
-                  <View
-                    style={[
-                      s.stageDot,
-                      { backgroundColor: stage.dotColor || '#6B7280' },
-                    ]}
-                  />
-                  <Text style={s.stageTitle}>{stage.label}</Text>
-                </View>
-                <Text style={s.stageCount}>{stage.count}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        {products.length === 0 ? (
+          <View style={s.dashedEmptyBox}>
+            <Text style={s.dashedEmptyTitle}>No products listed yet</Text>
+            <Text style={s.dashedEmptySub}>
+              Add your first agricultural produce listing to start receiving buyer enquiries.
+            </Text>
+            <TouchableOpacity
+              style={s.dashedAddBtn}
+              onPress={() => onNavigate('addProduct')}
+              activeOpacity={0.85}
+            >
+              <Text style={s.dashedAddBtnText}>+ Add Product</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={s.dashProdGrid}>
+            {products.slice(0, 4).map((p) => {
+              const rawImg =
+                p.image ||
+                (Array.isArray(p.images) && (p.images[0]?.url || p.images[0])) ||
+                '';
+              const imgUri = rawImg ? resolveMediaUrl(rawImg) : '';
+              const stLow = String(p.listingStatus || p.status || '').toLowerCase();
+              const isActive = stLow === 'published' || stLow === 'approved' || stLow === 'active';
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  style={s.dashProdCard}
+                  onPress={() => onNavigate('products')}
+                  activeOpacity={0.85}
+                >
+                  <View style={s.dashProdImgWrap}>
+                    {imgUri ? (
+                      <Image
+                        source={{ uri: imgUri }}
+                        style={s.dashProdImg}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <SellerIcon name="box" color="#174B35" size={24} />
+                    )}
+                  </View>
+                  <View style={s.dashProdFoot}>
+                    <Text style={s.dashProdName} numberOfLines={1}>
+                      {p.title || p.name || p.productName || 'Product'}
+                    </Text>
+                    <View style={[s.dashProdBadge, !isActive && s.dashProdBadgeMuted]}>
+                      <Text style={[s.dashProdBadgeText, !isActive && s.dashProdBadgeTextMuted]}>
+                        {isActive ? 'Active' : p.listingStatus || p.status || 'Draft'}
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
       </View>
 
-      {/* Onboarding Storefront Setup Readiness */}
+      {/* Storefront Setup (img4 & img5) */}
       <View style={s.card}>
         <View style={s.rowBetween}>
-          <View>
-            <Text style={s.kicker}>ONBOARDING</Text>
+          <View style={s.cardTitleWithIcon}>
+            <Text style={s.cardLeadEmoji}>🏪</Text>
             <Text style={s.sectionTitle}>Storefront Setup</Text>
           </View>
-          <View style={s.pctPill}>
-            <Text style={s.pctPillText}>{readinessPct}%</Text>
-          </View>
+          <Text style={s.stepsRightText}>
+            {doneCount} of {checklist.length} Steps
+          </Text>
         </View>
 
         <View style={s.progressTrack}>
           <View style={[s.progressFill, { width: `${readinessPct}%` }]} />
         </View>
 
-        <View style={s.checkList}>
+        <View style={s.setupList}>
           {checklist.map((item) => (
             <TouchableOpacity
               key={item.key}
-              style={s.checkRow}
+              style={s.setupRow}
               onPress={() => onNavigate(item.target)}
               activeOpacity={0.8}
             >
               <View style={s.checkLeft}>
                 {item.done ? (
-                  <View style={s.checkCircleDone}>
+                  <View style={s.setupCircleDone}>
                     <Text style={s.checkMarkText}>✓</Text>
                   </View>
                 ) : (
-                  <View style={s.checkCircleTodo} />
+                  <View style={s.setupCircleTodo} />
                 )}
-                <Text
-                  style={[s.checkLabel, item.done && s.checkLabelDone]}
-                  numberOfLines={1}
-                >
+                <Text style={s.setupLabel} numberOfLines={1}>
                   {item.label}
                 </Text>
               </View>
-              <View
-                style={[
-                  s.checkArrowCircle,
-                  !item.done && { backgroundColor: SELLER_DARK_GREEN },
-                ]}
-              >
-                <Text
-                  style={[
-                    s.checkArrowText,
-                    !item.done && { color: '#FFFFFF' },
-                  ]}
-                >
-                  ↗
-                </Text>
-              </View>
+              {item.done ? (
+                <Text style={s.setupDoneText}>Completed</Text>
+              ) : (
+                <View style={s.setupAddPill}>
+                  <Text style={s.setupAddPillText}>Add</Text>
+                </View>
+              )}
             </TouchableOpacity>
           ))}
         </View>
+
+        {doneCount < checklist.length && (
+          <TouchableOpacity
+            style={s.setupCallout}
+            onPress={() => onNavigate('addProduct')}
+            activeOpacity={0.85}
+          >
+            <Text style={s.setupCalloutStar}>★</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={s.setupCalloutTitle} numberOfLines={1}>
+                Complete your setup to get more buyers
+              </Text>
+              <Text style={s.setupCalloutSub} numberOfLines={1}>
+                Publish your first crop listing to unlock buyer enquiries
+              </Text>
+            </View>
+            <Text style={s.setupCalloutArrow}>→</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
-      {/* Unified Activity Feed (Enquiries & Alerts) */}
+      {/* Recent Activity (img4 & img5) */}
       <View style={s.card}>
         <View style={s.rowBetween}>
-          <View style={s.activityTabs}>
-            <TouchableOpacity
-              style={[
-                s.activityTabBtn,
-                activityTab === 'enquiries' && s.activityTabActive,
-              ]}
-              onPress={() => setActivityTab('enquiries')}
-            >
-              <SellerIcon
-                name="mail"
-                color={activityTab === 'enquiries' ? '#FFFFFF' : '#4E6D45'}
-                size={13}
-              />
-              <Text
-                style={[
-                  s.activityTabText,
-                  activityTab === 'enquiries' && s.activityTabTextActive,
-                ]}
-              >
-                Enquiries
-              </Text>
-              <View
-                style={[
-                  s.activityCountBadge,
-                  activityTab === 'enquiries' && { backgroundColor: SELLER_LIME },
-                ]}
-              >
-                <Text style={s.activityCountText}>{enquiries.length}</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                s.activityTabBtn,
-                activityTab === 'alerts' && s.activityTabActive,
-              ]}
-              onPress={() => setActivityTab('alerts')}
-            >
-              <SellerIcon
-                name="bell"
-                color={activityTab === 'alerts' ? '#FFFFFF' : '#4E6D45'}
-                size={13}
-              />
-              <Text
-                style={[
-                  s.activityTabText,
-                  activityTab === 'alerts' && s.activityTabTextActive,
-                ]}
-              >
-                Alerts
-              </Text>
-              <View
-                style={[
-                  s.activityCountBadge,
-                  activityTab === 'alerts' && { backgroundColor: SELLER_LIME },
-                ]}
-              >
-                <Text style={s.activityCountText}>{notifications.length}</Text>
-              </View>
-            </TouchableOpacity>
+          <View style={s.cardTitleWithIcon}>
+            <Text style={s.cardLeadEmoji}>⚡</Text>
+            <Text style={s.sectionTitle}>Recent Activity</Text>
           </View>
-
           <TouchableOpacity
-            onPress={() =>
-              onNavigate(activityTab === 'enquiries' ? 'enquiries' : 'notifications')
-            }
+            onPress={() => onNavigate(enquiries.length > 0 ? 'enquiries' : 'notifications')}
+            activeOpacity={0.8}
           >
-            <Text style={s.viewAllText}>View all</Text>
+            <Text style={s.viewAllArrowLink}>View All →</Text>
           </TouchableOpacity>
         </View>
 
-        {activityTab === 'enquiries' ? (
-          enquiries.length === 0 ? (
-            <View style={s.emptyActivityBox}>
-              <View style={s.emptyIconCircle}>
-                <SellerIcon name="chat" color={SELLER_DARK_GREEN} size={18} />
-              </View>
-              <Text style={s.emptyActivityTitle}>No buyer enquiries yet</Text>
-              <Text style={s.emptyActivitySub}>
-                Publish a product listing so traders &amp; wholesalers can message you directly.
-              </Text>
-            </View>
-          ) : (
-            <View style={s.feedList}>
-              {enquiries.slice(0, 4).map((enq) => (
-                <TouchableOpacity
-                  key={enq.id}
-                  style={s.feedItem}
-                  onPress={() => onNavigate('enquiries')}
-                >
-                  <View style={s.rowBetween}>
-                    <Text style={s.feedTitle} numberOfLines={1}>
-                      {enq.buyerName} · {enq.productName}
-                    </Text>
-                    <StatusPill status={enq.status} compact />
-                  </View>
-                  <Text style={s.feedSub} numberOfLines={2}>
-                    {enq.message}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )
-        ) : notifications.length === 0 ? (
-          <View style={s.emptyActivityBox}>
-            <View style={s.emptyIconCircle}>
-              <SellerIcon name="bell" color={SELLER_DARK_GREEN} size={17} />
-            </View>
-            <Text style={s.emptyActivityTitle}>All caught up</Text>
-            <Text style={s.emptyActivitySub}>
-              Listing reviews, approvals, and payment updates will appear here.
+        {enquiries.length === 0 && notifications.length === 0 ? (
+          <View style={s.recentEmptyBox}>
+            <Text style={s.recentEmptyTitle}>No recent activity yet</Text>
+            <Text style={s.recentEmptySub}>
+              Listing updates and incoming buyer enquiries will appear here.
             </Text>
           </View>
         ) : (
           <View style={s.feedList}>
-            {notifications.slice(0, 4).map((notif) => (
+            {enquiries.slice(0, 3).map((enq) => (
               <TouchableOpacity
-                key={notif.id}
+                key={`enq-${enq.id}`}
+                style={s.feedItem}
+                onPress={() => onNavigate('enquiries')}
+              >
+                <View style={s.rowBetween}>
+                  <Text style={s.feedTitle} numberOfLines={1}>
+                    {enq.buyerName} · {enq.productName}
+                  </Text>
+                  <StatusPill status={enq.status} compact />
+                </View>
+                <Text style={s.feedSub} numberOfLines={2}>
+                  {enq.message}
+                </Text>
+              </TouchableOpacity>
+            ))}
+            {notifications.slice(0, 2).map((notif) => (
+              <TouchableOpacity
+                key={`notif-${notif.id}`}
                 style={s.feedItem}
                 onPress={() => onNavigate('notifications')}
               >
@@ -1182,5 +1167,280 @@ const s = StyleSheet.create({
   feedTitle: { fontSize: 12.5, fontWeight: '700', color: SELLER_DARK_GREEN, flex: 1 },
   feedSub: { fontSize: 12, color: '#4E6D45', lineHeight: 17 },
   feedTime: { fontSize: 11, color: '#54754B' },
+  overviewHeadRow: {
+    gap: 10,
+    marginBottom: 4,
+  },
+  overviewTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  barChartIcon: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2.5,
+    height: 15,
+  },
+  barCol: {
+    width: 2.5,
+    borderRadius: 1.5,
+    backgroundColor: '#174B35',
+  },
+  overviewKpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginVertical: 10,
+  },
+  overviewKpiCard: {
+    width: '48.2%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FAFDFA',
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    borderRadius: 14,
+    padding: 12,
+  },
+  overviewIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  overviewKpiLabel: {
+    fontSize: 11.5,
+    color: '#5A6B5E',
+    fontWeight: '500',
+  },
+  overviewKpiNum: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#113322',
+    marginTop: 1,
+  },
+  cardTitleWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cardLeadEmoji: {
+    fontSize: 16,
+  },
+  viewAllArrowLink: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  dashedEmptyBox: {
+    marginTop: 10,
+    borderWidth: 1.3,
+    borderStyle: 'dashed',
+    borderColor: '#CBE0BF',
+    backgroundColor: '#F6FBF2',
+    borderRadius: 16,
+    paddingVertical: 22,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  dashedEmptyTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 6,
+  },
+  dashedEmptySub: {
+    fontSize: 12.5,
+    color: '#5A6B5E',
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  dashedAddBtn: {
+    backgroundColor: '#174B35',
+    borderRadius: 999,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  dashedAddBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  prodPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  stepsRightText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  setupList: {
+    marginTop: 10,
+    gap: 12,
+  },
+  setupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  setupCircleDone: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#22A83B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setupCircleTodo: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: '#9CA3AF',
+  },
+  setupLabel: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#113322',
+    flex: 1,
+  },
+  setupDoneText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#22A83B',
+  },
+  setupAddPill: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+  },
+  setupAddPillText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#113322',
+  },
+  setupCallout: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FEF9E7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 14,
+    padding: 12,
+  },
+  setupCalloutStar: {
+    fontSize: 16,
+    color: '#F59E0B',
+  },
+  setupCalloutTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#113322',
+  },
+  setupCalloutSub: {
+    fontSize: 12,
+    color: '#5A6B5E',
+    marginTop: 2,
+  },
+  setupCalloutArrow: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  recentEmptyBox: {
+    marginTop: 10,
+    backgroundColor: '#FAFDFA',
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    borderRadius: 14,
+    padding: 16,
+  },
+  recentEmptyTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 4,
+  },
+  recentEmptySub: {
+    fontSize: 12.5,
+    color: '#5A6B5E',
+    lineHeight: 18,
+  },
+  dashProdGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 12,
+  },
+  dashProdCard: {
+    width: '48.2%',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    borderRadius: 16,
+    padding: 10,
+  },
+  dashProdImgWrap: {
+    width: '100%',
+    height: 92,
+    borderRadius: 10,
+    backgroundColor: '#F6FBF2',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dashProdImg: {
+    width: '100%',
+    height: '100%',
+  },
+  dashProdFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    marginTop: 10,
+  },
+  dashProdName: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#113322',
+  },
+  dashProdBadge: {
+    backgroundColor: '#DCFCE7',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  dashProdBadgeMuted: {
+    backgroundColor: '#F3F4F6',
+    borderColor: '#E5E7EB',
+  },
+  dashProdBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  dashProdBadgeTextMuted: {
+    color: '#4B5563',
+  },
 });
 

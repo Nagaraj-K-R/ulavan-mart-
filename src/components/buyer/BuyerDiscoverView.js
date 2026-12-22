@@ -13,6 +13,7 @@ import BuyerFooter from './BuyerFooter';
 import BuyerProductCard from './BuyerProductCard';
 import {
   BUYER_THEME,
+  doesProductMatchLocations,
   getProductAvailability,
   getProductCategory,
   getProductGrade,
@@ -77,10 +78,13 @@ export default function BuyerDiscoverView({
 }) {
   const [sortBy, setSortBy] = useState('rel');
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [sortModalOpen, setSortModalOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const searchInputRef = useRef(null);
 
   useEffect(() => {
     if (focusSearchTrigger > 0) {
+      setSearchOpen(true);
       const t = setTimeout(() => {
         searchInputRef.current?.focus();
       }, 60);
@@ -111,12 +115,15 @@ export default function BuyerDiscoverView({
   }, [products]);
 
   const activeFilterCount = useMemo(() => {
+    const hasLocFilter =
+      (Array.isArray(selectedLocations) && selectedLocations.length > 0) ||
+      (selectedLocation && selectedLocation !== 'All' && selectedLocation !== 'All India');
     return (
       (selectedCategory && selectedCategory !== 'All' ? 1 : 0) +
-      (selectedLocation && selectedLocation !== 'All' && selectedLocation !== 'All India' ? 1 : 0) +
+      (hasLocFilter ? 1 : 0) +
       Object.values(filters).reduce((sum, arr) => sum + arr.length, 0)
     );
-  }, [selectedCategory, selectedLocation, filters]);
+  }, [selectedCategory, selectedLocation, selectedLocations, filters]);
 
   const toggleFilterValue = (group, value) => {
     setFilters((prev) => {
@@ -157,14 +164,11 @@ export default function BuyerDiscoverView({
         }
       }
       if (Array.isArray(selectedLocations) && selectedLocations.length > 0) {
-        const origLow = getProductOrigin(p).toLowerCase();
-        const matchesAny = selectedLocations.some((loc) => {
-          const l = String(loc || '').trim().toLowerCase();
-          return l && (origLow === l || origLow.includes(l));
-        });
-        if (!matchesAny) return false;
+        if (!doesProductMatchLocations(p, selectedLocations)) {
+          return false;
+        }
       } else if (selectedLocation && selectedLocation !== 'All' && selectedLocation !== 'All India') {
-        if (getProductOrigin(p).toLowerCase() !== selectedLocation.toLowerCase()) {
+        if (!doesProductMatchLocations(p, [selectedLocation])) {
           return false;
         }
       }
@@ -254,138 +258,102 @@ export default function BuyerDiscoverView({
           </View>
         ) : null}
 
-        {/* Search Input */}
-        <View style={styles.searchWrap}>
-          <Text style={styles.searchIcon}>🔍</Text>
-          <TextInput
-            ref={searchInputRef}
-            style={styles.searchInput}
-            placeholder="Search products, sellers, origin..."
-            placeholderTextColor={BUYER_THEME.textMuted}
-            value={searchQuery}
-            onChangeText={onChangeSearch}
-          />
-          {!!searchQuery && (
-            <TouchableOpacity onPress={() => onChangeSearch?.('')}>
-              <Text style={styles.clearX}>✕</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Category Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsRow}
-        >
-          <TouchableOpacity
-            style={[styles.chip, selectedCategory === 'All' && styles.chipActive]}
-            onPress={() => onSelectCategory?.('All')}
-          >
-            <Text style={[styles.chipText, selectedCategory === 'All' && styles.chipTextActive]}>
-              All Categories
+        {/* Discover Products Header Card (img2 single-row) */}
+        <View style={styles.discoverHeaderCard}>
+          <View style={styles.discoverSingleRow}>
+            <Text style={styles.discoverCardTitle} numberOfLines={1}>
+              Discover products
             </Text>
-          </TouchableOpacity>
-          {categories.map((cat) => {
-            const name = cat?.name || String(cat);
-            const active = selectedCategory.toLowerCase() === name.toLowerCase();
-            return (
-              <TouchableOpacity
-                key={cat?.id || name}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => onSelectCategory?.(name)}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{name}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
 
-        {/* Location Chips */}
-        {origins.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
-          >
+            <View style={styles.discoverVerticalDivider} />
+
+            <View style={styles.sortInlineRow}>
+              <Text style={styles.sortByLabel}>Sort by</Text>
+              <TouchableOpacity
+                style={styles.sortDropdownPill}
+                onPress={() => setSortModalOpen(true)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.sortDropdownText} numberOfLines={1}>
+                  {SORT_OPTIONS.find((o) => o.key === sortBy)?.label || 'Relevance'}
+                </Text>
+                <Text style={styles.sortDropdownChevron}>⌄</Text>
+              </TouchableOpacity>
+            </View>
+
             <TouchableOpacity
               style={[
-                styles.chipSoft,
-                (selectedLocation === 'All' || selectedLocation === 'All India') &&
-                  styles.chipSoftActive,
+                styles.filtersPillBtn,
+                activeFilterCount > 0 && styles.filtersPillBtnActive,
               ]}
-              onPress={() => onSelectLocation?.('All')}
+              onPress={() => setFilterModalOpen(true)}
+              activeOpacity={0.8}
             >
               <Text
                 style={[
-                  styles.chipSoftText,
-                  (selectedLocation === 'All' || selectedLocation === 'All India') &&
-                    styles.chipSoftTextActive,
+                  styles.filtersPillText,
+                  activeFilterCount > 0 && styles.filtersPillTextActive,
                 ]}
               >
-                📍 All Locations
+                Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
               </Text>
             </TouchableOpacity>
-            {origins.map((loc) => {
-              const active = selectedLocation.toLowerCase() === loc.toLowerCase();
-              return (
-                <TouchableOpacity
-                  key={loc}
-                  style={[styles.chipSoft, active && styles.chipSoftActive]}
-                  onPress={() => onSelectLocation?.(loc)}
-                >
-                  <Text style={[styles.chipSoftText, active && styles.chipSoftTextActive]}>
-                    {loc}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        )}
-
-        {/* Toolbar: Results count, Filters, Sort */}
-        <View style={styles.toolbar}>
-          <Text style={styles.countText}>
-            {filteredProducts.length} {filteredProducts.length === 1 ? 'product' : 'products'}
-          </Text>
-          <View style={styles.toolbarRight}>
-            <TouchableOpacity
-              style={[styles.filterBtn, activeFilterCount > 0 && styles.filterBtnActive]}
-              onPress={() => setFilterModalOpen(true)}
-            >
-              <Text style={styles.filterBtnText}>
-                ⚙ Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
-              </Text>
-            </TouchableOpacity>
-            {activeFilterCount > 0 && (
-              <TouchableOpacity onPress={clearAllFilters}>
-                <Text style={styles.clearLink}>Clear all</Text>
-              </TouchableOpacity>
-            )}
           </View>
         </View>
 
-        {/* Sort Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsRow}
-        >
-          {SORT_OPTIONS.map((opt) => {
-            const on = sortBy === opt.key;
-            return (
+        {/* Active Filter Chips + Clear All Row (img3) */}
+        {(activeFilterCount > 0 || !!searchQuery) && (
+          <View style={styles.activeChipsBar}>
+            {selectedCategory && selectedCategory !== 'All' && (
               <TouchableOpacity
-                key={opt.key}
-                style={[styles.sortPill, on && styles.sortPillActive]}
-                onPress={() => setSortBy(opt.key)}
+                style={styles.activeFilterChip}
+                onPress={() => onSelectCategory?.('All')}
+                activeOpacity={0.8}
               >
-                <Text style={[styles.sortText, on && styles.sortTextActive]}>
-                  {opt.label}
-                </Text>
+                <Text style={styles.activeFilterChipText}>{selectedCategory}  ✕</Text>
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+            )}
+            {Array.isArray(selectedLocations) && selectedLocations.length > 0 ? (
+              selectedLocations.map((loc) => (
+                <TouchableOpacity
+                  key={loc}
+                  style={styles.activeFilterChip}
+                  onPress={() => onSelectLocation?.('All')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.activeFilterChipText}>{loc}  ✕</Text>
+                </TouchableOpacity>
+              ))
+            ) : (
+              selectedLocation &&
+              selectedLocation !== 'All' &&
+              selectedLocation !== 'All India' && (
+                <TouchableOpacity
+                  style={styles.activeFilterChip}
+                  onPress={() => onSelectLocation?.('All')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.activeFilterChipText}>{selectedLocation}  ✕</Text>
+                </TouchableOpacity>
+              )
+            )}
+            {Object.entries(filters).flatMap(([groupKey, vals]) =>
+              (vals || []).map((val) => (
+                <TouchableOpacity
+                  key={`${groupKey}-${val}`}
+                  style={styles.activeFilterChip}
+                  onPress={() => toggleFilterValue(groupKey, val)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.activeFilterChipText}>{val}  ✕</Text>
+                </TouchableOpacity>
+              ))
+            )}
+            <TouchableOpacity onPress={clearAllFilters} activeOpacity={0.8}>
+              <Text style={styles.clearLink}>Clear all</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Product Grid or Empty State */}
         {filteredProducts.length === 0 ? (
@@ -445,6 +413,26 @@ export default function BuyerDiscoverView({
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
+              {categories.length > 0 && (
+                <FilterSection
+                  title="Category"
+                  options={['All', ...categories.map((c) => c?.name || String(c))]}
+                  selected={[selectedCategory || 'All']}
+                  onToggle={(v) => onSelectCategory?.(v)}
+                />
+              )}
+              {origins.length > 0 && (
+                <FilterSection
+                  title="Location"
+                  options={['All', ...origins]}
+                  selected={
+                    Array.isArray(selectedLocations) && selectedLocations.length > 0
+                      ? selectedLocations
+                      : [selectedLocation === 'All India' ? 'All' : selectedLocation || 'All']
+                  }
+                  onToggle={(v) => onSelectLocation?.(v)}
+                />
+              )}
               <FilterSection
                 title="Quality Grade"
                 options={grades}
@@ -501,20 +489,74 @@ export default function BuyerDiscoverView({
           </View>
         </View>
       </Modal>
+
+      {/* Sort Picker Modal */}
+      <Modal
+        visible={sortModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSortModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalBackdrop}
+          activeOpacity={1}
+          onPress={() => setSortModalOpen(false)}
+        >
+          <View style={[styles.modalSheet, { maxHeight: '45%' }]}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>Sort by</Text>
+              <TouchableOpacity onPress={() => setSortModalOpen(false)}>
+                <Text style={styles.closeX}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={{ gap: 8 }}>
+              {SORT_OPTIONS.map((opt) => {
+                const active = sortBy === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[
+                      styles.sortModalRow,
+                      active && styles.sortModalRowActive,
+                    ]}
+                    onPress={() => {
+                      setSortBy(opt.key);
+                      setSortModalOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.sortModalText,
+                        active && styles.sortModalTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                    {active && <Text style={{ color: '#174B35', fontWeight: '800' }}>✓</Text>}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 }
 
 function FilterSection({ title, options, selected, onToggle }) {
+  const uniqueOptions = Array.from(
+    new Set((Array.isArray(options) ? options : []).map((opt) => String(opt || '').trim()).filter(Boolean))
+  );
   return (
     <View style={styles.filterGroup}>
       <Text style={styles.filterGroupTitle}>{title}</Text>
       <View style={styles.filterPillsWrap}>
-        {options.map((opt) => {
+        {uniqueOptions.map((opt, idx) => {
           const on = selected.includes(opt);
           return (
             <TouchableOpacity
-              key={opt}
+              key={`${opt}-${idx}`}
               style={[styles.filterPill, on && styles.filterPillOn]}
               onPress={() => onToggle(opt)}
             >
@@ -846,6 +888,136 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
     color: BUYER_THEME.primaryDark,
+  },
+  discoverHeaderCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+    shadowColor: '#0B311E',
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  discoverSingleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  discoverCardTitle: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#113322',
+    flexShrink: 1,
+  },
+  discoverVerticalDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: '#DCEBD4',
+    marginHorizontal: 2,
+  },
+  sortInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 1,
+  },
+  sortByLabel: {
+    fontSize: 11.5,
+    color: '#6B7280',
+    fontWeight: '500',
+  },
+  sortDropdownPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D6E0D6',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  sortDropdownText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#113322',
+    maxWidth: 74,
+  },
+  sortDropdownChevron: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#174B35',
+    marginTop: -3,
+  },
+  filtersPillBtn: {
+    backgroundColor: '#EDF6EA',
+    borderWidth: 1,
+    borderColor: '#C5DEC0',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  filtersPillBtnActive: {
+    backgroundColor: '#E1F3D8',
+    borderColor: '#9ED86E',
+  },
+  filtersPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  filtersPillTextActive: {
+    color: '#113322',
+  },
+  activeChipsBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  activeFilterChip: {
+    backgroundColor: '#F0F5EC',
+    borderWidth: 1,
+    borderColor: '#D5E5C7',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  activeFilterChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#174B35',
+  },
+  sortModalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#FAFDFA',
+    borderWidth: 1,
+    borderColor: '#EEF5EA',
+  },
+  sortModalRowActive: {
+    backgroundColor: '#E9F5E1',
+    borderColor: '#A7E074',
+  },
+  sortModalText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#113322',
+  },
+  sortModalTextActive: {
+    fontWeight: '800',
+    color: '#174B35',
   },
 });
 

@@ -43,12 +43,12 @@ export default function BuyerProductCard({
       ? `₹${Number(product.moq.priceAmount).toLocaleString('en-IN')} / ${product?.moq?.unit || 'kg'}`
       : 'Price on request');
   const moqText = product?.moq?.quantity
-    ? `MOQ: ${product.moq.quantity} ${product.moq.unit || 'kg'}`
+    ? `MOQ ${product.moq.quantity} ${product.moq.unit || 'kg'}`
     : 'Bulk MOQ';
 
   return (
     <TouchableOpacity
-      style={[styles.card, accentColor ? { borderColor: accentColor } : null]}
+      style={styles.card}
       onPress={() => onPress?.(product)}
       activeOpacity={0.88}
     >
@@ -56,33 +56,21 @@ export default function BuyerProductCard({
         <Image
           source={remoteUri ? { uri: remoteUri } : fallbackSource}
           style={styles.image}
-          resizeMode="contain"
+          resizeMode="cover"
           onError={() => setImgFailed(true)}
         />
         <View style={styles.verifiedBadge}>
-          <Text style={styles.verifiedBadgeText}>✓ Verified</Text>
+          <Text style={styles.verifiedBadgeText}>Verified</Text>
         </View>
-        {organic ? (
-          <View style={styles.organicBadge}>
-            <Text style={styles.organicBadgeText}>🌿 Organic</Text>
-          </View>
-        ) : null}
       </View>
 
       <View style={styles.body}>
-        <View style={styles.metaTopRow}>
-          <View style={styles.ratingBadge}>
-            <Text style={styles.ratingText}>
-              {scoreLabel} ★ ({totalRev})
-            </Text>
-          </View>
-          <Text style={styles.originTxt} numberOfLines={1}>
-            {origin}
-          </Text>
-        </View>
-
         <Text style={styles.title} numberOfLines={2}>
           {title}
+        </Text>
+
+        <Text style={styles.moq} numberOfLines={1}>
+          {moqText}
         </Text>
 
         <View style={styles.sellerPill}>
@@ -91,14 +79,25 @@ export default function BuyerProductCard({
           </Text>
         </View>
 
+        <View style={styles.ratingBadge}>
+          <Text style={styles.ratingText}>
+            {scoreLabel} ★ ({totalRev})
+          </Text>
+        </View>
+
         <Text style={styles.price} numberOfLines={1}>
           {priceText}
         </Text>
-        <Text style={styles.moq} numberOfLines={1}>
-          {moqText}
-        </Text>
 
         <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={styles.moreBtn}
+            onPress={() => onPress?.(product)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.moreBtnText}>More →</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={[styles.heartBtn, isSaved && styles.heartBtnSaved]}
             onPress={() => onToggleSave?.(product.id)}
@@ -109,14 +108,6 @@ export default function BuyerProductCard({
               {isSaved ? '♥' : '♡'}
             </Text>
           </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.moreBtn}
-            onPress={() => onPress?.(product)}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.moreBtnText}>More →</Text>
-          </TouchableOpacity>
         </View>
       </View>
     </TouchableOpacity>
@@ -125,133 +116,116 @@ export default function BuyerProductCard({
 
 const styles = StyleSheet.create({
   card: {
-    width: '48.6%',
-    borderRadius: 12,
+    width: '48.4%',
+    borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    marginBottom: 10,
+    borderColor: '#E5EDE0',
+    marginBottom: 12,
+    shadowColor: '#0B311E',
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   imgBox: {
     width: '100%',
-    height: 116,
-    backgroundColor: '#F7FAF6',
+    height: 122,
+    backgroundColor: '#F5F8F4',
     position: 'relative',
-    padding: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEF4EA',
+    padding: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   image: {
-    width: '100%',
+    width: '88%',
     height: '100%',
+    borderRadius: 8,
   },
   verifiedBadge: {
     position: 'absolute',
-    top: 6,
-    left: 6,
+    top: 8,
+    left: 8,
     backgroundColor: '#68B82B',
-    borderRadius: 5,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
   },
   verifiedBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  organicBadge: {
-    position: 'absolute',
-    bottom: 6,
-    left: 6,
-    backgroundColor: '#E8F7DC',
-    borderWidth: 1,
-    borderColor: '#BEE39F',
-    borderRadius: 999,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  organicBadgeText: {
-    fontSize: 8.5,
-    fontWeight: '700',
-    color: '#174B35',
-  },
-  body: {
-    paddingHorizontal: 8,
-    paddingTop: 8,
-    paddingBottom: 9,
-    gap: 3.5,
-  },
-  metaTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  ratingBadge: {
-    backgroundColor: '#174B35',
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-  },
-  ratingText: {
     fontSize: 9.5,
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  originTxt: {
-    flex: 1,
-    textAlign: 'right',
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#5B6C61',
+  body: {
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 12,
+    alignItems: 'center',
+    gap: 5,
+  },
+  ratingBadge: {
+    backgroundColor: '#14452B',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  ratingText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   title: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: '#111827',
-    minHeight: 32,
-    lineHeight: 16,
-  },
-  sellerPill: {
-    alignSelf: 'flex-start',
-    maxWidth: '100%',
-    backgroundColor: '#EEF7EE',
-    borderWidth: 1,
-    borderColor: '#D1E7D3',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  sellerText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#174B35',
-  },
-  price: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: '#114B35',
+    color: '#0B3C26',
+    textAlign: 'center',
+    minHeight: 36,
+    lineHeight: 18,
+  },
+  sellerPill: {
+    alignSelf: 'center',
+    maxWidth: '94%',
+    backgroundColor: '#F1F8EC',
+    borderWidth: 1,
+    borderColor: '#CFE2C3',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  sellerText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#174B35',
+    textAlign: 'center',
+  },
+  price: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: '#0B3C26',
     marginTop: 2,
+    textAlign: 'center',
   },
   moq: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     color: '#64748B',
     fontWeight: '600',
+    textAlign: 'center',
   },
   actionRow: {
     marginTop: 6,
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   heartBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 7,
-    backgroundColor: '#FAFCF8',
+    width: 34,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#D6E4CF',
+    borderColor: '#CFE2C3',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -260,8 +234,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF1F2',
   },
   heartIcon: {
-    fontSize: 14,
-    color: '#374151',
+    fontSize: 15,
+    color: '#14452B',
     fontWeight: '700',
   },
   heartIconSaved: {
@@ -269,16 +243,16 @@ const styles = StyleSheet.create({
   },
   moreBtn: {
     flex: 1,
-    height: 28,
-    borderRadius: 7,
-    backgroundColor: '#114B35',
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#14452B',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
   moreBtnText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
 });

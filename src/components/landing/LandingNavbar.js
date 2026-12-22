@@ -15,7 +15,6 @@ const NAV_LINKS = [
   { id: 'how-it-works', label: 'How it works' },
   { id: 'categories', label: 'Categories' },
   { id: 'plans', label: 'Plans' },
-  { id: 'contact', label: 'Contact Us' },
 ];
 
 const androidLogoFrames = [
@@ -213,12 +212,36 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   dropdown: {
+    position: 'absolute',
+    top: 68,
+    left: 0,
+    right: 0,
+    zIndex: 200,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 18,
     borderTopWidth: 1,
     borderTopColor: '#F0F4EF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#DCEBD4',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0B311E',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.16,
+        shadowRadius: 14,
+      },
+      android: {
+        elevation: 12,
+      },
+      default: {
+        shadowColor: '#0B311E',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.16,
+        shadowRadius: 14,
+      },
+    }),
   },
   pillContainer: {
     backgroundColor: '#063D22',

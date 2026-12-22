@@ -21,11 +21,21 @@ import {
   HERO_FALLBACK_IMAGES,
 } from './buyerHelpers';
 
-const HERO_CARD_HEIGHT = 272;
+const HERO_CARD_HEIGHT = 206;
 
 function isVideoOnlyUrl(url = '', mediaType = '') {
   if (mediaType === 'video') return true;
   return /\.(mp4|webm|mov)(\?.*)?$/i.test(String(url || '').trim());
+}
+
+function isGifMediaUrl(url = '', mediaType = '') {
+  if (mediaType === 'gif') return true;
+  return /\.gif(\?.*)?$/i.test(String(url || '').trim());
+}
+
+function buildInlineGifHtml(mediaUrl) {
+  const safeUrl = String(mediaUrl || '').replace(/"/g, '&quot;');
+  return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>*{margin:0;padding:0;box-sizing:border-box}html,body{width:100%;height:100%;overflow:hidden;background:transparent}</style></head><body><img src="${safeUrl}" alt="" style="width:100%;height:100%;object-fit:contain;display:block;background:transparent;" /></body></html>`;
 }
 
 function buildInlineVideoHtml(mediaUrl) {
@@ -396,6 +406,9 @@ export default function BuyerHomeView({
               const sideIsVideo = Boolean(
                 sideUri && isVideoOnlyUrl(sideUri, slide.sideMediaType)
               );
+              const sideIsGif = Boolean(
+                sideUri && !sideIsVideo && isGifMediaUrl(sideUri, slide.sideMediaType)
+              );
               const alignStyle =
                 slide.textAlign === 'left'
                   ? { alignItems: 'flex-start' }
@@ -507,9 +520,13 @@ export default function BuyerHomeView({
                     </View>
                     {!!sideUri && (
                       <View pointerEvents="none" style={styles.heroCustomSideWrap}>
-                        {sideIsVideo ? (
+                        {sideIsVideo || sideIsGif ? (
                           <WebView
-                            source={{ html: buildInlineVideoHtml(sideUri) }}
+                            source={{
+                              html: sideIsVideo
+                                ? buildInlineVideoHtml(sideUri)
+                                : buildInlineGifHtml(sideUri),
+                            }}
                             style={styles.heroCustomSideWeb}
                             originWhitelist={['*']}
                             androidLayerType="software"
@@ -544,110 +561,47 @@ export default function BuyerHomeView({
             );
 
             return (
-              <View key={slide.id} style={[styles.heroSplitCard, { width: heroCardWidth }]}>
-                <View style={[styles.heroMediaWrap, { width: heroCardWidth }]}>
-                  {splitIsVideo ? (
-                    <WebView
-                      source={{ html: buildInlineVideoHtml(splitSideUri) }}
-                      style={styles.heroWebMedia}
-                      originWhitelist={['*']}
-                      androidLayerType="software"
-                      nestedScrollEnabled={false}
-                      overScrollMode="never"
-                      scrollEnabled={false}
-                      bounces={false}
-                      showsHorizontalScrollIndicator={false}
-                      showsVerticalScrollIndicator={false}
-                    />
-                  ) : (
-                    <Image
-                      source={heroSource}
-                      style={[styles.heroMediaImg, { width: heroCardWidth }]}
-                      resizeMode="cover"
-                      onError={() =>
-                        setFailedHeroImgs((prev) => ({ ...prev, [slide.id]: true }))
-                      }
-                    />
-                  )}
-                  {!!slide.badgeText && (
-                    <View style={styles.heroMediaBadge}>
-                      <Text style={styles.heroMediaBadgeText}>{slide.badgeText}</Text>
-                    </View>
-                  )}
-                  <View style={styles.heroCurveDivider} />
-                </View>
-
-                <View style={[styles.heroSplitBody, { width: heroCardWidth }]}>
-                  {!!slide.eyebrow && (
-                    <View style={styles.heroEyebrowRow}>
-                      <View
-                        style={[
-                          styles.heroEyebrowBar,
-                          pageTheme?.accentColor ? { backgroundColor: pageTheme.accentColor } : null,
-                        ]}
-                      />
-                      <Text style={styles.heroEyebrow} numberOfLines={1}>
-                        {slide.eyebrow}
-                      </Text>
-                    </View>
-                  )}
-
-                  <Text
-                    style={[
-                      styles.heroTitle,
-                      pageTheme?.headingColor ? { color: pageTheme.headingColor } : null,
-                    ]}
-                    numberOfLines={2}
-                  >
+              <View key={slide.id} style={[styles.heroFullSlide, { width: heroCardWidth }]}>
+                {splitIsVideo ? (
+                  <WebView
+                    source={{ html: buildInlineVideoHtml(splitSideUri) }}
+                    style={[styles.heroBgMediaFixed, { width: heroCardWidth }]}
+                    originWhitelist={['*']}
+                    androidLayerType="software"
+                    nestedScrollEnabled={false}
+                    overScrollMode="never"
+                    scrollEnabled={false}
+                    bounces={false}
+                    showsHorizontalScrollIndicator={false}
+                    showsVerticalScrollIndicator={false}
+                  />
+                ) : (
+                  <Image
+                    source={heroSource}
+                    style={[styles.heroBgMediaFixed, { width: heroCardWidth }]}
+                    resizeMode="cover"
+                    onError={() =>
+                      setFailedHeroImgs((prev) => ({ ...prev, [slide.id]: true }))
+                    }
+                  />
+                )}
+                <View
+                  pointerEvents="none"
+                  style={[styles.heroDefaultScrim, { width: heroCardWidth }]}
+                />
+                <View style={[styles.heroDefaultOverlay, { width: heroCardWidth }]}>
+                  <Text style={styles.heroDefaultTitle} numberOfLines={2}>
                     {slide.title}
                   </Text>
-
-                  {!!slide.subtitle && (
-                    <Text style={styles.heroSub} numberOfLines={2}>
-                      {slide.subtitle}
-                    </Text>
-                  )}
-
-                  <View style={styles.heroActionRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.heroCta,
-                        pageTheme?.accentColor ? { backgroundColor: pageTheme.accentColor } : null,
-                      ]}
-                      onPress={() =>
-                        preOnboardOnly ? onPressStartOnboarding?.() : handleHeroCta(slide.filterKeyword)
-                      }
-                      activeOpacity={0.85}
-                    >
-                      <Text style={styles.heroCtaText}>{slide.ctaText}</Text>
-                    </TouchableOpacity>
-
-                    {!!slide.secondaryCtaText && (
-                      <TouchableOpacity
-                        style={styles.heroSecondaryBtn}
-                        onPress={() => {
-                          if (slide.secondaryAction === 'access') {
-                            if (preOnboardOnly) {
-                              onPressStartOnboarding?.();
-                            } else if (isExpired) {
-                              onPressRenewPlan?.();
-                            } else {
-                              onPressAddSellers?.();
-                            }
-                          } else {
-                            if (preOnboardOnly) {
-                              onPressStartOnboarding?.();
-                            } else {
-                              handleHeroCta(slide.secondaryKeyword);
-                            }
-                          }
-                        }}
-                        activeOpacity={0.75}
-                      >
-                        <Text style={styles.heroSecondaryText}>{slide.secondaryCtaText}</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
+                  <TouchableOpacity
+                    style={styles.heroCta}
+                    onPress={() =>
+                      preOnboardOnly ? onPressStartOnboarding?.() : handleHeroCta(slide.filterKeyword)
+                    }
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.heroCtaText}>{slide.ctaText}</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             );
@@ -655,112 +609,31 @@ export default function BuyerHomeView({
         </ScrollView>
 
           {slides.length > 1 && (
-            <>
-              <TouchableOpacity
-                style={[styles.heroArrowBtn, styles.heroArrowLeft]}
-                onPress={() => goToHeroSlide(heroIdx - 1)}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.heroArrowText}>‹</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.heroArrowBtn, styles.heroArrowRight]}
-                onPress={() => goToHeroSlide(heroIdx + 1)}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.heroArrowText}>›</Text>
-              </TouchableOpacity>
-            </>
+            <View style={styles.heroDotsBar}>
+              {slides.map((s, i) => (
+                <TouchableOpacity
+                  key={s.id}
+                  onPress={() => goToHeroSlide(i)}
+                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                  style={[
+                    styles.dot,
+                    heroIdx === i && [styles.dotActive, { backgroundColor: accentColor }],
+                  ]}
+                />
+              ))}
+            </View>
           )}
         </View>
-
-        {slides.length > 1 && (
-          <View style={styles.heroDotsBar}>
-            {slides.map((s, i) => (
-              <TouchableOpacity
-                key={s.id}
-                onPress={() => goToHeroSlide(i)}
-                hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-                style={[
-                  styles.dot,
-                  heroIdx === i && [styles.dotActive, { backgroundColor: accentColor }],
-                ]}
-              />
-            ))}
-          </View>
-        )}
       </View>
-
-      {/* Buyer Access Plan Card (active onboarded Buyers only) */}
-      {!preOnboardOnly && (
-        <View style={styles.accessCard}>
-          <View style={styles.accessTopRow}>
-            <View style={styles.accessIconBox}>
-              <Text style={styles.accessIconText}>👥</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.accessTitle}>Buyer Access Plan</Text>
-              <Text style={styles.accessSub}>
-                Unlock verified Seller contacts &amp; direct bulk enquiries
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.accessMidRow}>
-            <View style={styles.usageBox}>
-              <Text style={styles.usageText}>
-                <Text style={styles.usageStrong}>
-                  {sellersUsedCount} / {slotsLimit}
-                </Text>{' '}
-                Sellers viewed
-              </Text>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${pctUsed}%` }]} />
-              </View>
-            </View>
-
-            <TouchableOpacity
-              style={styles.addSellersBtn}
-              onPress={isExpired ? onPressRenewPlan : onPressAddSellers}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.addSellersText}>
-                {isExpired ? `Renew Plan (₹${buyerAnnual})` : `+ Add 2 Sellers (₹${buyerTopup10})`}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.accessFeaturesRow}>
-            <View style={styles.featurePill}>
-              <View style={styles.checkCircle}>
-                <Text style={styles.checkGlyph}>✓</Text>
-              </View>
-              <Text style={styles.featureLabel}>Browse &amp; Compare</Text>
-            </View>
-            <View style={styles.featurePill}>
-              <View style={styles.checkCircle}>
-                <Text style={styles.checkGlyph}>✓</Text>
-              </View>
-              <Text style={styles.featureLabel}>₹{buyerAnnual} Initial Plan</Text>
-            </View>
-            <View style={styles.featurePill}>
-              <View style={styles.checkCircle}>
-                <Text style={styles.checkGlyph}>✓</Text>
-              </View>
-              <Text style={styles.featureLabel}>+₹{buyerTopup10} Expansion</Text>
-            </View>
-          </View>
-        </View>
-      )}
 
       {/* Trending on Ulavan Mart (Static Grid - No Auto Scroll) */}
       {buyerHomeCategories.length > 0 && (
         <View style={styles.sectionBlock}>
-          <View style={styles.sectionHeadRow}>
+          <View style={styles.trendingHeadCol}>
             <Text style={[styles.sectionHeading, { color: headingColor }]}>
               Trending on Ulavan Mart
             </Text>
-            <Text style={styles.discoverAllLink}>
+            <Text style={styles.trendingSubCount}>
               Showing {buyerHomeCategories.length} commodities
             </Text>
           </View>
@@ -771,11 +644,11 @@ export default function BuyerHomeView({
               return (
                 <TouchableOpacity
                   key={cat?.id || name}
-                  style={[styles.trendingCatCard, { borderColor: accentColor }]}
+                  style={styles.trendingCatCard}
                   onPress={() => onSelectCategory?.(name)}
                   activeOpacity={0.85}
                 >
-                  <View style={[styles.trendingCatCircle, { borderColor: accentColor }]}>
+                  <View style={styles.trendingCatCircle}>
                     <Image
                       source={
                         imgUrl && !failedCatImgs[cat?.id || name]
@@ -789,7 +662,7 @@ export default function BuyerHomeView({
                       }
                     />
                   </View>
-                  <Text style={styles.trendingCatName} numberOfLines={2}>
+                  <Text style={styles.trendingCatName} numberOfLines={3}>
                     {name}
                   </Text>
                 </TouchableOpacity>
@@ -929,22 +802,25 @@ export default function BuyerHomeView({
                   onPress={() => activeTrendProd && onPressProduct?.(activeTrendProd)}
                   activeOpacity={0.9}
                 >
-                  <Image
-                    source={
-                      activeTrendImg
-                        ? { uri: activeTrendImg }
-                        : getCategoryFallbackImage(activeTrendProd?.category || '', activeTrendIdx)
-                    }
-                    style={styles.networkTrendImg}
-                    resizeMode="cover"
-                  />
-                  {Number(activeTrendProd?.viewsCount || 0) > 0 && (
-                    <View style={styles.trendViewsPill}>
-                      <Text style={styles.trendViewsText}>
-                        👁 {activeTrendProd.viewsCount}
-                      </Text>
-                    </View>
-                  )}
+                  <View style={styles.networkTrendImgBox}>
+                    <Image
+                      source={
+                        activeTrendImg
+                          ? { uri: activeTrendImg }
+                          : getCategoryFallbackImage(activeTrendProd?.category || '', activeTrendIdx)
+                      }
+                      style={styles.networkTrendImg}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <View style={styles.networkTrendMeta}>
+                    <Text style={styles.networkTrendName} numberOfLines={1}>
+                      {activeTrendProd?.name || 'Featured Product'}
+                    </Text>
+                    <Text style={styles.trendViewsGreenText}>
+                      👁 {Number(activeTrendProd?.viewsCount || 0)} views
+                    </Text>
+                  </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -993,13 +869,13 @@ export default function BuyerHomeView({
         </View>
       )}
 
-      <BuyerFooter
-        preOnboardOnly={preOnboardOnly}
-        onOpenDiscover={onOpenDiscover}
-        onOpenEnquiries={onOpenEnquiries}
-        onOpenPlan={onOpenPlan}
-        onPressStartOnboarding={onPressStartOnboarding}
-      />
+      {preOnboardOnly && (
+        <View style={styles.compactCopyrightFooter}>
+          <Text style={styles.compactCopyrightText}>
+            © 2026 Ulavan Santhai. Buyer portal prototype.
+          </Text>
+        </View>
+      )}
     </ScrollView>
   );
 
@@ -1043,90 +919,41 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 3,
   },
-  heroSplitCard: {
+  heroFullSlide: {
     height: HERO_CARD_HEIGHT,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#D6E8CA',
+    borderRadius: 16,
     overflow: 'hidden',
-  },
-  heroMediaWrap: {
-    height: 102,
     position: 'relative',
-    backgroundColor: '#DCEFD2',
+    backgroundColor: '#133D22',
   },
-  heroMediaImg: {
-    height: 102,
-  },
-  heroCurveDivider: {
+  heroDefaultScrim: {
     position: 'absolute',
+    top: 0,
     left: 0,
-    right: 0,
-    bottom: 0,
-    height: 3.5,
-    backgroundColor: '#77C139',
+    height: HERO_CARD_HEIGHT,
+    backgroundColor: 'rgba(10, 26, 16, 0.48)',
+    zIndex: 1,
   },
-  heroMediaBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 10,
-    backgroundColor: '#1E6B24',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
+  heroDefaultOverlay: {
+    position: 'relative',
+    zIndex: 3,
+    height: HERO_CARD_HEIGHT,
+    paddingHorizontal: 18,
+    paddingBottom: 24,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    gap: 12,
   },
-  heroMediaBadgeText: {
+  heroDefaultTitle: {
     color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  heroSplitBody: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingTop: 9,
-    paddingBottom: 12,
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-  },
-  heroEyebrowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 3,
-  },
-  heroEyebrowBar: {
-    width: 3,
-    height: 11,
-    borderRadius: 2,
-    backgroundColor: '#2F855A',
-  },
-  heroEyebrow: {
-    color: '#174B35',
-    fontSize: 10,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    flexShrink: 1,
-  },
-  heroTitle: {
-    color: '#0B311E',
-    fontSize: 15,
+    fontSize: 18.5,
     fontWeight: '900',
-    lineHeight: 19,
-    marginBottom: 2,
-  },
-  heroSub: {
-    color: '#475569',
-    fontSize: 11,
-    lineHeight: 15,
-    marginBottom: 6,
+    lineHeight: 23.5,
+    maxWidth: '88%',
   },
   heroCustomSlide: {
     height: HERO_CARD_HEIGHT,
-    borderRadius: 18,
+    borderRadius: 16,
     overflow: 'hidden',
     position: 'relative',
     backgroundColor: '#133D22',
@@ -1149,16 +976,16 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     height: HERO_CARD_HEIGHT,
-    backgroundColor: 'rgba(11, 28, 18, 0.42)',
+    backgroundColor: 'rgba(11, 28, 18, 0.24)',
     zIndex: 1,
   },
   heroCustomInner: {
     position: 'relative',
     zIndex: 3,
     height: HERO_CARD_HEIGHT,
-    paddingHorizontal: 38,
-    paddingTop: 14,
-    paddingBottom: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 24,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -1317,20 +1144,22 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   heroDotsBar: {
-    marginTop: 8,
+    position: 'absolute',
+    bottom: 11,
+    left: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    gap: 5,
+    zIndex: 8,
   },
   dot: {
     width: 14,
-    height: 4.5,
+    height: 4,
     borderRadius: 3,
-    backgroundColor: '#CBD5E1',
+    backgroundColor: 'rgba(255,255,255,0.45)',
   },
   dotActive: {
-    width: 26,
+    width: 24,
     backgroundColor: '#58A824',
   },
   accessCard: {
@@ -1541,36 +1370,51 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     justifyContent: 'space-between',
   },
+  trendingHeadCol: {
+    marginTop: 8,
+    marginBottom: 14,
+    gap: 3,
+  },
+  trendingSubCount: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
   trendingCatGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    justifyContent: 'space-between',
+    gap: 10,
   },
   trendingCatCard: {
-    width: '31%',
+    width: '48.2%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+    borderRadius: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 12,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E8F0E2',
+    shadowColor: '#0B311E',
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
   trendingCatCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     overflow: 'hidden',
     backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   trendingCatName: {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '700',
     color: '#111827',
     textAlign: 'center',
+    lineHeight: 17,
   },
   networkBanner: {
     backgroundColor: '#FFFFFF',
@@ -1690,61 +1534,93 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     backgroundColor: '#F8FAFC',
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    padding: 16,
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 14,
   },
   networkTrendingLeft: {
-    flex: 1,
+    width: '100%',
+    alignItems: 'flex-start',
   },
   networkTrendingTitle: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '900',
     color: '#111827',
     marginBottom: 4,
   },
   networkTrendingSub: {
-    fontSize: 11.5,
+    fontSize: 13,
     color: '#475569',
-    lineHeight: 16,
-    marginBottom: 10,
+    lineHeight: 18,
+    marginBottom: 12,
   },
   networkCarouselWrap: {
     position: 'relative',
-    width: 126,
-    height: 140,
+    width: 244,
+    alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 4,
   },
   networkTrendFrame: {
-    width: 110,
-    height: 136,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.6)',
+    width: 214,
+    borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  networkTrendImgBox: {
+    width: '100%',
+    height: 142,
+    backgroundColor: '#F8FAFC',
+    padding: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   networkTrendImg: {
     width: '100%',
     height: '100%',
   },
+  networkTrendMeta: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#FFFFFF',
+  },
+  networkTrendName: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#111827',
+    textAlign: 'center',
+  },
+  trendViewsGreenText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#15803D',
+  },
   networkArrowBtn: {
     position: 'absolute',
+    top: 76,
     zIndex: 5,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
+    shadowOpacity: 0.16,
+    shadowRadius: 5,
     shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+    elevation: 4,
   },
   networkArrowLeft: {
     left: 0,
@@ -1790,6 +1666,23 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 9.5,
     fontWeight: '700',
+  },
+  compactCopyrightFooter: {
+    backgroundColor: '#113A22',
+    borderRadius: 0,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginTop: 12,
+    marginHorizontal: -14,
+    marginBottom: -24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactCopyrightText: {
+    color: '#B6D1BF',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });
 

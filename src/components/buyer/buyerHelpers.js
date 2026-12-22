@@ -73,12 +73,41 @@ export function getProductOrigin(p) {
   return p?.origin || p?.district || p?.location || p?.sellerDistrict || 'India';
 }
 
+export function doesProductMatchLocations(p, selectedLocations = []) {
+  if (!Array.isArray(selectedLocations) || selectedLocations.length === 0) return true;
+  const fields = [
+    getProductOrigin(p),
+    p?.origin,
+    p?.district,
+    p?.location,
+    p?.sellerDistrict,
+    p?.state,
+  ]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  return selectedLocations.some((loc) => {
+    const target = String(loc || '').trim().toLowerCase();
+    if (!target || target === 'all' || target === 'all india') return true;
+    return fields.some((f) => f === target || f.includes(target) || target.includes(f));
+  });
+}
+
 export function getProductSellerName(p) {
   return p?.sellerName || p?.seller?.businessName || p?.seller?.name || 'Verified Seller';
 }
 
 export function getProductSellerType(p) {
-  return p?.sellerType || p?.seller?.sellerType || 'Verified Producer';
+  const raw = p?.sellerType ?? p?.seller?.sellerType;
+  if (Array.isArray(raw)) {
+    const joined = raw
+      .map((item) => String(item || '').trim())
+      .filter(Boolean)
+      .join(', ');
+    return joined || 'Verified Producer';
+  }
+  const str = String(raw || '').trim();
+  return str || 'Verified Producer';
 }
 
 export function getProductSellerId(p) {

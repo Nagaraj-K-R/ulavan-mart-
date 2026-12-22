@@ -331,9 +331,9 @@ export default function BuyerOnboarding({
   });
   const [sellerBusinessName, setSellerBusinessName] = useState(
     user?.sellerData?.farmerFarmName ||
-      user?.sellerData?.otherSellerName ||
-      user?.sellerData?.businessName ||
-      ''
+    user?.sellerData?.otherSellerName ||
+    user?.sellerData?.businessName ||
+    ''
   );
   const [sellerTypes, setSellerTypes] = useState(() => {
     const existing = Array.isArray(user?.unlockedCategories) && user.unlockedCategories.length > 0
@@ -381,7 +381,7 @@ export default function BuyerOnboarding({
           });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [activeToken]);
   const draftStorageKey = `@ulavan_onboarding_draft_v1_${isSeller ? 'seller' : 'buyer'}_${String(
     user?.id || user?.email || 'guest'
@@ -450,16 +450,16 @@ export default function BuyerOnboarding({
           activeToken ? fetchLiveUser(activeToken).catch(() => null) : Promise.resolve(null),
           activeToken
             ? fetch(
-                `${getBaseUrl()}/api/v1/${isSeller ? 'seller/profile' : 'buyer/profile'}`,
-                {
-                  headers: {
-                    Authorization: `Bearer ${activeToken}`,
-                    'Content-Type': 'application/json',
-                  },
-                }
-              )
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null)
+              `${getBaseUrl()}/api/v1/${isSeller ? 'seller/profile' : 'buyer/profile'}`,
+              {
+                headers: {
+                  Authorization: `Bearer ${activeToken}`,
+                  'Content-Type': 'application/json',
+                },
+              }
+            )
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
             : Promise.resolve(null),
         ]);
 
@@ -483,10 +483,10 @@ export default function BuyerOnboarding({
 
         const hasRemoteData = Boolean(
           remoteRoleData &&
-            (remoteRoleData.businessName ||
-              remoteRoleData.farmerFarmName ||
-              remoteRoleData.district ||
-              (Array.isArray(remoteRoleData.sellerTypes) && remoteRoleData.sellerTypes.length > 0))
+          (remoteRoleData.businessName ||
+            remoteRoleData.farmerFarmName ||
+            remoteRoleData.district ||
+            (Array.isArray(remoteRoleData.sellerTypes) && remoteRoleData.sellerTypes.length > 0))
         );
 
         if (localDraft || hasRemoteData) {
@@ -505,10 +505,10 @@ export default function BuyerOnboarding({
             mobile: localDraft?.profile?.mobile || remoteUser?.mobile || profile.mobile,
             aadhaarNumber: String(
               localDraft?.profile?.aadhaarNumber ||
-                remoteRoleData?.aadhaarNumber ||
-                remoteUser?.aadhaarNumber ||
-                profile.aadhaarNumber ||
-                ''
+              remoteRoleData?.aadhaarNumber ||
+              remoteUser?.aadhaarNumber ||
+              profile.aadhaarNumber ||
+              ''
             )
               .replace(/\D/g, '')
               .slice(0, 12),
@@ -631,7 +631,7 @@ export default function BuyerOnboarding({
       approvalInfo,
       updatedAt: Date.now(),
     };
-    AsyncStorage.setItem(draftStorageKey, JSON.stringify(payload)).catch(() => {});
+    AsyncStorage.setItem(draftStorageKey, JSON.stringify(payload)).catch(() => { });
   }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, approvalInfo, receipt]);
 
   const isUploadingAny = Object.keys(uploadingDocs).length > 0;
@@ -651,19 +651,19 @@ export default function BuyerOnboarding({
   const selectedRoles = isSeller ? sellerTypes : [selectedBuyerDisplayLabel || profile.buyerType];
   const roleOptions = isSeller
     ? liveSellerCategories
-        .filter((c) => c.status !== 'Inactive')
-        .map((c) => c.code || c.name)
+      .filter((c) => c.status !== 'Inactive')
+      .map((c) => c.code || c.name)
     : dynamicBuyerOptions;
   const complianceQuestions = isSeller
     ? getSelectedComplianceQuestions(sellerTypes, liveSellerCategories)
     : selectedBuyerCategoryObj
       ? getSelectedComplianceQuestions(
-          [selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code],
-          activeBuyerCategories
-        ).filter((q) => {
-          const text = `${q?.key || ''} ${q?.question || ''} ${q?.followUpKey || ''} ${q?.followUpLabel || ''}`.toLowerCase();
-          return !text.includes('gst');
-        })
+        [selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code],
+        activeBuyerCategories
+      ).filter((q) => {
+        const text = `${q?.key || ''} ${q?.question || ''} ${q?.followUpKey || ''} ${q?.followUpLabel || ''}`.toLowerCase();
+        return !text.includes('gst');
+      })
       : [];
   const activeRoleForms = [];
   const activeFormsList = [];
@@ -685,27 +685,27 @@ export default function BuyerOnboarding({
         : roleOptions);
   const buyerProofs = !isSeller
     ? resolveBuyerVerificationDocuments({
-        buyerType: selectedBuyerCategoryObj?.name || selectedBuyerCategoryObj?.code || profile.buyerType,
-        categories: liveBuyerCategories,
-      })
+      buyerType: selectedBuyerCategoryObj?.name || selectedBuyerCategoryObj?.code || profile.buyerType,
+      categories: liveBuyerCategories,
+    })
     : [];
 
   const activeProofs = isSeller
     ? resolveSellerVerificationDocuments({
-        sellerTypes,
-        categories: liveSellerCategories,
-        answers,
-      })
+      sellerTypes,
+      categories: liveSellerCategories,
+      answers,
+    })
     : buyerProofs;
   const hasAnyRequiredDoc = activeProofs.some(([, , , isDocReq = true]) => isDocReq !== false);
   const existingUnlockedCategories = isUnlockMode
     ? (Array.isArray(user?.unlockedCategories)
-        ? user.unlockedCategories
-        : Array.isArray(user?.sellerTypes)
-          ? user.sellerTypes
-          : Array.isArray(user?.sellerData?.unlockedCategories)
-            ? user.sellerData.unlockedCategories
-            : [])
+      ? user.unlockedCategories
+      : Array.isArray(user?.sellerTypes)
+        ? user.sellerTypes
+        : Array.isArray(user?.sellerData?.unlockedCategories)
+          ? user.sellerData.unlockedCategories
+          : [])
     : [];
   const existingUnlockedNorm = new Set(
     existingUnlockedCategories.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
@@ -742,12 +742,12 @@ export default function BuyerOnboarding({
     : [titles[0], buyerDocHeading, titles[2], titles[3], titles[4]];
   const descriptions = isSeller
     ? [
-        subtitles[0],
-        'Upload required verification proofs (PDF, JPG, PNG up to 5 MB).',
-        subtitles[2],
-        subtitles[3],
-        'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
-      ]
+      subtitles[0],
+      'Upload required verification proofs (PDF, JPG, PNG up to 5 MB).',
+      subtitles[2],
+      subtitles[3],
+      'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
+    ]
     : [subtitles[0], buyerDocDesc, subtitles[2], subtitles[3], subtitles[4]];
 
   function go(next) {
@@ -930,18 +930,18 @@ export default function BuyerOnboarding({
       const draftPayload = isSeller
         ? buildSellerDataPayload()
         : {
-            ...profile,
-            ...answers,
-            aadhaarNumber: String(profile.aadhaarNumber || '').replace(/\D/g, '').slice(0, 12),
-            businessName: showBuyerBusinessNameField
-              ? String(answers.businessName || '').trim() || profile.name
-              : profile.name,
-            buyerTypes: [profile.buyerType || 'Individual'],
-            ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
-            onboardingDetails: buyerOnboardingDetails,
-            complianceAnswers: answers,
-          };
-      post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => {});
+          ...profile,
+          ...answers,
+          aadhaarNumber: String(profile.aadhaarNumber || '').replace(/\D/g, '').slice(0, 12),
+          businessName: showBuyerBusinessNameField
+            ? String(answers.businessName || '').trim() || profile.name
+            : profile.name,
+          buyerTypes: [profile.buyerType || 'Individual'],
+          ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+          onboardingDetails: buyerOnboardingDetails,
+          complianceAnswers: answers,
+        };
+      post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => { });
     }
     go(activeProofs.length > 0 ? 1 : 2);
   }
@@ -1033,10 +1033,10 @@ export default function BuyerOnboarding({
         applicationId: appId,
         categoryRequest: isOther
           ? {
-              requestedName: answers.otherCategoryName || answers.otherCategory || 'Other',
-              description: answers.otherCategoryDescription || answers.otherPurpose || '',
-              status: 'PENDING',
-            }
+            requestedName: answers.otherCategoryName || answers.otherCategory || 'Other',
+            description: answers.otherCategoryDescription || answers.otherPurpose || '',
+            status: 'PENDING',
+          }
           : null,
         refreshing: false,
       };
@@ -1064,7 +1064,7 @@ export default function BuyerOnboarding({
           approvalInfo: nextApprovalInfo,
           updatedAt: Date.now(),
         })
-      ).catch(() => {});
+      ).catch(() => { });
 
       go(3);
     });
@@ -1171,8 +1171,22 @@ export default function BuyerOnboarding({
           currency: created.currency || 'INR',
         });
       } catch (e) {
+        const msg = String(e?.message || '');
+        if (/already unlocked/i.test(msg)) {
+          if (activeToken) {
+            const liveRes = await fetchLiveUser(activeToken).catch(() => null);
+            if (liveRes?.success && liveRes.data) {
+              setVerifiedLiveUser(liveRes.data);
+            }
+          }
+          setError('');
+          setReceipt({
+            razorpay_payment_id: user?.latestPayment?.razorpay_payment_id || 'ACTIVE-' + Date.now(),
+          });
+          return;
+        }
         // Fallback for offline / demo environments: open simulated checkout so user sees complete workflow
-        if (!activeToken || e.message.includes('fetch') || e.message.includes('network') || e.message.includes('Failed')) {
+        if (!activeToken || msg.includes('fetch') || msg.includes('network') || msg.includes('Failed')) {
           setOrder({
             orderId: 'order_demo_' + Date.now(),
             keyId: 'rzp_test_demo',
@@ -1276,12 +1290,12 @@ export default function BuyerOnboarding({
       }
       const nextCompletion = buildCompletionPayload(proof, latestLive);
       if (isSeller && Object.keys(files).length > 0) {
-        await saveSellerUploadedDocsCache(files, nextCompletion).catch(() => {});
+        await saveSellerUploadedDocsCache(files, nextCompletion).catch(() => { });
       }
       if (cache?.user) {
         cache.user = { ...cache.user, ...nextCompletion };
       }
-      AsyncStorage.removeItem(draftStorageKey).catch(() => {});
+      AsyncStorage.removeItem(draftStorageKey).catch(() => { });
       setReceipt(proof);
     });
   }
@@ -1597,36 +1611,36 @@ export default function BuyerOnboarding({
 
                   {String(profile.buyerType || '').trim().toLowerCase() === 'other' &&
                     complianceQuestions.length === 0 && (
-                    <View style={s.farmPanel}>
-                      <View style={s.row}>
-                        <Text style={s.farmHeading}>Custom Buyer Classification Request</Text>
-                        <Text style={[s.pill, { fontSize: 10 }]}>Admin Review</Text>
+                      <View style={s.farmPanel}>
+                        <View style={s.row}>
+                          <Text style={s.farmHeading}>Custom Buyer Classification Request</Text>
+                          <Text style={[s.pill, { fontSize: 10 }]}>Admin Review</Text>
+                        </View>
+                        <Text style={s.subtitle}>
+                          Tell us your exact buying or sourcing classification. Admin will verify your request before payment opens.
+                        </Text>
+                        <Field
+                          label="Proposed Classification Name"
+                          required
+                          placeholder="e.g. Export House / Institutional Caterer"
+                          value={answers.otherCategoryName || answers.otherCategory || ''}
+                          onChangeText={(v) => {
+                            editAnswer('otherCategoryName', v);
+                            editAnswer('otherCategory', v);
+                          }}
+                        />
+                        <Field
+                          label="Sourcing / Activity Description"
+                          required
+                          placeholder="e.g. Bulk procurement of millets and spices"
+                          value={answers.otherCategoryDescription || answers.otherPurpose || ''}
+                          onChangeText={(v) => {
+                            editAnswer('otherCategoryDescription', v);
+                            editAnswer('otherPurpose', v);
+                          }}
+                        />
                       </View>
-                      <Text style={s.subtitle}>
-                        Tell us your exact buying or sourcing classification. Admin will verify your request before payment opens.
-                      </Text>
-                      <Field
-                        label="Proposed Classification Name"
-                        required
-                        placeholder="e.g. Export House / Institutional Caterer"
-                        value={answers.otherCategoryName || answers.otherCategory || ''}
-                        onChangeText={(v) => {
-                          editAnswer('otherCategoryName', v);
-                          editAnswer('otherCategory', v);
-                        }}
-                      />
-                      <Field
-                        label="Sourcing / Activity Description"
-                        required
-                        placeholder="e.g. Bulk procurement of millets and spices"
-                        value={answers.otherCategoryDescription || answers.otherPurpose || ''}
-                        onChangeText={(v) => {
-                          editAnswer('otherCategoryDescription', v);
-                          editAnswer('otherPurpose', v);
-                        }}
-                      />
-                    </View>
-                  )}
+                    )}
 
                   <Text style={s.section}>Identity &amp; Location</Text>
                   <Field
@@ -1791,23 +1805,25 @@ export default function BuyerOnboarding({
                 ))}
               </View>
 
-              <View style={s.card}>
-                <Text style={s.cardTitle}>
-                  Verification Documents {isSeller || hasAnyRequiredDoc ? '· Required' : '· Optional'}
-                </Text>
-                {Object.keys(files).length ? (
-                  Object.entries(files).map(([key, file]) => (
-                    <Detail
-                      key={key}
-                      label={key}
-                      value={`${file.fileName || file.name}${file.documentId ? ` (ID: ${file.documentId})` : ''}`}
-                      icon="doc"
-                    />
-                  ))
-                ) : (
-                  <Text style={s.subtitle}>No verification documents attached</Text>
-                )}
-              </View>
+              {(isSeller || hasAnyRequiredDoc || Object.keys(files).length > 0) && (
+                <View style={s.card}>
+                  <Text style={s.cardTitle}>
+                    Verification Documents {isSeller || hasAnyRequiredDoc ? '· Required' : '· Optional'}
+                  </Text>
+                  {Object.keys(files).length ? (
+                    Object.entries(files).map(([key, file]) => (
+                      <Detail
+                        key={key}
+                        label={key}
+                        value={`${file.fileName || file.name}${file.documentId ? ` (ID: ${file.documentId})` : ''}`}
+                        icon="doc"
+                      />
+                    ))
+                  ) : (
+                    <Text style={s.subtitle}>No verification documents attached</Text>
+                  )}
+                </View>
+              )}
 
               <Pressable
                 style={[s.card, s.inline]}
@@ -1979,7 +1995,24 @@ export default function BuyerOnboarding({
                   />
 
                   <View style={{ marginTop: 24, gap: 10 }}>
-                    {postPayApproval.blocked ? (
+                    {isSeller ? (
+                      <>
+                        <Action onPress={() => onComplete?.(postPayPayload)}>
+                          Go to Seller Dashboard →
+                        </Action>
+                        <Action
+                          secondary
+                          onPress={() =>
+                            onComplete?.({
+                              ...postPayPayload,
+                              redirectTo: 'get-started',
+                            })
+                          }
+                        >
+                          Role Switcher (Buyer / Seller)
+                        </Action>
+                      </>
+                    ) : postPayApproval.blocked ? (
                       <>
                         <Action
                           onPress={() =>
@@ -1998,7 +2031,7 @@ export default function BuyerOnboarding({
                     ) : (
                       <>
                         <Action onPress={() => onComplete?.(postPayPayload)}>
-                          {isSeller ? 'Open Seller Dashboard →' : 'Explore Marketplace →'}
+                          Explore Marketplace →
                         </Action>
                         <Action
                           secondary
@@ -2088,10 +2121,10 @@ export default function BuyerOnboarding({
                     : isUploadingAny
                       ? 'Uploading document…'
                       : [
-                          activeProofs.length > 0 ? 'Continue to documents' : 'Continue to review',
-                          'Continue to review',
-                          'Submit for Admin Approval',
-                        ][step] + '  →'}
+                        activeProofs.length > 0 ? 'Continue to documents' : 'Continue to review',
+                        'Continue to review',
+                        'Submit for Admin Approval',
+                      ][step] + '  →'}
                 </Action>
               )}
               <Action secondary disabled={busy} onPress={back}>
@@ -2147,11 +2180,11 @@ export default function BuyerOnboarding({
                   const optVal = cat.name || cat.code;
                   const isSel = selectedBuyerCategoryObj
                     ? (selectedBuyerCategoryObj.id && cat.id
-                        ? String(selectedBuyerCategoryObj.id) === String(cat.id)
-                        : String(selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code || '').trim().toLowerCase() ===
-                          String(optLabel || '').trim().toLowerCase())
+                      ? String(selectedBuyerCategoryObj.id) === String(cat.id)
+                      : String(selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code || '').trim().toLowerCase() ===
+                      String(optLabel || '').trim().toLowerCase())
                     : String(profile.buyerType || '').trim().toLowerCase() ===
-                      String(optVal || '').trim().toLowerCase();
+                    String(optVal || '').trim().toLowerCase();
                   return (
                     <Pressable
                       key={cat.id || `${optLabel}_${idx}`}

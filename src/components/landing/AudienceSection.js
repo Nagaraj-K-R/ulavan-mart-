@@ -42,7 +42,7 @@ const AUDIENCE_CARDS = [
   },
   {
     number: '03',
-    categoryBadge: 'Bulk Distribution',
+    categoryBadge: 'Agro Industries',
     title: 'Manufacturers & Processors',
     description:
       'For food processors and manufacturers sourcing produce or ingredients for their operations.',
@@ -60,7 +60,7 @@ const AUDIENCE_CARDS = [
   },
   {
     number: '04',
-    categoryBadge: 'Form Supply',
+    categoryBadge: 'Bulk Distribution',
     title: 'Wholesalers & Businesses',
     description:
       'For wholesalers, distributors and businesses connecting with agricultural suppliers and customers.',

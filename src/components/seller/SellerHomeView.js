@@ -178,7 +178,6 @@ export default function SellerHomeView({ profile, planPrice = 365, onNavigate })
       })
     );
     handLoop.start();
-    floatLoop.start();
     marqueeLoop.start();
     row0Loop.start();
     row1Loop.start();
@@ -193,14 +192,13 @@ export default function SellerHomeView({ profile, planPrice = 365, onNavigate })
 
     return () => {
       handLoop.stop();
-      floatLoop.stop();
       marqueeLoop.stop();
       row0Loop.stop();
       row1Loop.stop();
       row2Loop.stop();
       clearInterval(toolTimer);
     };
-  }, [handPulse, heroFloat, marqueeAnim, stripRow0Anim, stripRow1Anim, stripRow2Anim]);
+  }, [handPulse, marqueeAnim, stripRow0Anim, stripRow1Anim, stripRow2Anim]);
 
   const leftHandShift = handPulse.interpolate({ inputRange: [0, 1], outputRange: [-3, 3] });
   const rightHandShift = handPulse.interpolate({ inputRange: [0, 1], outputRange: [3, -3] });
@@ -223,9 +221,9 @@ export default function SellerHomeView({ profile, planPrice = 365, onNavigate })
     <View style={st.wrap}>
       {/* 1. Hero Section — Exact 1:1 match with Website Mobile View */}
       <View style={st.heroSection}>
-        <Animated.Image
+        <Image
           source={{ uri: imgUri('seller-home-2.png') }}
-          style={[st.heroTreeImg, { transform: [{ translateY: heroFloatY }] }]}
+          style={st.heroTreeImg}
           resizeMode="contain"
         />
 

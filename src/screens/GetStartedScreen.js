@@ -581,7 +581,7 @@ const styles = StyleSheet.create({
   },
   imageHeader: {
     width: '100%',
-    height: 184,
+    height: 236,
     backgroundColor: '#E5E7EB',
     position: 'relative',
     overflow: 'hidden',

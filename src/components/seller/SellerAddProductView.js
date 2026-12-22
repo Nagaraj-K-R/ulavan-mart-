@@ -24,6 +24,10 @@ import {
   getCachedAttributes,
 } from '../../services/categorySyncService';
 
+const GUIDE_IMG_CLEAN = require('../../../assets/images/photographs/coconuts.jpg');
+const GUIDE_IMG_PURE = require('../../../assets/images/photographs/carrot-farmer.jpg');
+const GUIDE_IMG_ANGLE = require('../../../assets/images/photographs/agro-market-supplied.png');
+
 const WIZARD_STEPS = [
   { id: 1, shortTitle: 'Product Info', title: 'Product information' },
   { id: 2, shortTitle: 'Listing Details', title: 'Listing & category fields' },
@@ -977,27 +981,104 @@ export default function SellerAddProductView({
           <View style={s.dividerLine} />
 
           <View style={s.fieldBlock}>
-            <View style={s.rowBetween}>
-              <Text style={s.label}>
-                Product images <Text style={s.reqStar}>*</Text>
-              </Text>
-              {images.length > 0 && (
-                <Text style={s.sectionTag}>{images.length} uploaded</Text>
-              )}
-            </View>
+            <Text style={s.label}>
+              Product images <Text style={s.reqStar}>*</Text>
+            </Text>
             <Text style={s.helper}>
-              Upload 2–3 clear photos (max 5 MB each) and pick the primary image shown to buyers.
+              Upload 2–3 clear photos (max 3) and pick the primary image shown to buyers.
             </Text>
 
-            <TouchableOpacity
-              style={s.dropZone}
-              onPress={pickProductImages}
-              activeOpacity={0.8}
-            >
-              <Text style={s.dropTitle}>↑  Tap to select product images</Text>
-              <Text style={s.dropSub}>
-                Multiple images · JPG, PNG or WebP · max 5 MB per image
+            <View style={s.imgCountPill}>
+              <Text style={s.imgCountPillText}>{images.length} / 3 Images</Text>
+            </View>
+
+            {/* Visual Examples Guide Box (img2) */}
+            <View style={s.imgGuideBox}>
+              <Text style={s.imgGuideTitle}>
+                Before uploading product images, follow these visual examples:
               </Text>
+
+              <View style={s.imgGuideGrid}>
+                {/* 1. Clean Background */}
+                <View style={s.imgGuideCard}>
+                  <Text style={s.imgGuideCardTitle}>1. Clean Background</Text>
+                  <View style={s.imgGuidePreviewBox}>
+                    <Image source={GUIDE_IMG_CLEAN} style={s.imgGuideThumb} resizeMode="cover" />
+                    <View style={s.imgGuideBadge}>
+                      <Text style={s.imgGuideBadgeText}>✓ Clean</Text>
+                    </View>
+                  </View>
+                  <Text style={s.imgGuideOk}>✓ Bg removed / white</Text>
+                  <Text style={s.imgGuideBad}>✕ Avoid messy bg</Text>
+                </View>
+
+                {/* 2. No Text on Image */}
+                <View style={s.imgGuideCard}>
+                  <Text style={s.imgGuideCardTitle}>2. No Text on Image</Text>
+                  <View style={s.imgGuidePreviewBox}>
+                    <Image source={GUIDE_IMG_PURE} style={s.imgGuideThumb} resizeMode="cover" />
+                    <View style={s.imgGuideBadge}>
+                      <Text style={s.imgGuideBadgeText}>✓ Pure</Text>
+                    </View>
+                  </View>
+                  <Text style={s.imgGuideOk}>✓ Zero text / logos</Text>
+                  <Text style={s.imgGuideBad}>✕ No phone / price text</Text>
+                </View>
+
+                {/* 3. 2-3 Clear Angles */}
+                <View style={s.imgGuideCard}>
+                  <Text style={s.imgGuideCardTitle}>3. 2–3 Clear Angles</Text>
+                  <View style={s.imgGuideAnglesRow}>
+                    <Image source={GUIDE_IMG_CLEAN} style={s.imgGuideAngleThumb} resizeMode="cover" />
+                    <Image source={GUIDE_IMG_PURE} style={s.imgGuideAngleThumb} resizeMode="cover" />
+                    <Image source={GUIDE_IMG_ANGLE} style={s.imgGuideAngleThumb} resizeMode="cover" />
+                  </View>
+                  <Text style={s.imgGuideOk}>✓ Front · Side · Pack</Text>
+                  <Text style={s.imgGuideMuted}>Max 3 images allowed</Text>
+                </View>
+
+                {/* 4. Format & Size */}
+                <View style={s.imgGuideCard}>
+                  <Text style={s.imgGuideCardTitle}>4. Format &amp; Size</Text>
+                  <View style={s.imgGuideFormatBox}>
+                    <View style={s.imgGuideFormatRow}>
+                      <View style={s.fmtPillOk}><Text style={s.fmtPillOkText}>PNG</Text></View>
+                      <View style={s.fmtPillOk}><Text style={s.fmtPillOkText}>JPG</Text></View>
+                      <View style={s.fmtPillOk}><Text style={s.fmtPillOkText}>JPEG</Text></View>
+                    </View>
+                    <View style={s.imgGuideFormatRow}>
+                      <View style={s.fmtPillBad}><Text style={s.fmtPillBadText}>DOC</Text></View>
+                      <View style={s.fmtPillBad}><Text style={s.fmtPillBadText}>PDF</Text></View>
+                    </View>
+                  </View>
+                  <Text style={s.imgGuideOk}>✓ Max 5 MB per image</Text>
+                  <Text style={s.imgGuideBad}>✕ No DOC / Word / PDF</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Upload Dropzone (img2) */}
+            <TouchableOpacity
+              style={s.dropZoneNew}
+              onPress={pickProductImages}
+              activeOpacity={0.85}
+            >
+              <View style={s.dropTopRow}>
+                <View style={s.dropIconCircle}>
+                  <Text style={s.dropIconArrow}>☁↑</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.dropTitleNew}>
+                    Tap to select images or <Text style={s.dropBrowseLink}>browse files</Text>
+                  </Text>
+                  <Text style={s.dropSubNew}>
+                    PNG, JPG or JPEG only · Max 5 MB per image · Max 3 images
+                  </Text>
+                </View>
+              </View>
+              <View style={s.dropAddPillBtn}>
+                <Text style={s.dropAddPillText}>+ Add images</Text>
+              </View>
             </TouchableOpacity>
 
             {images.length > 0 && (
@@ -2622,5 +2703,207 @@ const s = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
+  },
+  imgCountPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#EEF7E6',
+    borderWidth: 1,
+    borderColor: '#CBE0BF',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    marginTop: 6,
+    marginBottom: 10,
+  },
+  imgCountPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  imgGuideBox: {
+    backgroundColor: '#FAFDFA',
+    borderWidth: 1,
+    borderColor: '#DCEBD4',
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+  },
+  imgGuideTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 10,
+    lineHeight: 17,
+  },
+  imgGuideGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  imgGuideCard: {
+    width: '48.6%',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5EFE0',
+    borderRadius: 12,
+    padding: 9,
+  },
+  imgGuideCardTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#113322',
+    marginBottom: 7,
+  },
+  imgGuidePreviewBox: {
+    height: 62,
+    borderRadius: 8,
+    backgroundColor: '#F6FBF2',
+    overflow: 'hidden',
+    marginBottom: 7,
+    position: 'relative',
+  },
+  imgGuideThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  imgGuideBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  imgGuideBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+  imgGuideAnglesRow: {
+    flexDirection: 'row',
+    gap: 4,
+    height: 62,
+    marginBottom: 7,
+  },
+  imgGuideAngleThumb: {
+    flex: 1,
+    height: '100%',
+    borderRadius: 6,
+    backgroundColor: '#F6FBF2',
+  },
+  imgGuideFormatBox: {
+    height: 62,
+    borderRadius: 8,
+    backgroundColor: '#FAFDFA',
+    borderWidth: 1,
+    borderColor: '#EEF5EA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginBottom: 7,
+    paddingHorizontal: 4,
+  },
+  imgGuideFormatRow: {
+    flexDirection: 'row',
+    gap: 4,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+  },
+  fmtPillOk: {
+    backgroundColor: '#E9F5E1',
+    borderRadius: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  fmtPillOkText: {
+    color: '#15803D',
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+  fmtPillBad: {
+    backgroundColor: '#FEE2E2',
+    borderRadius: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  fmtPillBadText: {
+    color: '#B91C1C',
+    fontSize: 9.5,
+    fontWeight: '800',
+    textDecorationLine: 'line-through',
+  },
+  imgGuideOk: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#15803D',
+    marginBottom: 2,
+  },
+  imgGuideBad: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#B91C1C',
+  },
+  imgGuideMuted: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: '#5A6B5E',
+  },
+  dropZoneNew: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#CBE0BF',
+    backgroundColor: '#FAFDFA',
+    borderRadius: 16,
+    padding: 16,
+    alignItems: 'center',
+    gap: 12,
+  },
+  dropTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
+  },
+  dropIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#EEF7E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropIconArrow: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#174B35',
+  },
+  dropTitleNew: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#113322',
+    marginBottom: 2,
+  },
+  dropBrowseLink: {
+    color: '#16A34A',
+    textDecorationLine: 'underline',
+  },
+  dropSubNew: {
+    fontSize: 11.5,
+    color: '#5A6B5E',
+    lineHeight: 16,
+  },
+  dropAddPillBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  dropAddPillText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#113322',
   },
 });
