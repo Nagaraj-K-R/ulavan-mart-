@@ -13515,4 +13515,8 @@ footer .in {
     width: 12px !important;
     height: 12px !important;
   }
+
+  .pibi-saved-loc-wrap {
+    display: none !important;
+  }
 }
