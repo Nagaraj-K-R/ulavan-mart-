@@ -14,21 +14,13 @@ export default function SellerHomeClient() {
 
   useEffect(() => {
     let active = true;
-    const token =
-      (typeof window !== "undefined" &&
-        (sessionStorage.getItem("ulavan_auth_token") ||
-          localStorage.getItem("ulavan_auth_token"))) ||
-      "";
-    if (!token) return;
-
     const headers = {
-      Authorization: `Bearer ${token}`,
       "Cache-Control": "no-cache, no-store, must-revalidate",
     };
 
     Promise.all([
-      fetch("/api/user/me", { headers, cache: "no-store" }).catch(() => null),
-      fetch("/api/v1/seller/profile", { headers, cache: "no-store" }).catch(() => null),
+      fetch("/api/user/me", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),
+      fetch("/api/v1/seller/profile", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),
     ]).then(async ([userRes, sellerRes]) => {
       if (!active) return;
       const uJson = userRes && userRes.ok ? await userRes.json().catch(() => null) : null;

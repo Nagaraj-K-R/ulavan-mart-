@@ -10,6 +10,7 @@ import {
   fetchCurrentUserProfile,
   PRICING_PLANS,
 } from "@/services/paymentApi";
+import { setSessionUser, updateSessionUser } from "@/services/sessionAuth";
 
 /**
  * Reusable React Hook: useRazorpayPayment
@@ -193,37 +194,26 @@ export function useRazorpayPayment() {
                 verifyRes.raw?.invoiceNumber ||
                 `INV-US-2026-${Math.floor(100000 + Math.random() * 900000)}`;
 
-              if (typeof window !== "undefined") {
-                if (liveUser && typeof liveUser === "object") {
-                  sessionStorage.setItem("ulavan_user", JSON.stringify(liveUser));
-                } else {
-                  // Fallback: update flags on existing session object until live sync completes
-                  const stored = sessionStorage.getItem("ulavan_user");
-                  if (stored) {
-                    try {
-                      const current = JSON.parse(stored);
-                      current.isPaid = true;
-                      if (isBuyer) {
-                        current.buyerPaid = true;
-                        current.buyerOnboarded = true;
-                      } else {
-                        current.sellerPaid = true;
-                        current.sellerOnboarded = true;
-                        if (!current.sellerStatus) {
-                          current.sellerStatus = "Approved";
-                        }
-                        if (typeof current.sellerApproved !== "boolean") {
-                          current.sellerApproved = true;
-                        }
-                      }
-                      sessionStorage.setItem("ulavan_user", JSON.stringify(current));
-                    } catch {
-                      // ignore
+              if (liveUser && typeof liveUser === "object") {
+                setSessionUser(liveUser);
+              } else {
+                updateSessionUser((current) => {
+                  const next = { ...current, isPaid: true };
+                  if (isBuyer) {
+                    next.buyerPaid = true;
+                    next.buyerOnboarded = true;
+                  } else {
+                    next.sellerPaid = true;
+                    next.sellerOnboarded = true;
+                    if (!next.sellerStatus) {
+                      next.sellerStatus = "Approved";
+                    }
+                    if (typeof next.sellerApproved !== "boolean") {
+                      next.sellerApproved = true;
                     }
                   }
-                }
-                sessionStorage.removeItem("ulavan_registered_user");
-                localStorage.removeItem("ulavan_registered_user");
+                  return next;
+                });
               }
 
               const resultPayload = {
@@ -274,9 +264,7 @@ export function useRazorpayPayment() {
                     const liveUser = profileRes?.success ? profileRes.user : null;
                     const activated = liveUser && (isBuyer ? liveUser.buyerPaid : liveUser.sellerPaid);
                     if (activated) {
-                      if (typeof window !== "undefined") {
-                        sessionStorage.setItem("ulavan_user", JSON.stringify(liveUser));
-                      }
+                      setSessionUser(liveUser);
                       const recoveredPayload = {
                         transactionId: orderId,
                         gatewayReference: orderId,

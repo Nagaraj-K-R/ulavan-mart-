@@ -52,28 +52,13 @@ export default function AdminLoginPage() {
         return;
       }
 
-      // Store authentic admin data returned by backend
+      // JWT is stored securely in an HttpOnly cookie by the Next.js server proxy;
+      // purge any legacy browser storage keys.
       if (typeof window !== "undefined") {
-        const adminSession = data.user || data.data || {
-          email: cleanEmail,
-          role: "Administrator",
-          title: "Super Admin Control",
-          lastLogin: new Date().toISOString(),
-        };
-        const token = data.token || data.accessToken || "";
-
-        sessionStorage.setItem("ulavan_admin_user", JSON.stringify(adminSession));
-        document.cookie = "ulavan_admin_session=1; path=/; SameSite=Lax";
-        if (token) {
-          sessionStorage.setItem("ulavan_admin_token", token);
-        }
-
-        if (rememberMe) {
-          localStorage.setItem("ulavan_admin_user", JSON.stringify(adminSession));
-          if (token) {
-            localStorage.setItem("ulavan_admin_token", token);
-          }
-        }
+        ["ulavan_admin_user", "ulavan_admin_token"].forEach((k) => {
+          sessionStorage.removeItem(k);
+          localStorage.removeItem(k);
+        });
       }
 
       setIsLoading(false);

@@ -42,6 +42,7 @@ function SellerProfileContent() {
     saveNotice,
     saveError,
     handleProfileFieldChange,
+    handlePhoneVerified,
     handleToggleCategory,
     handleDocumentUploaded,
     persistUpdates,
@@ -49,8 +50,8 @@ function SellerProfileContent() {
   } = useSellerProfileState();
 
   const handleSaveProfile = async (e) => {
-    e.preventDefault();
-    await persistUpdates("profile");
+    e?.preventDefault?.();
+    return persistUpdates("profile");
   };
 
   const displayName =
@@ -198,6 +199,7 @@ function SellerProfileContent() {
         profile={profile}
         verifyPhonePrompt={verifyPhonePrompt}
         onFieldChange={handleProfileFieldChange}
+        onPhoneVerified={handlePhoneVerified}
         onToggleCategory={handleToggleCategory}
         onDocumentUploaded={handleDocumentUploaded}
         onCancel={resetChanges}

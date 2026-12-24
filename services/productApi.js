@@ -5,36 +5,15 @@
  */
 
 import { apiFetch, API_BASE_URL } from "./apiConfig";
+import { getSessionUserSnapshot } from "./sessionAuth";
 
 /**
- * Helper to retrieve active user/seller session from browser storage
+ * Helper to retrieve active user/seller session from in-memory session state
  */
 export function getClientSession() {
-  if (typeof window === "undefined") return { token: null, sellerId: null };
-
-  const token =
-    sessionStorage.getItem("ulavan_auth_token") ||
-    localStorage.getItem("ulavan_auth_token") ||
-    sessionStorage.getItem("token") ||
-    localStorage.getItem("token") ||
-    null;
-
-  let sellerId = null;
-  try {
-    const raw =
-      sessionStorage.getItem("ulavan_user") ||
-      sessionStorage.getItem("ulavan_registered_user") ||
-      localStorage.getItem("ulavan_registered_user") ||
-      "";
-    if (raw) {
-      const u = JSON.parse(raw);
-      sellerId = u.id || u.userId || u.sellerId || null;
-    }
-  } catch {
-    // ignore
-  }
-
-  return { token, sellerId };
+  const u = getSessionUserSnapshot();
+  const sellerId = u?.id || u?.userId || u?.sellerId || null;
+  return { token: null, sellerId };
 }
 
 /**
@@ -85,6 +64,7 @@ export async function uploadProductImage(file) {
     const res = await fetch(targetUrl, {
       method: "POST",
       headers,
+      credentials: "same-origin",
       body: formData,
     });
 
@@ -140,6 +120,7 @@ export async function uploadProductCertificate(file) {
     const res = await fetch(targetUrl, {
       method: "POST",
       headers,
+      credentials: "same-origin",
       body: formData,
     });
 

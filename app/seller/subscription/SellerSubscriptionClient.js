@@ -21,7 +21,7 @@ import RenewPlanCard from "@/components/seller/subscription/RenewPlanCard";
 import UnlockCategoryFlow, {
   getUnlockDocRequirements,
 } from "@/components/seller/subscription/UnlockCategoryFlow";
-import { useSessionUser } from "@/services/sessionAuth";
+import { useSessionUser, updateSessionUser } from "@/services/sessionAuth";
 import {
   fetchActiveCategories,
   fetchSellerUnlockedCategories,
@@ -193,7 +193,6 @@ function SellerSubscriptionContent() {
     const matched = dbCategories.find(
       (cat) =>
         cat.name?.trim().toLowerCase() === target ||
-        cat.code?.trim().toLowerCase() === target ||
         cat.id?.trim().toLowerCase() === target
     );
     return matched ? matched.name : "";
@@ -342,40 +341,27 @@ function SellerSubscriptionContent() {
   };
 
   const syncVerifiedUnlockToSession = async (categoryObj) => {
+    updateSessionUser((existing) => {
+      const prevNames = Array.isArray(existing.sellerData?.sellerTypes)
+        ? existing.sellerData.sellerTypes
+        : [];
+      const mergedNames = Array.from(new Set([...prevNames, categoryObj.name]));
+      return {
+        ...existing,
+        isPaid: true,
+        sellerPaid: true,
+        sellerData: {
+          ...(existing.sellerData || {}),
+          sellerTypes: mergedNames,
+          unlockedDocuments: {
+            ...(existing.sellerData?.unlockedDocuments || {}),
+            [categoryObj.name]: uploadedDocs,
+          },
+        },
+      };
+    });
     if (typeof window !== "undefined") {
-      try {
-        const stored =
-          sessionStorage.getItem("ulavan_user") ||
-          sessionStorage.getItem("ulavan_registered_user") ||
-          localStorage.getItem("ulavan_registered_user");
-        if (stored) {
-          const existing = JSON.parse(stored);
-          const prevNames = Array.isArray(existing.sellerData?.sellerTypes)
-            ? existing.sellerData.sellerTypes
-            : [];
-          const mergedNames = Array.from(new Set([...prevNames, categoryObj.name]));
-          const updatedUser = {
-            ...existing,
-            isPaid: true,
-            sellerPaid: true,
-            sellerData: {
-              ...(existing.sellerData || {}),
-              sellerTypes: mergedNames,
-              unlockedDocuments: {
-                ...(existing.sellerData?.unlockedDocuments || {}),
-                [categoryObj.name]: uploadedDocs,
-              },
-            },
-          };
-          sessionStorage.setItem("ulavan_user", JSON.stringify(updatedUser));
-          sessionStorage.setItem("ulavan_registered_user", JSON.stringify(updatedUser));
-          localStorage.setItem("ulavan_registered_user", JSON.stringify(updatedUser));
-        }
-        window.dispatchEvent(new Event("ulavan_session_updated"));
-        window.dispatchEvent(new Event("ulavan_categories_updated"));
-      } catch {
-        // ignore local session cache errors
-      }
+      window.dispatchEvent(new Event("ulavan_categories_updated"));
     }
 
     await updateSellerProfile({

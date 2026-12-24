@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut, ArrowRight } from "lucide-react";
-import { clearAuthCookies } from "@/services/sessionAuth";
+import { logoutSession } from "@/services/sessionAuth";
 
 export default function SellerPreOnboardNav({
   verification = { isOnboarded: false, isPaymentRequested: false },
@@ -24,14 +24,8 @@ export default function SellerPreOnboardNav({
       ? "Check Status"
       : "Get Started";
 
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-      localStorage.removeItem("token");
-      clearAuthCookies();
-    }
+  const handleLogout = async () => {
+    await logoutSession();
     router.push("/login");
   };
 

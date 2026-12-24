@@ -9,10 +9,20 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   // Clear mock seed arrays/objects & legacy localStorage prototype keys
   try {
-    ["sv", "en", "rd", "x_bot", "x_py", "x_nl", "x_ur2", "x_ch2", "x_pk", "x_rc"].forEach(function (k) {
+    [
+      "sv", "en", "rd", "x_bot", "x_py", "x_nl", "x_ur2", "x_ch2", "x_pk", "x_rc",
+      "x_loc", "x_la", "ulavan_rv_helpful_v1", "ulavan_rv_images_v1",
+      "pibi_saved_ids", "pibi_seen_enq_notifs", "ulavan_buyer_cat_max_kg"
+    ].forEach(function (k) {
       localStorage.removeItem(k);
     });
   } catch (e) {}
+
+  var memBuyerState = {};
+  var memHelpfulMap = {};
+  var memRvImagesMap = {};
+  var memPibiSavedIds = [];
+  var memSeenEnqNotifs = {};
 
   CAT.splice(0, CAT.length);
   CD.splice(0, CD.length);
@@ -76,11 +86,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   window.persist = function () {
-    try {
-      ["loc", "la", "rc"].forEach(function (k) {
-        if (S[k] !== undefined) localStorage.setItem("x_" + k, JSON.stringify(S[k]));
-      });
-    } catch (e) {}
+    ["loc", "la", "rc"].forEach(function (k) {
+      if (S[k] !== undefined) memBuyerState[k] = S[k];
+    });
   };
 
   window.save = function () {};
@@ -294,15 +302,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       window.location.assign("/onboarding?role=buyer&step=1");
       return;
     }
-    try {
-      var rawUser = sessionStorage.getItem("ulavan_user");
-      var u = rawUser ? JSON.parse(rawUser) : null;
-      if (u && !u.buyerPaid) {
-        var step = (u.hasBuyerDraft || u.buyerOnboarded) ? 4 : 1;
-        window.location.href = "/onboarding?role=buyer&step=" + step;
-        return;
-      }
-    } catch (e) {}
+    var u = typeof B.getSessionUser === "function" ? B.getSessionUser() : null;
+    if (u && !u.buyerPaid) {
+      var step = (u.hasBuyerDraft || u.buyerOnboarded) ? 4 : 1;
+      window.location.href = "/onboarding?role=buyer&step=" + step;
+      return;
+    }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
 
@@ -355,15 +360,12 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       window.location.assign("/onboarding?role=buyer&step=1");
       return;
     }
-    try {
-      var rawUser = sessionStorage.getItem("ulavan_user");
-      var u = rawUser ? JSON.parse(rawUser) : null;
-      if (u && !u.buyerPaid) {
-        var step = (u.hasBuyerDraft || u.buyerOnboarded) ? 4 : 1;
-        window.location.href = "/onboarding?role=buyer&step=" + step;
-        return;
-      }
-    } catch (e) {}
+    var u = typeof B.getSessionUser === "function" ? B.getSessionUser() : null;
+    if (u && !u.buyerPaid) {
+      var step = (u.hasBuyerDraft || u.buyerOnboarded) ? 4 : 1;
+      window.location.href = "/onboarding?role=buyer&step=" + step;
+      return;
+    }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
     var hasExistingWithSeller = Boolean(
@@ -404,11 +406,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   var getBuyerCategoryMaxKg = function (c) {
     var v = c && (c.maxKg != null ? c.maxKg : c.max_kg);
     if (v != null && Number(v) > 0) return Number(v);
-    try {
-      var map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
-      var fb = (c && c.id && map[c.id] != null) ? map[c.id] : (c && c.name ? map[String(c.name).toLowerCase()] : null);
-      if (fb != null && Number(fb) > 0) return Number(fb);
-    } catch (e) {}
     return null;
   };
 
@@ -422,13 +419,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       return String((c && c.name) || "").trim().toLowerCase() === currentBuyerRole.toLowerCase();
     });
     var currentMaxKg = matchedCat ? getBuyerCategoryMaxKg(matchedCat) : null;
-    if (currentMaxKg == null) {
-      try {
-        var fbMap = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
-        var fbVal = (currentBuyerCatId && fbMap[currentBuyerCatId] != null) ? fbMap[currentBuyerCatId] : fbMap[currentBuyerRole.toLowerCase()];
-        if (fbVal != null && Number(fbVal) > 0) currentMaxKg = Number(fbVal);
-      } catch (e) {}
-    }
     var displayRoleName = (matchedCat && matchedCat.name) || currentBuyerRole;
     if (!currentMaxKg || !qtyKg || qtyKg <= currentMaxKg) {
       return { exceeded: false, currentBuyerRole: displayRoleName, currentMaxKg: currentMaxKg };
@@ -842,12 +832,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
 
     var hdEl = document.getElementById("hd");
-    var isPreOnboardBuyer = false;
-    try {
-      var rawSessionUser = sessionStorage.getItem("ulavan_user");
-      var parsedSessionUser = rawSessionUser ? JSON.parse(rawSessionUser) : null;
-      isPreOnboardBuyer = Boolean(parsedSessionUser && !parsedSessionUser.buyerPaid);
-    } catch (e) {}
+    var parsedSessionUser = typeof B.getSessionUser === "function" ? B.getSessionUser() : null;
+    var isPreOnboardBuyer = Boolean(parsedSessionUser && !parsedSessionUser.buyerPaid);
 
     if (hdEl) {
       hdEl.classList.toggle("pre-onboard-hd", isPreOnboardBuyer);
@@ -1093,45 +1079,29 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   window.__RV_LAST_PID__ = null;
 
   var getHelpfulMap = function () {
-    try {
-      return JSON.parse(localStorage.getItem("ulavan_rv_helpful_v1") || "{}") || {};
-    } catch (e) {
-      return {};
-    }
+    return memHelpfulMap;
   };
 
   var saveHelpfulMap = function (map) {
-    try {
-      localStorage.setItem("ulavan_rv_helpful_v1", JSON.stringify(map || {}));
-    } catch (e) {}
+    memHelpfulMap = map || {};
   };
 
   var getUploadedImagesCache = function () {
-    try {
-      return JSON.parse(localStorage.getItem("ulavan_rv_images_v1") || "{}") || {};
-    } catch (e) {
-      return {};
-    }
+    return memRvImagesMap;
   };
 
   var cacheUploadedImages = function (pid, rating, comment, urls) {
     if (!Array.isArray(urls) || urls.length === 0) return;
-    try {
-      var map = getUploadedImagesCache();
-      var sig = String(pid) + "::" + String(rating) + "::" + String(comment || "").trim().toLowerCase().slice(0, 80);
-      map[sig] = urls.slice(0, 4);
-      localStorage.setItem("ulavan_rv_images_v1", JSON.stringify(map));
-    } catch (e) {}
+    var map = getUploadedImagesCache();
+    var sig = String(pid) + "::" + String(rating) + "::" + String(comment || "").trim().toLowerCase().slice(0, 80);
+    map[sig] = urls.slice(0, 4);
+    memRvImagesMap = map;
   };
 
   var getCachedImagesForReview = function (pid, r) {
-    try {
-      var map = getUploadedImagesCache();
-      var sig = String(pid) + "::" + String(Math.round(Number(r.rating || 5))) + "::" + String(r.comment || "").trim().toLowerCase().slice(0, 80);
-      return Array.isArray(map[sig]) ? map[sig] : [];
-    } catch (e) {
-      return [];
-    }
+    var map = getUploadedImagesCache();
+    var sig = String(pid) + "::" + String(Math.round(Number(r.rating || 5))) + "::" + String(r.comment || "").trim().toLowerCase().slice(0, 80);
+    return Array.isArray(map[sig]) ? map[sig] : [];
   };
 
   var FRONTEND_PREVIEW_UNLOCK_REVIEWS = false;
@@ -1959,22 +1929,20 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   window.__togglePibiLike = function (id, btn) {
-    try {
-      var likes = JSON.parse(localStorage.getItem("pibi_saved_ids") || "[]");
-      var idx = likes.indexOf(id);
-      var nowSaved = idx < 0;
-      if (nowSaved) likes.push(id);
-      else likes.splice(idx, 1);
-      localStorage.setItem("pibi_saved_ids", JSON.stringify(likes));
-      if (btn) {
-        if (nowSaved) btn.classList.add("saved");
-        else btn.classList.remove("saved");
-        var svg = btn.querySelector("svg");
-        if (svg) svg.setAttribute("fill", nowSaved ? "#68B82B" : "none");
-      }
-      toast(nowSaved ? "Saved to favourites" : "Removed from favourites");
-      if (S.page === "saved") render();
-    } catch (e) {}
+    var likes = memPibiSavedIds.slice();
+    var idx = likes.indexOf(id);
+    var nowSaved = idx < 0;
+    if (nowSaved) likes.push(id);
+    else likes.splice(idx, 1);
+    memPibiSavedIds = likes;
+    if (btn) {
+      if (nowSaved) btn.classList.add("saved");
+      else btn.classList.remove("saved");
+      var svg = btn.querySelector("svg");
+      if (svg) svg.setAttribute("fill", nowSaved ? "#68B82B" : "none");
+    }
+    toast(nowSaved ? "Saved to favourites" : "Removed from favourites");
+    if (S.page === "saved") render();
   };
 
   window.__openPibiStaticDetail = function (idx) {
@@ -2023,8 +1991,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
   };
 
   var renderPibiStaticCard = function (item, idx) {
-    var savedIds = [];
-    try { savedIds = JSON.parse(localStorage.getItem("pibi_saved_ids") || "[]"); } catch (e) {}
+    var savedIds = memPibiSavedIds;
     var isSaved = savedIds.indexOf(item.id) >= 0;
     return (
       '<article class="product-card" onclick="window.__openPibiStaticDetail(' + idx + ')" style="cursor:pointer">' +
@@ -3429,14 +3396,11 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       nav();
       var notifsList = S.nl || [];
       window.__markAllNotifsRead = function () {
-        var seenMap = {};
-        try { seenMap = JSON.parse(localStorage.getItem("pibi_seen_enq_notifs") || "{}"); } catch (e) {}
         (notifsList || []).forEach(function (n) {
           n.u = 0;
           var enqId = S.enqIdByProduct && S.enqIdByProduct[n.s];
-          if (enqId) seenMap[enqId] = String(Date.now());
+          if (enqId) memSeenEnqNotifs[enqId] = String(Date.now());
         });
-        try { localStorage.setItem("pibi_seen_enq_notifs", JSON.stringify(seenMap)); } catch (e) {}
         render();
         toast("All notifications marked as read");
       };
@@ -3771,8 +3735,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   var buildNotifications = function (enqs) {
     var list = [];
-    var seenMap = {};
-    try { seenMap = JSON.parse(localStorage.getItem("pibi_seen_enq_notifs") || "{}"); } catch (e) {}
+    var seenMap = memSeenEnqNotifs;
     var enqNotifs = (enqs || [])
       .filter(function (e) {
         var msgs = Array.isArray(e.messages) ? e.messages : [];
@@ -3791,7 +3754,6 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         var isAlreadySeen = (S.page === "enquiries" && S.cp === pid) || seenMap[e.id] === sig;
         if (S.page === "enquiries" && S.cp === pid) {
           seenMap[e.id] = sig;
-          try { localStorage.setItem("pibi_seen_enq_notifs", JSON.stringify(seenMap)); } catch (err) {}
         }
         return {
           a: "Seller responded",
@@ -4044,7 +4006,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
     S.nl = buildNotifications(enqs);
 
-    if (profBundle.profile && (!localStorage.getItem("x_loc") || S.loc[0] === "All India")) {
+    if (profBundle.profile && (!memBuyerState.loc || S.loc[0] === "All India")) {
       var cCity = profBundle.profile.city || profBundle.profile.district;
       if (cCity) {
         S.loc = [cCity, profBundle.profile.district || cCity];

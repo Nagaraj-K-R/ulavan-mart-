@@ -89,19 +89,9 @@ export async function uploadReviewImage(file) {
     const formData = new FormData();
     formData.append("file", file);
 
-    const headers = {};
-    if (typeof window !== "undefined") {
-      const token =
-        sessionStorage.getItem("ulavan_auth_token") ||
-        localStorage.getItem("ulavan_auth_token") ||
-        sessionStorage.getItem("token") ||
-        localStorage.getItem("token");
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-    }
-
     const res = await fetch("/api/v1/marketplace/products/reviews/upload-image", {
       method: "POST",
-      headers,
+      credentials: "same-origin",
       body: formData,
     });
     const json = await res.json().catch(() => null);

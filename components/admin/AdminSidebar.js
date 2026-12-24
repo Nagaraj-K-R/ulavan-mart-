@@ -131,13 +131,20 @@ export default function AdminSidebar({
             </div>
           </div>
 
-          <Link
-            href="/admin/login"
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch("/api/v1/admin/logout", {
+                method: "POST",
+                credentials: "same-origin",
+              }).catch(() => null);
+              window.location.href = "/admin/login";
+            }}
             title="Log out of admin"
             className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition-colors cursor-pointer shrink-0"
           >
             <LogOut className="w-4 h-4" />
-          </Link>
+          </button>
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { clearAuthCookies, syncAuthCookies } from "@/services/sessionAuth";
+import { getSessionUserSnapshot, logoutSession, syncAuthCookies } from "@/services/sessionAuth";
 import {
   LayoutDashboard,
   Package,
@@ -50,14 +50,8 @@ export default function SellerTopNav({
     };
   }, []);
 
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-      localStorage.removeItem("token");
-      clearAuthCookies();
-    }
+  const handleLogout = async () => {
+    await logoutSession();
     setProfileOpen(false);
     router.push("/login");
   };
@@ -70,16 +64,11 @@ export default function SellerTopNav({
         isBuyerReady = Boolean(res.user.buyerPaid);
       }
     } catch {
-      // fallback to session storage
+      // fallback to in-memory session state
     }
-    if (!isBuyerReady && typeof window !== "undefined") {
-      try {
-        const raw = sessionStorage.getItem("ulavan_user");
-        const u = raw ? JSON.parse(raw) : null;
-        isBuyerReady = Boolean(u?.buyerPaid);
-      } catch {
-        // ignore
-      }
+    if (!isBuyerReady) {
+      const u = getSessionUserSnapshot();
+      isBuyerReady = Boolean(u?.buyerPaid);
     }
     if (isBuyerReady) {
       syncAuthCookies({ role: "buyer" });

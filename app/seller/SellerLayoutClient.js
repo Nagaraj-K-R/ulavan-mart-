@@ -5,7 +5,12 @@ import { useRouter, usePathname } from "next/navigation";
 import SellerTopNav from "@/components/seller/layout/SellerTopNav";
 import SellerPreOnboardNav from "@/components/seller/layout/SellerPreOnboardNav";
 import { SellerProvider } from "@/components/seller/layout/SellerContext";
-import { useSessionUser, getSellerVerificationState } from "@/services/sessionAuth";
+import {
+  useSessionUser,
+  getSellerVerificationState,
+  updateSessionUser,
+  logoutSession,
+} from "@/services/sessionAuth";
 import { getDynamicSellerProfile } from "@/services/sellerApi";
 
 function SellerLayoutShell({ children }) {
@@ -21,27 +26,15 @@ function SellerLayoutShell({ children }) {
 
   const fetchVerification = useCallback(async () => {
     try {
-      const token =
-        (typeof window !== "undefined" &&
-          (sessionStorage.getItem("ulavan_auth_token") ||
-            localStorage.getItem("ulavan_auth_token"))) ||
-        "";
-
-      if (!token) {
-        router.replace("/login");
-        return;
-      }
-
       const headers = {
-        Authorization: `Bearer ${token}`,
         "Cache-Control": "no-cache, no-store, must-revalidate",
       };
 
       const [userRes, sellerRes, enqRes, notifRes] = await Promise.all([
-        fetch("/api/user/me", { headers, cache: "no-store" }).catch(() => null),
-        fetch("/api/v1/seller/profile", { headers, cache: "no-store" }).catch(() => null),
-        fetch("/api/v1/seller/enquiries", { headers, cache: "no-store" }).catch(() => null),
-        fetch("/api/v1/seller/notifications", { headers, cache: "no-store" }).catch(() => null),
+        fetch("/api/user/me", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),
+        fetch("/api/v1/seller/profile", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),
+        fetch("/api/v1/seller/enquiries", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),
+        fetch("/api/v1/seller/notifications", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),
       ]);
 
       if (enqRes && enqRes.ok) {
@@ -58,12 +51,7 @@ function SellerLayoutShell({ children }) {
 
       let userData = null;
       if (userRes && userRes.status === 401) {
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("ulavan_auth_token");
-          sessionStorage.removeItem("ulavan_user");
-          localStorage.removeItem("ulavan_auth_token");
-          localStorage.removeItem("ulavan_user");
-        }
+        await logoutSession();
         router.replace("/login");
         return;
       }
@@ -93,15 +81,7 @@ function SellerLayoutShell({ children }) {
           userData?.sellerData?.status ||
           null;
 
-        let existingSession = {};
-        try {
-          const raw = typeof window !== "undefined" ? sessionStorage.getItem("ulavan_user") : "";
-          if (raw) existingSession = JSON.parse(raw);
-        } catch {
-          // ignore
-        }
-
-        const merged = {
+        const updated = updateSessionUser((existingSession) => ({
           ...existingSession,
           ...(userData || {}),
           sellerPaid: Boolean(
@@ -123,18 +103,14 @@ function SellerLayoutShell({ children }) {
           ...(resolvedSellerStatus ? { sellerStatus: resolvedSellerStatus } : {}),
           ...(sellerObj && typeof sellerObj === "object"
             ? {
-              sellerData: {
-                ...(userData?.sellerData || {}),
-                ...sellerObj,
-              },
-            }
+                sellerData: {
+                  ...(userData?.sellerData || {}),
+                  ...sellerObj,
+                },
+              }
             : {}),
-        };
-        setLiveUser(merged);
-        if (typeof window !== "undefined") {
-          sessionStorage.setItem("ulavan_user", JSON.stringify(merged));
-          window.dispatchEvent(new Event("ulavan_session_updated"));
-        }
+        }));
+        setLiveUser(updated);
       }
     } catch {
       // ignore

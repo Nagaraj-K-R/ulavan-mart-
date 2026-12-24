@@ -1,23 +1,17 @@
 /**
  * Ulavan Santhai - Centralized Dynamic API Configuration & Request Helper
- * Connects strictly to the backend API configured in the environment (.env.local).
- * Never hardcodes any IP or port; always driven by process.env.
- * No mock/static fallback data: returns live backend responses only.
+ * Relies on HttpOnly cookies forwarded securely by the Next.js server proxy.
+ * Never reads or stores JWT tokens or DB rows in localStorage/sessionStorage.
  */
 
-// On the client side (browser), using relative "" allows Next.js rewrite/proxy to handle CORS.
-// On the server side, it resolves directly to BACKEND_URL or NEXT_PUBLIC_API_URL.
 export const API_BASE_URL =
   typeof window !== "undefined"
     ? ""
     : (process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
 
 /**
- * Standard dynamic API request wrapper with JWT token injection and zero-cache guarantee.
- * Strictly communicates with backend without returning synthetic/mock fallbacks.
- *
- * @param {string} endpoint - Relative path (e.g. '/api/v1/marketplace/products')
- * @param {object} options - Fetch options (method, headers, body)
+ * Standard dynamic API request wrapper with same-origin HttpOnly cookie credentials
+ * and zero-cache guarantee.
  */
 export async function apiFetch(endpoint, options = {}) {
   const headers = {
@@ -28,42 +22,12 @@ export async function apiFetch(endpoint, options = {}) {
     ...options.headers,
   };
 
-  // Attach session token & seller id if available
-  if (typeof window !== "undefined") {
-    const token =
-      sessionStorage.getItem("ulavan_auth_token") ||
-      localStorage.getItem("ulavan_auth_token") ||
-      sessionStorage.getItem("token") ||
-      localStorage.getItem("token");
-
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-
-    try {
-      const rawUser =
-        sessionStorage.getItem("ulavan_user") ||
-        sessionStorage.getItem("ulavan_registered_user") ||
-        localStorage.getItem("ulavan_registered_user") ||
-        "";
-      if (rawUser) {
-        const u = JSON.parse(rawUser);
-        const sid = u.id || u.userId || u.sellerId;
-        if (sid) {
-          headers["x-seller-id"] = sid;
-          headers["x-user-id"] = sid;
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-
   try {
     const targetUrl = API_BASE_URL ? `${API_BASE_URL}${endpoint}` : endpoint;
     const res = await fetch(targetUrl, {
       ...options,
       headers,
+      credentials: "same-origin",
       cache: "no-store",
     });
 
@@ -77,7 +41,6 @@ export async function apiFetch(endpoint, options = {}) {
       };
     }
 
-    // Backend returned an error response (4xx / 5xx)
     const errData = await res.json().catch(() => null);
     const errorMessage =
       errData?.message ||

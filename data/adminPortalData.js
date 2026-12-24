@@ -134,36 +134,19 @@ export function calculateAdminStats(sellers = [], buyers = [], products = [], ca
   };
 }
 
-// 10. Local Session Management Helpers for Admin
+// 10. In-Memory Session Management Helpers for Admin
 export const ADMIN_STORAGE_KEY = "ulavan_admin_user";
 
+let memoryAdminUser = null;
+
 export function getStoredAdminUser() {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = sessionStorage.getItem(ADMIN_STORAGE_KEY) || localStorage.getItem(ADMIN_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return memoryAdminUser;
 }
 
 export function setStoredAdminUser(userData) {
-  if (typeof window === "undefined") return;
-  try {
-    const json = JSON.stringify(userData);
-    sessionStorage.setItem(ADMIN_STORAGE_KEY, json);
-    localStorage.setItem(ADMIN_STORAGE_KEY, json);
-  } catch {
-    // ignore
-  }
+  memoryAdminUser = userData || null;
 }
 
 export function clearStoredAdminUser() {
-  if (typeof window === "undefined") return;
-  try {
-    sessionStorage.removeItem(ADMIN_STORAGE_KEY);
-    localStorage.removeItem(ADMIN_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+  memoryAdminUser = null;
 }

@@ -1,16 +1,142 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
-const subscribeSession = (callback) => {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("storage", callback);
-  window.addEventListener("ulavan_session_updated", callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener("ulavan_session_updated", callback);
-  };
+export const defaultSessionUser = {
+  name: "",
+  email: "",
+  mobile: "",
+  role: "unassigned",
+  activeRole: "unassigned",
+  isPaid: false,
+  onboarded: false,
+  phoneVerified: false,
+  status: "active",
 };
+
+const listeners = new Set();
+let memorySessionUser = null;
+let lastSerialized = JSON.stringify(defaultSessionUser);
+let inflightHydration = null;
+let legacyPurged = false;
+
+/**
+ * Removes all Ulavan Santhai keys from browser localStorage and sessionStorage
+ * so no database records, tokens, or personal details are exposed in DevTools storage.
+ */
+export function purgeSensitiveBrowserStorage() {
+  if (typeof window === "undefined") return;
+  const shouldRemoveKey = (key) =>
+    key === "token" ||
+    key.startsWith("ulavan_") ||
+    key.startsWith("pibi_");
+
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const k = localStorage.key(i);
+      if (k && shouldRemoveKey(k)) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const k = sessionStorage.key(i);
+      if (k && shouldRemoveKey(k)) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function normalizeSessionPayload(parsed) {
+  if (!parsed || typeof parsed !== "object") {
+    return { ...defaultSessionUser };
+  }
+  return {
+    id: parsed.id || parsed.userId || parsed._id || "",
+    name: parsed.name || defaultSessionUser.name,
+    email: parsed.email || defaultSessionUser.email,
+    mobile: parsed.mobile || defaultSessionUser.mobile,
+    role: parsed.role || "unassigned",
+    activeRole: parsed.activeRole || (parsed.role ? String(parsed.role).toLowerCase() : "unassigned"),
+    isPaid: Boolean(parsed.isPaid || parsed.sellerPaid || parsed.buyerPaid),
+    onboarded: Boolean(parsed.sellerOnboarded || parsed.buyerOnboarded || parsed.onboarded),
+    phoneVerified: Boolean(parsed.phoneVerified || parsed.mobileVerified),
+    buyerPaid: Boolean(parsed.buyerPaid),
+    buyerOnboarded: Boolean(parsed.buyerOnboarded),
+    sellerPaid: Boolean(parsed.sellerPaid),
+    sellerOnboarded: Boolean(parsed.sellerOnboarded),
+    hasSellerDraft: Boolean(parsed.hasSellerDraft),
+    hasBuyerDraft: Boolean(parsed.hasBuyerDraft),
+    sellerStatus:
+      parsed.sellerStatus ||
+      parsed.sellerData?.status ||
+      parsed.sellerData?.verificationStatus ||
+      parsed.sellerData?.approvalStatus ||
+      null,
+    sellerApproved:
+      typeof parsed.sellerApproved === "boolean"
+        ? parsed.sellerApproved
+        : typeof parsed.isSellerApproved === "boolean"
+          ? parsed.isSellerApproved
+          : null,
+    status: parsed.status || "active",
+    subType: parsed.subType || null,
+    sellerData: parsed.sellerData || null,
+    buyerData: parsed.buyerData || null,
+    payment: parsed.payment || null,
+    buyerPayment: parsed.buyerPayment || null,
+    sellerPayment: parsed.sellerPayment || null,
+  };
+}
+
+function emitSessionUpdate() {
+  lastSerialized = JSON.stringify(
+    memorySessionUser ? normalizeSessionPayload(memorySessionUser) : defaultSessionUser
+  );
+  listeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // ignore listener errors
+    }
+  });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("ulavan_session_updated"));
+  }
+}
+
+export function getSessionUserSnapshot() {
+  return memorySessionUser ? normalizeSessionPayload(memorySessionUser) : null;
+}
+
+export function setSessionUser(userData) {
+  purgeSensitiveBrowserStorage();
+  memorySessionUser = userData && typeof userData === "object" ? { ...userData } : null;
+  emitSessionUpdate();
+}
+
+export function updateSessionUser(updater) {
+  purgeSensitiveBrowserStorage();
+  const base = memorySessionUser ? { ...memorySessionUser } : {};
+  const next = typeof updater === "function" ? updater(base) : { ...base, ...(updater || {}) };
+  memorySessionUser = next && typeof next === "object" ? next : null;
+  emitSessionUpdate();
+  return memorySessionUser;
+}
+
+export function clearSessionUser() {
+  memorySessionUser = null;
+  purgeSensitiveBrowserStorage();
+  clearAuthCookies();
+  emitSessionUpdate();
+}
 
 export function syncAuthCookies(userData) {
   if (typeof document === "undefined") return;
@@ -37,82 +163,89 @@ export function clearAuthCookies() {
   }
 }
 
-export const defaultSessionUser = {
-  name: "",
-  username: "",
-  email: "",
-  mobile: "",
-  role: "unassigned",
-  activeRole: "unassigned",
-  isPaid: false,
-  onboarded: false,
-  status: "active",
-};
+export async function hydrateSessionUser({ force = false } = {}) {
+  if (typeof window === "undefined") return null;
+  if (!legacyPurged) {
+    purgeSensitiveBrowserStorage();
+    legacyPurged = true;
+  }
 
-let cachedClientString = null;
-let lastRawStorage = null;
+  if (!force && memorySessionUser) {
+    return memorySessionUser;
+  }
+
+  if (!force && inflightHydration) {
+    return inflightHydration;
+  }
+
+  inflightHydration = (async () => {
+    try {
+      const res = await fetch("/api/user/me", {
+        credentials: "same-origin",
+        cache: "no-store",
+      }).catch(() => null);
+
+      if (!res || res.status === 401) {
+        if (res?.status === 401) {
+          clearSessionUser();
+        }
+        return null;
+      }
+
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        const u = json?.data || json?.user || json || null;
+        if (u && typeof u === "object") {
+          updateSessionUser((existing) => ({
+            ...existing,
+            ...u,
+          }));
+          return memorySessionUser;
+        }
+      }
+    } catch {
+      // ignore network error
+    } finally {
+      inflightHydration = null;
+    }
+    return memorySessionUser;
+  })();
+
+  return inflightHydration;
+}
+
+export async function logoutSession() {
+  clearSessionUser();
+  if (typeof window !== "undefined") {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+    }).catch(() => null);
+  }
+}
+
+const subscribeSession = (callback) => {
+  listeners.add(callback);
+  if (typeof window !== "undefined") {
+    window.addEventListener("ulavan_session_updated", callback);
+  }
+  return () => {
+    listeners.delete(callback);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("ulavan_session_updated", callback);
+    }
+  };
+};
 
 function getClientSnapshot() {
   if (typeof window === "undefined") {
-    return JSON.stringify(defaultSessionUser);
+    return serverSnapshotString;
   }
-
-  try {
-    // Strictly read authoritative backend user object from ulavan_user
-    const raw = sessionStorage.getItem("ulavan_user") || "";
-
-    if (raw === lastRawStorage && cachedClientString !== null) {
-      return cachedClientString;
-    }
-
-    lastRawStorage = raw;
-
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      cachedClientString = JSON.stringify({
-        id: parsed.id || parsed.userId || parsed._id || "",
-        name: parsed.name || parsed.username || defaultSessionUser.name,
-        username: parsed.username || defaultSessionUser.username,
-        email: parsed.email || defaultSessionUser.email,
-        mobile: parsed.mobile || defaultSessionUser.mobile,
-        role: parsed.role || "unassigned",
-        activeRole: parsed.activeRole || (parsed.role ? parsed.role.toLowerCase() : "unassigned"),
-        isPaid: Boolean(parsed.isPaid || parsed.sellerPaid || parsed.buyerPaid),
-        onboarded: Boolean(parsed.sellerOnboarded || parsed.buyerOnboarded || parsed.onboarded),
-        buyerPaid: Boolean(parsed.buyerPaid),
-        buyerOnboarded: Boolean(parsed.buyerOnboarded),
-        sellerPaid: Boolean(parsed.sellerPaid),
-        sellerOnboarded: Boolean(parsed.sellerOnboarded),
-        hasSellerDraft: Boolean(parsed.hasSellerDraft),
-        hasBuyerDraft: Boolean(parsed.hasBuyerDraft),
-        sellerStatus:
-          parsed.sellerStatus ||
-          parsed.sellerData?.status ||
-          parsed.sellerData?.verificationStatus ||
-          parsed.sellerData?.approvalStatus ||
-          null,
-        sellerApproved:
-          typeof parsed.sellerApproved === "boolean"
-            ? parsed.sellerApproved
-            : typeof parsed.isSellerApproved === "boolean"
-              ? parsed.isSellerApproved
-              : null,
-        status: parsed.status || "active",
-        subType: parsed.subType || null,
-        sellerData: parsed.sellerData || null,
-        buyerData: parsed.buyerData || null,
-        payment: parsed.payment || null,
-        buyerPayment: parsed.buyerPayment || null,
-        sellerPayment: parsed.sellerPayment || null,
-      });
-      return cachedClientString;
-    }
-  } catch {
-    // ignore
+  if (!legacyPurged) {
+    purgeSensitiveBrowserStorage();
+    legacyPurged = true;
   }
-
-  cachedClientString = JSON.stringify(defaultSessionUser);
-  return cachedClientString;
+  return lastSerialized;
 }
 
 const serverSnapshotString = JSON.stringify(defaultSessionUser);
@@ -123,7 +256,8 @@ function getServerSnapshot() {
 
 /**
  * useSessionUser hook
- * Provides hydration-safe access to logged-in user credentials from session / local storage.
+ * Provides hydration-safe access to authenticated user state strictly in memory
+ * (re-hydrated from /api/user/me via HttpOnly cookie on refresh, never from localStorage/sessionStorage).
  */
 export function useSessionUser() {
   const authJson = useSyncExternalStore(
@@ -131,6 +265,14 @@ export function useSessionUser() {
     getClientSnapshot,
     getServerSnapshot
   );
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && !memorySessionUser) {
+      if (document.cookie.includes("ulavan_session=1")) {
+        hydrateSessionUser().catch(() => null);
+      }
+    }
+  }, []);
 
   try {
     return JSON.parse(authJson);
@@ -175,7 +317,6 @@ export function getSellerVerificationState(user) {
       norm === "pending_review"
   );
 
-  // Seller has not yet submitted onboarding Steps 1-3 for verification
   if (!hasSubmittedApplication) {
     const hasDraft = Boolean(user?.hasSellerDraft || norm === "payment_pending");
     return {
@@ -216,7 +357,6 @@ export function getSellerVerificationState(user) {
     };
   }
 
-  // Submitted and waiting for Admin verification BEFORE payment
   return {
     isOnboarded: true,
     isApproved: false,
@@ -228,5 +368,3 @@ export function getSellerVerificationState(user) {
     rawStatus: rawStatus || "Pending Review",
   };
 }
-
-

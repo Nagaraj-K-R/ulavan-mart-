@@ -11,14 +11,17 @@ import FormSelect from "@/components/forms/FormSelect";
 import DocumentUploader from "@/components/forms/DocumentUploader";
 import {
   submitApplication,
-  saveRole,
-  saveBuyerProfile,
-  saveSellerProfile,
   fetchOnboardingDraft,
   getApplicationStatus,
 } from "@/services/onboardingApi";
 import { fetchCurrentUserProfile, fetchLiveMembershipPlans } from "@/services/paymentApi";
-import { useSessionUser } from "@/services/sessionAuth";
+import {
+  useSessionUser,
+  setSessionUser,
+  updateSessionUser,
+  getSessionUserSnapshot,
+  logoutSession,
+} from "@/services/sessionAuth";
 import PaymentView from "@/components/onboarding/PaymentView";
 import BrandLogo from "@/components/ui/BrandLogo";
 import { getSellerCategories, getBuyerCategories } from "@/services/categoryStorage";
@@ -57,6 +60,39 @@ const COMMON_CROPS = [
   "Paddy / Rice", "Banana", "Mango", "Tomato", "Onion", "Coconut",
   "Turmeric", "Millets", "Groundnut", "Sugarcane", "Spices", "Vegetables", "Flowers"
 ];
+
+let onboardingMemoryStore = {
+  latestAppId: "",
+  latestPaymentId: "",
+  paymentReceipts: {},
+  drafts: {},
+};
+
+const getPaymentReceiptMemory = (roleKey) => onboardingMemoryStore.paymentReceipts[roleKey] || null;
+const setPaymentReceiptMemory = (roleKey, payload) => {
+  onboardingMemoryStore.paymentReceipts[roleKey] = payload;
+};
+const getLatestAppIdMemory = () => onboardingMemoryStore.latestAppId;
+const setLatestAppIdMemory = (id) => {
+  onboardingMemoryStore.latestAppId = id || "";
+};
+const getLatestPaymentIdMemory = () => onboardingMemoryStore.latestPaymentId;
+const setLatestPaymentIdMemory = (id) => {
+  onboardingMemoryStore.latestPaymentId = id || "";
+};
+const getOnboardingDraftMemory = (roleKey, userId) => {
+  if (!userId) return null;
+  const entry = onboardingMemoryStore.drafts[`${roleKey}_${userId}`];
+  return entry && entry.userId === userId ? entry : null;
+};
+const setOnboardingDraftMemory = (roleKey, userId, payload) => {
+  if (!userId) return;
+  onboardingMemoryStore.drafts[`${roleKey}_${userId}`] = payload;
+};
+const clearOnboardingDraftMemory = (roleKey, userId) => {
+  if (!userId) return;
+  delete onboardingMemoryStore.drafts[`${roleKey}_${userId}`];
+};
 
 const createInitialBuyerData = () => ({
   // Common location & identity
@@ -306,11 +342,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const [currentStep, setCurrentStep] = useState(() => {
     if (isUnlockMode) return stepParam === 4 ? 4 : 2;
     const activeRoleKey = roleParam === "seller" ? "seller" : "buyer";
-    if (
-      typeof window !== "undefined" &&
-      (sessionStorage.getItem(`ulavan_${activeRoleKey}_payment_result`) ||
-        (activeRoleKey === "seller" && sessionStorage.getItem("ulavan_seller_payment_result")))
-    ) {
+    if (getPaymentReceiptMemory(activeRoleKey)) {
       return 5;
     }
     return stepParam >= 1 && stepParam <= 5 ? stepParam : 1;
@@ -338,16 +370,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   );
   const [showMultiRoleModal, setShowMultiRoleModal] = useState(false);
   const [paymentResult, setPaymentResult] = useState(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const activeRoleKey = roleParam === "seller" ? "seller" : "buyer";
-      const raw =
-        sessionStorage.getItem(`ulavan_${activeRoleKey}_payment_result`) ||
-        (activeRoleKey === "seller" ? sessionStorage.getItem("ulavan_seller_payment_result") : null);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+    const activeRoleKey = roleParam === "seller" ? "seller" : "buyer";
+    return getPaymentReceiptMemory(activeRoleKey);
   });
 
   const hasSellerRole = (type) => selectedSellerTypes.includes(type);
@@ -391,7 +415,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             const cleanPrev = prev.trim().toLowerCase();
             return (
               String(c.name || "").trim().toLowerCase() === cleanPrev ||
-              String(c.code || "").trim().toLowerCase() === cleanPrev ||
               String(c.id || "").trim().toLowerCase() === cleanPrev
             );
           });
@@ -423,17 +446,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const baseBuyerOptions = [];
   const seenBuyerValues = new Set();
   for (const c of dbActiveBuyerCats) {
-    const codeMatch = BUYER_TYPES.find(
-      (t) => t.toLowerCase() === String(c.code || "").trim().toLowerCase()
-    );
-    const val = c.name || c.code || codeMatch;
-    const normVal = String(val || "").trim().toLowerCase();
+    const val = c.name || "";
+    const normVal = String(val).trim().toLowerCase();
     if (!normVal || seenBuyerValues.has(normVal)) continue;
     seenBuyerValues.add(normVal);
     baseBuyerOptions.push({
       id: c.id || val,
       value: val,
-      label: c.name || c.code,
+      label: c.name,
       description: c.description || "",
     });
   }
@@ -472,13 +492,12 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     : [];
 
   const selectedSellerCategoryObj = dynamicSellerCats.find(
-    (c) => (c.code || c.name) === activeCustomSellerType || c.name === activeCustomSellerType
+    (c) => c.id === activeCustomSellerType || c.name === activeCustomSellerType
   );
   const normalizedBuyerTypeKey = String(buyerType || "").trim().toLowerCase();
   const selectedBuyerCategoryObj = dynamicBuyerCats.find(
     (c) =>
       String(c.name || "").trim().toLowerCase() === normalizedBuyerTypeKey ||
-      String(c.code || "").trim().toLowerCase() === normalizedBuyerTypeKey ||
       String(c.id || "").trim().toLowerCase() === normalizedBuyerTypeKey
   );
   const showBuyerBusinessNameField = Boolean(
@@ -535,6 +554,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     applicationId: "",
     submittedAt: "",
     categoryRequest: null,
+    resolvedCategoryMapping: null,
+    connectedCategories: [],
     refreshing: false,
   });
   const [buyerApprovalInfo, setBuyerApprovalInfo] = useState({
@@ -576,15 +597,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     const hydrateOnboarding = async () => {
       if (active) setIsHydratingDraft(true);
       try {
-        let sessionObj = {};
-        if (typeof window !== "undefined") {
-          try {
-            const raw = sessionStorage.getItem("ulavan_user");
-            if (raw) sessionObj = JSON.parse(raw);
-          } catch {
-            // ignore
-          }
-        }
+        const sessionObj = getSessionUserSnapshot() || {};
 
         const [userRes, draftRes] = await Promise.all([
           fetchCurrentUserProfile().catch(() => null),
@@ -595,50 +608,46 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
         const backendUser = userRes?.success && userRes.user ? userRes.user : {};
         const backendDraft = draftRes?.success && draftRes.data ? draftRes.data : {};
-        const hasSavedBuyerReceipt =
-          typeof window !== "undefined" && Boolean(sessionStorage.getItem("ulavan_buyer_payment_result"));
+        const hasSavedBuyerReceipt = Boolean(getPaymentReceiptMemory("buyer"));
         const isPaidBuyer = Boolean(
           (userRes?.success && userRes.user ? userRes.user.buyerPaid : false) ||
           sessionObj?.buyerPaid ||
           hasSavedBuyerReceipt
         );
         if (role === "buyer" && isPaidBuyer && modeParam !== "edit") {
-          try {
-            const mergedSession = {
-              ...sessionObj,
-              ...(backendUser || {}),
-              buyerPaid: true,
-              buyerOnboarded: true,
-            };
-            sessionStorage.setItem("ulavan_user", JSON.stringify(mergedSession));
-            const savedBuyerReceiptRaw = sessionStorage.getItem("ulavan_buyer_payment_result");
-            if (savedBuyerReceiptRaw) {
-              setPaymentResult(JSON.parse(savedBuyerReceiptRaw));
-            } else {
-              const pRec = sessionObj?.buyerPayment || sessionObj?.payment || {};
-              setPaymentResult({
-                transactionId: pRec.transactionId || sessionStorage.getItem("ulavan_latest_payment_id") || "PAID",
-                gatewayReference: pRec.gatewayReference || "",
-                invoiceNumber: pRec.invoiceNumber || sessionStorage.getItem("ulavan_latest_payment_id") || "",
-                paymentStatus: "SUCCESS",
-                paymentDate: pRec.paymentDate
-                  ? new Date(pRec.paymentDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
-                  : "Completed",
-                planStartDate: pRec.planStartDate || "",
-                planEndDate: pRec.planEndDate || "",
-                renewalDueDate: pRec.renewalDueDate || "",
-                role: `Buyer (${sessionObj?.subType || "Buyer"})`,
-                planName: "Buyer Access Plan (10 Verified Sellers)",
-                baseAmount: pRec.baseAmount ?? pRec.amount ?? livePlanPrices.buyerAnnual,
-                addonAmount: pRec.addonAmount ?? 0,
-                totalAmount: pRec.totalAmount ?? pRec.amount ?? livePlanPrices.buyerAnnual,
-                paymentMethod: pRec.paymentMethod || "Razorpay Gateway",
-                applicationId: backendDraft?.applicationId || "",
-              });
-            }
+          setSessionUser({
+            ...sessionObj,
+            ...(backendUser || {}),
+            buyerPaid: true,
+            buyerOnboarded: true,
+          });
+          const savedBuyerReceipt = getPaymentReceiptMemory("buyer");
+          if (savedBuyerReceipt) {
+            setPaymentResult(savedBuyerReceipt);
+          } else {
+            const pRec = sessionObj?.buyerPayment || sessionObj?.payment || {};
+            setPaymentResult({
+              transactionId: pRec.transactionId || getLatestPaymentIdMemory() || "PAID",
+              gatewayReference: pRec.gatewayReference || "",
+              invoiceNumber: pRec.invoiceNumber || getLatestPaymentIdMemory() || "",
+              paymentStatus: "SUCCESS",
+              paymentDate: pRec.paymentDate
+                ? new Date(pRec.paymentDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+                : "Completed",
+              planStartDate: pRec.planStartDate || "",
+              planEndDate: pRec.planEndDate || "",
+              renewalDueDate: pRec.renewalDueDate || "",
+              role: `Buyer (${sessionObj?.subType || "Buyer"})`,
+              planName: "Buyer Access Plan (10 Verified Sellers)",
+              baseAmount: pRec.baseAmount ?? pRec.amount ?? livePlanPrices.buyerAnnual,
+              addonAmount: pRec.addonAmount ?? 0,
+              totalAmount: pRec.totalAmount ?? pRec.amount ?? livePlanPrices.buyerAnnual,
+              paymentMethod: pRec.paymentMethod || "Razorpay Gateway",
+              applicationId: backendDraft?.applicationId || "",
+            });
+          }
+          if (typeof window !== "undefined") {
             window.history.replaceState(null, "", "/onboarding?role=buyer&step=5");
-          } catch {
-            // ignore storage errors
           }
           setCurrentStep(5);
         }
@@ -653,9 +662,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             : Boolean(sessionObj?.buyerOnboarded);
 
         if (role === "buyer" && !isUnlockMode && !isPaidBuyer) {
-          const buyerAppId =
-            backendDraft?.applicationId ||
-            (typeof window !== "undefined" ? sessionStorage.getItem("ulavan_latest_app_id") || "" : "");
+          const buyerAppId = backendDraft?.applicationId || getLatestAppIdMemory() || "";
           const appStatusRes =
             isOnboardedBuyer && buyerAppId
               ? await getApplicationStatus(buyerAppId).catch(() => null)
@@ -696,19 +703,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             if (isApprovedBuyer) {
               setCurrentStep(stepParam === 4 ? 4 : 5);
             } else if (isOnboardedBuyer) {
-              try {
-                const mergedSession = {
-                  ...sessionObj,
-                  ...(backendUser || {}),
-                  buyerOnboarded: true,
-                  buyerPaid: false,
-                };
-                sessionStorage.setItem("ulavan_user", JSON.stringify(mergedSession));
-                if (buyerAppId) {
-                  sessionStorage.setItem("ulavan_latest_app_id", buyerAppId);
-                }
-              } catch {
-                // ignore storage errors
+              setSessionUser({
+                ...sessionObj,
+                ...(backendUser || {}),
+                buyerOnboarded: true,
+                buyerPaid: false,
+              });
+              if (buyerAppId) {
+                setLatestAppIdMemory(buyerAppId);
               }
               setCurrentStep(4);
             } else if (stepParam >= 4) {
@@ -717,23 +719,19 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           }
         }
 
-        const hasSavedSellerReceipt =
-          typeof window !== "undefined" && Boolean(sessionStorage.getItem("ulavan_seller_payment_result"));
-        const isPaidSeller = Boolean(
-          (userRes?.success && userRes.user ? userRes.user.sellerPaid : false) ||
-          sessionObj?.sellerPaid ||
-          hasSavedSellerReceipt
-        );
-        const isApprovedSeller = Boolean(
-          (userRes?.success && userRes.user ? userRes.user.sellerApproved : false) ||
-          sessionObj?.sellerApproved ||
-          hasSavedSellerReceipt
-        );
-        const isOnboardedSeller = Boolean(
-          (userRes?.success && userRes.user ? userRes.user.sellerOnboarded : false) ||
-          sessionObj?.sellerOnboarded ||
-          hasSavedSellerReceipt
-        );
+        const hasSavedSellerReceipt = Boolean(getPaymentReceiptMemory("seller"));
+        const isPaidSeller =
+          userRes?.success && userRes.user
+            ? Boolean(userRes.user.sellerPaid)
+            : Boolean(sessionObj?.sellerPaid || hasSavedSellerReceipt);
+        const isApprovedSeller =
+          userRes?.success && userRes.user
+            ? Boolean(userRes.user.sellerApproved)
+            : Boolean(sessionObj?.sellerApproved || hasSavedSellerReceipt);
+        const isOnboardedSeller =
+          userRes?.success && userRes.user
+            ? Boolean(userRes.user.sellerOnboarded)
+            : Boolean(sessionObj?.sellerOnboarded || hasSavedSellerReceipt);
         const rawSellerStatus = String(
           userRes?.user?.sellerStatus || sessionObj?.sellerStatus || ""
         )
@@ -752,51 +750,43 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             comments: "",
             applicationId: sellerAppId,
             submittedAt: "",
+            resolvedCategoryMapping: backendDraft?.resolvedCategoryMapping || null,
             refreshing: false,
           });
-          try {
-            const mergedSession = {
-              ...sessionObj,
-              ...(backendUser || {}),
-              sellerPaid: true,
-              sellerOnboarded: true,
-            };
-            sessionStorage.setItem("ulavan_user", JSON.stringify(mergedSession));
-            if (sellerAppId) {
-              sessionStorage.setItem("ulavan_latest_app_id", sellerAppId);
-            }
-          } catch {
-            // ignore storage errors
+          setSessionUser({
+            ...sessionObj,
+            ...(backendUser || {}),
+            sellerPaid: true,
+            sellerOnboarded: true,
+          });
+          if (sellerAppId) {
+            setLatestAppIdMemory(sellerAppId);
           }
           // Stay on the same onboarding payment receipt page after refresh (no auto-redirect)
-          try {
-            const savedReceiptRaw = sessionStorage.getItem("ulavan_seller_payment_result");
-            if (savedReceiptRaw) {
-              setPaymentResult(JSON.parse(savedReceiptRaw));
-            } else {
-              const pRec = sessionObj?.sellerPayment || sessionObj?.payment || {};
-              setPaymentResult({
-                transactionId: pRec.transactionId || sessionStorage.getItem("ulavan_latest_payment_id") || "PAID",
-                gatewayReference: pRec.gatewayReference || "",
-                invoiceNumber: pRec.invoiceNumber || sessionStorage.getItem("ulavan_latest_payment_id") || "",
-                paymentStatus: "SUCCESS",
-                paymentDate: pRec.paymentDate
-                  ? new Date(pRec.paymentDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
-                  : "Completed",
-                planStartDate: pRec.planStartDate || "",
-                planEndDate: pRec.planEndDate || "",
-                renewalDueDate: pRec.renewalDueDate || "",
-                role: `Seller (${sessionObj?.subType || "Seller"})`,
-                planName: "Seller Monthly Plan",
-                baseAmount: pRec.baseAmount ?? pRec.amount ?? livePlanPrices.sellerAnnual,
-                addonAmount: pRec.addonAmount ?? 0,
-                totalAmount: pRec.totalAmount ?? pRec.amount ?? livePlanPrices.sellerAnnual,
-                paymentMethod: pRec.paymentMethod || "Razorpay Gateway",
-                applicationId: sellerAppId,
-              });
-            }
-          } catch {
-            // ignore storage errors
+          const savedSellerReceipt = getPaymentReceiptMemory("seller");
+          if (savedSellerReceipt) {
+            setPaymentResult(savedSellerReceipt);
+          } else {
+            const pRec = sessionObj?.sellerPayment || sessionObj?.payment || {};
+            setPaymentResult({
+              transactionId: pRec.transactionId || getLatestPaymentIdMemory() || "PAID",
+              gatewayReference: pRec.gatewayReference || "",
+              invoiceNumber: pRec.invoiceNumber || getLatestPaymentIdMemory() || "",
+              paymentStatus: "SUCCESS",
+              paymentDate: pRec.paymentDate
+                ? new Date(pRec.paymentDate).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+                : "Completed",
+              planStartDate: pRec.planStartDate || "",
+              planEndDate: pRec.planEndDate || "",
+              renewalDueDate: pRec.renewalDueDate || "",
+              role: `Seller (${sessionObj?.subType || "Seller"})`,
+              planName: "Seller Monthly Plan",
+              baseAmount: pRec.baseAmount ?? pRec.amount ?? livePlanPrices.sellerAnnual,
+              addonAmount: pRec.addonAmount ?? 0,
+              totalAmount: pRec.totalAmount ?? pRec.amount ?? livePlanPrices.sellerAnnual,
+              paymentMethod: pRec.paymentMethod || "Razorpay Gateway",
+              applicationId: sellerAppId,
+            });
           }
           setCurrentStep(5);
           if (typeof window !== "undefined") {
@@ -805,9 +795,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         }
 
         if (role === "seller" && !isUnlockMode && !isPaidSeller) {
-          const sellerAppId =
-            backendDraft?.applicationId ||
-            (typeof window !== "undefined" ? sessionStorage.getItem("ulavan_latest_app_id") || "" : "");
+          const sellerAppId = backendDraft?.applicationId || getLatestAppIdMemory() || "";
           const appStatusRes =
             isOnboardedSeller && sellerAppId
               ? await getApplicationStatus(sellerAppId).catch(() => null)
@@ -827,28 +815,74 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             applicationId: appStatusData?.applicationId || sellerAppId || "",
             submittedAt: appStatusData?.submissionDate || "",
             categoryRequest: appStatusData?.categoryRequest || backendDraft?.categoryRequest || null,
+            resolvedCategoryMapping:
+              appStatusData?.resolvedCategoryMapping || backendDraft?.resolvedCategoryMapping || null,
+            connectedCategories:
+              appStatusData?.connectedCategories ||
+              backendDraft?.sellerData?.connectedCategories ||
+              [],
             refreshing: false,
           });
 
-          if (modeParam !== "edit") {
+          const hydratedSellerStatus = String(
+            appStatusData?.sellerStatus ||
+              userRes?.user?.sellerStatus ||
+              sessionObj?.sellerStatus ||
+              ""
+          )
+            .trim()
+            .toLowerCase();
+          const isHydratedDetailsRequired = hydratedSellerStatus === "details required";
+
+          if (
+            Array.isArray(appStatusData?.connectedCategories) &&
+            appStatusData.connectedCategories.length > 0
+          ) {
+            const syncedNames = appStatusData.connectedCategories.map((c) => c.name).filter(Boolean);
+            if (syncedNames.length > 0) {
+              setSelectedSellerTypes(syncedNames);
+              setSellerType(syncedNames[0]);
+            }
+            try {
+              const freshCats = await fetchActiveCategories("seller");
+              if (Array.isArray(freshCats) && freshCats.length > 0) {
+                setDynamicSellerCats(freshCats);
+              }
+            } catch {
+              // ignore
+            }
+          }
+
+          if (isHydratedDetailsRequired) {
+            const nextDetailsStep = stepParam === 3 && modeParam === "edit" ? 3 : 2;
+            setCurrentStep(nextDetailsStep);
+            if (
+              typeof window !== "undefined" &&
+              (stepParam !== nextDetailsStep || modeParam !== "edit")
+            ) {
+              window.history.replaceState(
+                null,
+                "",
+                `/onboarding?role=seller&step=${nextDetailsStep}&mode=edit`
+              );
+            }
+          } else if (modeParam !== "edit") {
             if (isApprovedSeller) {
               setCurrentStep(stepParam === 4 ? 4 : 5);
             } else if (isOnboardedSeller) {
-              try {
-                const mergedSession = {
-                  ...sessionObj,
-                  ...(backendUser || {}),
-                  sellerOnboarded: true,
-                  sellerPaid: false,
-                };
-                sessionStorage.setItem("ulavan_user", JSON.stringify(mergedSession));
-                if (sellerAppId) {
-                  sessionStorage.setItem("ulavan_latest_app_id", sellerAppId);
-                }
-              } catch {
-                // ignore storage errors
+              setSessionUser({
+                ...sessionObj,
+                ...(backendUser || {}),
+                sellerOnboarded: true,
+                sellerPaid: false,
+              });
+              if (sellerAppId) {
+                setLatestAppIdMemory(sellerAppId);
               }
               setCurrentStep(4);
+              if (typeof window !== "undefined" && stepParam !== 4) {
+                window.history.replaceState(null, "", "/onboarding?role=seller&step=4");
+              }
             } else if (stepParam >= 4) {
               setCurrentStep(1);
             }
@@ -862,29 +896,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           sessionObj?.userId ||
           "";
 
-        let draftObj = null;
-        if (typeof window !== "undefined") {
-          try {
-            // Remove legacy un-scoped draft keys so previous users' localStorage data never leaks
-            localStorage.removeItem(`ulavan_onboarding_draft_${role}`);
-            sessionStorage.removeItem(`ulavan_onboarding_draft_${role}`);
-
-            if (activeUserId) {
-              const scopedDraftKey = `ulavan_onboarding_draft_${role}_${activeUserId}`;
-              const rawDraft =
-                localStorage.getItem(scopedDraftKey) ||
-                sessionStorage.getItem(scopedDraftKey);
-              if (rawDraft) {
-                const parsed = JSON.parse(rawDraft);
-                if (parsed && parsed.userId === activeUserId) {
-                  draftObj = parsed;
-                }
-              }
-            }
-          } catch {
-            // ignore
-          }
-        }
+        const draftObj = getOnboardingDraftMemory(role, activeUserId);
 
         if (typeof backendDraft?.payableAmount === "number" && backendDraft.payableAmount > 0) {
           setBackendPayableAmount(backendDraft.payableAmount);
@@ -892,8 +904,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           setBackendPayableAmount(null);
         }
 
-        if (backendDraft?.applicationId && typeof window !== "undefined") {
-          sessionStorage.setItem("ulavan_latest_app_id", backendDraft.applicationId);
+        if (backendDraft?.applicationId) {
+          setLatestAppIdMemory(backendDraft.applicationId);
         }
 
         const pickNonEmpty = (obj) => {
@@ -912,31 +924,20 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             submitAppId;
           const isOtherBuyer = String(buyerType || "").trim().toLowerCase() === "other";
 
-          if (typeof window !== "undefined") {
-            try {
-              const rawUser = sessionStorage.getItem("ulavan_user");
-              const existingUser = rawUser ? JSON.parse(rawUser) : (userAuth || {});
-              const updatedBuyerSession = {
-                ...existingUser,
-                role: "Buyer",
-                activeRole: "buyer",
-                subType: buyerType,
-                buyerOnboarded: true,
-                buyerApproved: false,
-                buyerPaid: false,
-                buyerStatus: "PENDING_REVIEW",
-              };
-              sessionStorage.setItem("ulavan_user", JSON.stringify(updatedBuyerSession));
-              sessionStorage.setItem("ulavan_latest_app_id", finalAppId);
-              const activeUserId = existingUser?.id || existingUser?.userId || "";
-              if (activeUserId) {
-                localStorage.removeItem(`ulavan_onboarding_draft_buyer_${activeUserId}`);
-                sessionStorage.removeItem(`ulavan_onboarding_draft_buyer_${activeUserId}`);
-              }
-            } catch {
-              // ignore storage errors
-            }
-          }
+          const existingUser = getSessionUserSnapshot() || userAuth || {};
+          updateSessionUser({
+            ...existingUser,
+            role: "Buyer",
+            activeRole: "buyer",
+            subType: buyerType,
+            buyerOnboarded: true,
+            buyerApproved: false,
+            buyerPaid: false,
+            buyerStatus: "PENDING_REVIEW",
+          });
+          setLatestAppIdMemory(finalAppId);
+          const activeUserId = existingUser?.id || existingUser?.userId || "";
+          clearOnboardingDraftMemory("buyer", activeUserId);
 
           setBuyerApprovalInfo({
             onboarded: true,
@@ -1061,7 +1062,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         const key = String(type || "").trim().toLowerCase();
         return (
           String(c.name || "").trim().toLowerCase() === key ||
-          String(c.code || "").trim().toLowerCase() === key ||
           String(c.id || "").trim().toLowerCase() === key
         );
       });
@@ -1134,14 +1134,18 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     for (const cat of dynamicSellerCats) {
       const matches =
         selectedSet.has(String(cat.name || "").toLowerCase()) ||
-        selectedSet.has(String(cat.code || "").toLowerCase()) ||
         selectedSet.has(String(cat.id || "").toLowerCase());
       if (matches && Array.isArray(cat.requiredDocuments)) {
         cat.requiredDocuments.forEach(addEntry);
       }
     }
-    // Aadhaar / Government ID Proof is always mandatory for Sellers (including "Other" category)
-    map.set("ID_PROOF", true);
+    // Initial "Other" classification requests do NOT require any documents until Admin configures the category & requirements
+    const isOnlyOtherSeller =
+      selectedSellerTypes.length > 0 &&
+      selectedSellerTypes.every((t) => String(t || "").trim().toLowerCase() === "other");
+    if (!isOnlyOtherSeller) {
+      map.set("ID_PROOF", true);
+    }
     return map;
   }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes]);
 
@@ -1152,9 +1156,31 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const needBankPassbook = false;
   const needFssaiCert = activeDocRulesMap.has("FSSAI_LICENSE");
   const needGstCert = activeDocRulesMap.has("GST_CERTIFICATE");
+  const normSellerApprovalStatus = String(sellerApprovalInfo.status || "").trim().toLowerCase();
+  const otherStage2Phase = String(
+    sellerApprovalInfo.resolvedCategoryMapping?.stage || ""
+  )
+    .trim()
+    .toUpperCase();
+  const isOtherStage2Flow = Boolean(
+    role === "seller" &&
+      !isUnlockMode &&
+      (normSellerApprovalStatus === "details required" ||
+        otherStage2Phase === "AWAITING_SELLER_DETAILS" ||
+        otherStage2Phase === "STAGE_2_SUBMITTED" ||
+        otherStage2Phase === "FINAL_APPROVED")
+  );
+
+  const isSellerDetailsRequiredEarly =
+    role === "seller" && normSellerApprovalStatus === "details required";
+
   const hasRequiredDocuments = activeDocRulesMap.size > 0 || (role === "seller" && needBankPassbook);
   const effectiveCurrentStep =
-    currentStep === 2 && !isUnlockMode && !hasRequiredDocuments ? 3 : currentStep;
+    !isUnlockMode && isSellerDetailsRequiredEarly && currentStep === 4
+      ? 2
+      : currentStep === 2 && !isUnlockMode && !hasRequiredDocuments && !isOtherStage2Flow
+        ? 3
+        : currentStep;
 
   // Any custom document types configured by Admin beyond the built-in ones
   const customRequiredDocs = useMemo(() => {
@@ -1189,7 +1215,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     for (const cat of dynamicSellerCats) {
       const matches =
         selectedSet.has(String(cat.name || "").toLowerCase()) ||
-        selectedSet.has(String(cat.code || "").toLowerCase()) ||
         selectedSet.has(String(cat.id || "").toLowerCase());
       if (matches && Array.isArray(cat.onboardingSchema)) {
         for (const f of cat.onboardingSchema) {
@@ -1283,7 +1308,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         subtitle: `₹${(Math.max(1, selectedSellerTypes.length) * 365).toLocaleString("en-IN")} Fee`,
       },
     ]
-    : hasRequiredDocuments
+    : isOtherStage2Flow || hasRequiredDocuments
       ? rawRoleSteps
       : rawRoleSteps.filter((st) => st.id !== 2);
 
@@ -1464,9 +1489,33 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     scrollToTop();
   };
 
-  // Step 2 Validation (strictly enforces only documents Admin marked as Required)
+  // Step 2 Validation (strictly enforces only documents & Stage 2 compliance fields Admin configured)
   const handleNextFromStep2 = () => {
     setFormError("");
+
+    if (isOtherStage2Flow && dynamicOnboardingFields.length > 0) {
+      for (const field of dynamicOnboardingFields) {
+        const val = sellerData.onboardingDetails?.[field.key];
+        const isGstinFollowUp =
+          String(field.followUpKey || "").toLowerCase().includes("gst") ||
+          String(field.followUpLabel || "").toLowerCase().includes("gst");
+        if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
+          setFormError(`Please fill in required field: ${field.label}.`);
+          return;
+        }
+        if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
+          const fVal = String(sellerData.onboardingDetails?.[field.followUpKey] || "").trim();
+          if (isGstinFollowUp && !/^[A-Z0-9]{15}$/i.test(fVal)) {
+            setFormError("Please enter a valid 15-character GSTIN.");
+            return;
+          }
+          if (field?.required && !fVal) {
+            setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
+            return;
+          }
+        }
+      }
+    }
 
     const requiredErrorMessages = {
       LAND_PROOF: "Please upload your Patta / Chitta document to continue.",
@@ -1541,14 +1590,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         selectedSellerTypes.length > 0 ? selectedSellerTypes : [sellerType || "Farmer"];
       const sellerTypesLabel = resolvedSellerTypes.join(", ");
 
-      // 1. Save local draft & session user scoped strictly to the authenticated userId
-      if (typeof window !== "undefined") {
-        const rawUser = sessionStorage.getItem("ulavan_user");
-        const existingUser = rawUser ? JSON.parse(rawUser) : (userAuth || {});
+      // 1. Save in-memory draft & session user scoped strictly to the authenticated userId
+      {
+        const existingUser = getSessionUserSnapshot() || userAuth || {};
         const activeUserId = existingUser?.id || existingUser?.userId || userAuth?.id || "";
-        const draftKey = activeUserId
-          ? `ulavan_onboarding_draft_${role}_${activeUserId}`
-          : `ulavan_onboarding_draft_${role}`;
         const draftPayload =
           role === "seller"
             ? {
@@ -1563,38 +1608,27 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               buyerData,
               uploadedDocs,
             };
-        try {
-          localStorage.removeItem(`ulavan_onboarding_draft_${role}`);
-          sessionStorage.removeItem(`ulavan_onboarding_draft_${role}`);
-          if (activeUserId) {
-            localStorage.setItem(draftKey, JSON.stringify(draftPayload));
-            sessionStorage.setItem(draftKey, JSON.stringify(draftPayload));
-          }
-
-          const updatedDraftUser = {
-            ...existingUser,
-            ...(role === "seller"
-              ? {
-                sellerData: {
-                  ...(existingUser.sellerData || {}),
-                  ...resolvedSellerData,
-                  sellerType: resolvedSellerTypes[0],
-                  sellerTypes: resolvedSellerTypes,
-                },
-              }
-              : {
-                buyerData: {
-                  ...(existingUser.buyerData || {}),
-                  ...buyerData,
-                  buyerType,
-                },
-              }),
-            documents: uploadedDocs,
-          };
-          sessionStorage.setItem("ulavan_user", JSON.stringify(updatedDraftUser));
-        } catch {
-          // ignore storage errors
-        }
+        setOnboardingDraftMemory(role, activeUserId, draftPayload);
+        updateSessionUser({
+          ...existingUser,
+          ...(role === "seller"
+            ? {
+              sellerData: {
+                ...(existingUser.sellerData || {}),
+                ...resolvedSellerData,
+                sellerType: resolvedSellerTypes[0],
+                sellerTypes: resolvedSellerTypes,
+              },
+            }
+            : {
+              buyerData: {
+                ...(existingUser.buyerData || {}),
+                ...buyerData,
+                buyerType,
+              },
+            }),
+          documents: uploadedDocs,
+        });
       }
 
       const buyerProfileWithCategory = buildBuyerProfilePayload();
@@ -1609,60 +1643,48 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           account: userAuth,
           selectedSellerTypes: role === "seller" ? resolvedSellerTypes : [sellerType],
           profile: role === "buyer" ? buyerProfileWithCategory : resolvedSellerData,
-          documents: uploadedDocs,
+          documents: hasRequiredDocuments ? uploadedDocs : {},
           status: "PENDING_REVIEW",
           submittedAt: submitNow.toISOString(),
         };
 
-        const [, , appSubmitRes] = await Promise.allSettled([
-          saveRole(role.toUpperCase()),
-          role === "buyer"
-            ? saveBuyerProfile(buyerProfileWithCategory)
-            : saveSellerProfile({
-              ...resolvedSellerData,
-              sellerType: resolvedSellerTypes[0],
-              sellerTypes: resolvedSellerTypes,
-            }),
-          submitApplication(submitPayload),
-        ]);
+        const appSubmitRes = await submitApplication(submitPayload);
+        if (!appSubmitRes?.success) {
+          throw new Error(
+            appSubmitRes?.error ||
+              appSubmitRes?.raw?.message ||
+              `Failed to submit ${role} onboarding. Please check your connection and try again.`
+          );
+        }
+
+        const returnedData = appSubmitRes.data || {};
+        const returnedRaw = appSubmitRes.raw || {};
 
         if (role === "buyer") {
           const finalAppId =
-            (appSubmitRes.status === "fulfilled" &&
-              (appSubmitRes.value?.applicationId || appSubmitRes.value?.data?.applicationId)) ||
+            returnedData.applicationId ||
+            returnedRaw.applicationId ||
             submitAppId;
-          const returnedOverallStatus =
-            appSubmitRes.status === "fulfilled"
-              ? String(appSubmitRes.value?.data?.overallStatus || "").toUpperCase()
-              : "";
+          const returnedOverallStatus = String(
+            returnedData.overallStatus || ""
+          ).toUpperCase();
           const isAutoApproved = returnedOverallStatus === "APPROVED";
           const isOtherBuyer = String(buyerType || "").trim().toLowerCase() === "other";
 
-          if (typeof window !== "undefined") {
-            try {
-              const rawUser = sessionStorage.getItem("ulavan_user");
-              const existingUser = rawUser ? JSON.parse(rawUser) : (userAuth || {});
-              const updatedBuyerSession = {
-                ...existingUser,
-                role: "Buyer",
-                activeRole: "buyer",
-                subType: buyerType,
-                buyerOnboarded: true,
-                buyerApproved: isAutoApproved,
-                buyerPaid: false,
-                buyerStatus: isAutoApproved ? "APPROVED" : "PENDING_REVIEW",
-              };
-              sessionStorage.setItem("ulavan_user", JSON.stringify(updatedBuyerSession));
-              sessionStorage.setItem("ulavan_latest_app_id", finalAppId);
-              const activeUserId = existingUser?.id || existingUser?.userId || "";
-              if (activeUserId) {
-                localStorage.removeItem(`ulavan_onboarding_draft_buyer_${activeUserId}`);
-                sessionStorage.removeItem(`ulavan_onboarding_draft_buyer_${activeUserId}`);
-              }
-            } catch {
-              // ignore storage errors
-            }
-          }
+          const existingUser = getSessionUserSnapshot() || userAuth || {};
+          updateSessionUser({
+            ...existingUser,
+            role: "Buyer",
+            activeRole: "buyer",
+            subType: buyerType,
+            buyerOnboarded: true,
+            buyerApproved: isAutoApproved,
+            buyerPaid: false,
+            buyerStatus: isAutoApproved ? "APPROVED" : "PENDING_REVIEW",
+          });
+          setLatestAppIdMemory(finalAppId);
+          const activeUserId = existingUser?.id || existingUser?.userId || "";
+          clearOnboardingDraftMemory("buyer", activeUserId);
 
           setBuyerApprovalInfo({
             onboarded: true,
@@ -1695,42 +1717,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
         if (role === "seller") {
           const finalAppId =
-            (appSubmitRes.status === "fulfilled" &&
-              (appSubmitRes.value?.applicationId || appSubmitRes.value?.data?.applicationId)) ||
+            returnedData.applicationId ||
+            returnedRaw.applicationId ||
             submitAppId;
-          const returnedOverallStatus =
-            appSubmitRes.status === "fulfilled"
-              ? String(appSubmitRes.value?.data?.overallStatus || "").toUpperCase()
-              : "";
+          const returnedOverallStatus = String(
+            returnedData.overallStatus || ""
+          ).toUpperCase();
           const isAutoApproved = returnedOverallStatus === "APPROVED";
 
-          if (typeof window !== "undefined") {
-            try {
-              const rawUser = sessionStorage.getItem("ulavan_user");
-              const existingUser = rawUser ? JSON.parse(rawUser) : (userAuth || {});
-              const updatedSellerSession = {
-                ...existingUser,
-                role: "Seller",
-                activeRole: "seller",
-                subType: sellerTypesLabel,
-                sellerOnboarded: true,
-                sellerApproved: isAutoApproved,
-                sellerPaid: false,
-                sellerStatus: isAutoApproved ? "APPROVED" : "PENDING_REVIEW",
-              };
-              sessionStorage.setItem("ulavan_user", JSON.stringify(updatedSellerSession));
-              sessionStorage.setItem("ulavan_latest_app_id", finalAppId);
-              const activeUserId = existingUser?.id || existingUser?.userId || "";
-              if (activeUserId) {
-                localStorage.removeItem(`ulavan_onboarding_draft_seller_${activeUserId}`);
-                sessionStorage.removeItem(`ulavan_onboarding_draft_seller_${activeUserId}`);
-              }
-            } catch {
-              // ignore storage errors
-            }
-          }
+          const existingUser = getSessionUserSnapshot() || userAuth || {};
+          updateSessionUser({
+            ...existingUser,
+            role: "Seller",
+            activeRole: "seller",
+            subType: sellerTypesLabel,
+            sellerOnboarded: true,
+            sellerApproved: isAutoApproved,
+            sellerPaid: false,
+            sellerStatus: isAutoApproved ? "APPROVED" : "PENDING_REVIEW",
+          });
+          setLatestAppIdMemory(finalAppId);
+          const activeUserId = existingUser?.id || existingUser?.userId || "";
+          clearOnboardingDraftMemory("seller", activeUserId);
 
-          setSellerApprovalInfo({
+          setSellerApprovalInfo((prev) => ({
             onboarded: true,
             approved: isAutoApproved,
             paid: false,
@@ -1739,7 +1749,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               ? "Auto-approved by Unattended Bot. Complete payment to activate your Seller Dashboard."
               : hasSellerRole("Other")
                 ? `Custom classification "${sellerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
-                : "Application submitted. Waiting for Admin verification before payment request.",
+                : prev.categoryRequest
+                  ? "Category compliance details and documents submitted. Waiting for final Admin approval before payment."
+                  : "Application submitted. Waiting for Admin verification before payment request.",
             applicationId: finalAppId,
             submittedAt: submitNow.toISOString(),
             categoryRequest: hasSellerRole("Other")
@@ -1748,9 +1760,16 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 description: sellerData.otherCategoryDescription?.trim() || "",
                 status: isAutoApproved ? "APPROVED" : "PENDING",
               }
+              : prev.categoryRequest,
+            resolvedCategoryMapping: prev.resolvedCategoryMapping
+              ? {
+                  ...prev.resolvedCategoryMapping,
+                  stage: isAutoApproved ? "FINAL_APPROVED" : "STAGE_2_SUBMITTED",
+                }
               : null,
+            connectedCategories: prev.connectedCategories || [],
             refreshing: false,
-          });
+          }));
           setIsSubmitting(false);
           const nextStep = isAutoApproved ? 5 : 4;
           setCurrentStep(nextStep);
@@ -1886,12 +1905,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
       // 2. Update session user state with role-specific independent completion flags
       let nextSellerProfileData = null;
-      if (typeof window !== "undefined") {
-        const stored =
-          sessionStorage.getItem("ulavan_user") ||
-          sessionStorage.getItem("ulavan_registered_user") ||
-          localStorage.getItem("ulavan_registered_user");
-        const existing = stored ? JSON.parse(stored) : (userAuth || {});
+      {
+        const existing = getSessionUserSnapshot() || userAuth || {};
 
         const isBuyer = role === "buyer";
         const paymentRecord = {
@@ -1963,18 +1978,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           payment: paymentRecord,
         };
 
-        sessionStorage.setItem("ulavan_user", JSON.stringify(updatedUser));
-        sessionStorage.setItem("ulavan_registered_user", JSON.stringify(updatedUser));
-        localStorage.setItem("ulavan_registered_user", JSON.stringify(updatedUser));
-        sessionStorage.setItem("ulavan_latest_app_id", applicationId);
-        sessionStorage.setItem("ulavan_latest_payment_id", invNumber);
-        localStorage.removeItem(`ulavan_onboarding_draft_${role}`);
-        sessionStorage.removeItem(`ulavan_onboarding_draft_${role}`);
+        setSessionUser(updatedUser);
+        setLatestAppIdMemory(applicationId);
+        setLatestPaymentIdMemory(invNumber);
         const paidUserId = updatedUser?.id || updatedUser?.userId || "";
-        if (paidUserId) {
-          localStorage.removeItem(`ulavan_onboarding_draft_${role}_${paidUserId}`);
-          sessionStorage.removeItem(`ulavan_onboarding_draft_${role}_${paidUserId}`);
-        }
+        clearOnboardingDraftMemory(role, paidUserId);
       }
 
       if (role === "seller" && isUnlockMode && nextSellerProfileData) {
@@ -2008,15 +2016,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         addonBlocks,
         applicationId,
       };
-      if (typeof window !== "undefined") {
-        try {
-          sessionStorage.setItem(`ulavan_${role}_payment_result`, JSON.stringify(receiptPayload));
-          if (!isUnlockMode) {
-            window.history.replaceState(null, "", `/onboarding?role=${role}&step=5`);
-          }
-        } catch {
-          // ignore storage errors
-        }
+      setPaymentReceiptMemory(role, receiptPayload);
+      if (typeof window !== "undefined" && !isUnlockMode) {
+        window.history.replaceState(null, "", `/onboarding?role=${role}&step=5`);
       }
       setPaymentResult(receiptPayload);
       scrollToTop();
@@ -2143,12 +2145,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     if (selectedSellerTypes.length > 0 && dynamicSellerCats.length > 0) {
       let totalPaise = 0;
       let matchedAll = true;
-      for (const nameOrCode of selectedSellerTypes) {
-        const clean = String(nameOrCode || "").trim().toLowerCase();
+      for (const nameOrId of selectedSellerTypes) {
+        const clean = String(nameOrId || "").trim().toLowerCase();
         const cat = dynamicSellerCats.find(
           (c) =>
             String(c.name || "").trim().toLowerCase() === clean ||
-            String(c.code || "").trim().toLowerCase() === clean ||
             String(c.id || "").trim().toLowerCase() === clean
         );
         if (cat && Number(cat.priceInPaise) > 0) {
@@ -2179,9 +2180,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const handleRefreshSellerApproval = async () => {
     setSellerApprovalInfo((prev) => ({ ...prev, refreshing: true }));
     try {
-      const appIdHint =
-        sellerApprovalInfo.applicationId ||
-        (typeof window !== "undefined" ? sessionStorage.getItem("ulavan_latest_app_id") || "" : "");
+      const appIdHint = sellerApprovalInfo.applicationId || getLatestAppIdMemory() || "";
       const [userRes, appRes] = await Promise.all([
         fetchCurrentUserProfile().catch(() => null),
         appIdHint ? getApplicationStatus(appIdHint).catch(() => null) : Promise.resolve(null),
@@ -2189,14 +2188,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       const u = userRes?.success && userRes.user ? userRes.user : null;
       const appData = appRes?.data || appRes?.application || null;
 
-      if (u && typeof window !== "undefined") {
-        try {
-          const raw = sessionStorage.getItem("ulavan_user");
-          const prevUser = raw ? JSON.parse(raw) : {};
-          sessionStorage.setItem("ulavan_user", JSON.stringify({ ...prevUser, ...u }));
-        } catch {
-          // ignore
-        }
+      if (u) {
+        updateSessionUser(u);
       }
 
       const nextApproved = Boolean(u?.sellerApproved || appData?.sellerApproved);
@@ -2211,6 +2204,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           setSelectedSellerTypes(syncedNames);
           setSellerType(syncedNames[0]);
         }
+        try {
+          const freshCats = await fetchActiveCategories("seller");
+          if (Array.isArray(freshCats) && freshCats.length > 0) {
+            setDynamicSellerCats(freshCats);
+          }
+        } catch {
+          // ignore
+        }
       }
 
       setSellerApprovalInfo((prev) => ({
@@ -2223,8 +2224,21 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         applicationId: appData?.applicationId || prev.applicationId,
         submittedAt: appData?.submissionDate || prev.submittedAt,
         categoryRequest: appData?.categoryRequest ?? prev.categoryRequest,
+        resolvedCategoryMapping:
+          appData?.resolvedCategoryMapping ?? prev.resolvedCategoryMapping ?? null,
+        connectedCategories: Array.isArray(appData?.connectedCategories)
+          ? appData.connectedCategories
+          : prev.connectedCategories || [],
         refreshing: false,
       }));
+
+      // Jump directly to Document Upload + Admin Questions (never show intermediate review or go back to Step 1 Profile)
+      if (String(nextStatus || "").trim().toLowerCase() === "details required") {
+        setFormError("");
+        setCurrentStep(2);
+        scrollToTop();
+        router.replace("/onboarding?role=seller&step=2&mode=edit");
+      }
 
       // Keep user on the current onboarding page when already paid (no auto-redirect)
     } catch {
@@ -2238,9 +2252,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     if (role === "buyer") {
       setBuyerApprovalInfo((prev) => ({ ...prev, refreshing: true }));
       try {
-        const appIdHint =
-          buyerApprovalInfo.applicationId ||
-          (typeof window !== "undefined" ? sessionStorage.getItem("ulavan_latest_app_id") || "" : "");
+        const appIdHint = buyerApprovalInfo.applicationId || getLatestAppIdMemory() || "";
         const [userRes, appRes] = await Promise.all([
           fetchCurrentUserProfile().catch(() => null),
           appIdHint ? getApplicationStatus(appIdHint).catch(() => null) : Promise.resolve(null),
@@ -2248,14 +2260,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         const u = userRes?.success && userRes.user ? userRes.user : null;
         const appData = appRes?.data || appRes?.application || null;
 
-        if (u && typeof window !== "undefined") {
-          try {
-            const raw = sessionStorage.getItem("ulavan_user");
-            const prevUser = raw ? JSON.parse(raw) : {};
-            sessionStorage.setItem("ulavan_user", JSON.stringify({ ...prevUser, ...u }));
-          } catch {
-            // ignore
-          }
+        if (u) {
+          updateSessionUser(u);
         }
 
         const nextApproved = Boolean(u?.buyerApproved || appData?.buyerApproved);
@@ -2301,9 +2307,26 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     await handleRefreshSellerApproval();
   };
 
-  const isPaymentStep = isUnlockMode
-    ? currentStep === 4
-    : currentStep === 5;
+  const normApprovalStatus = String(activeApprovalInfo.status || "").trim().toLowerCase();
+  const customCatReqStatus = String(activeApprovalInfo.categoryRequest?.status || "").trim().toUpperCase();
+  const isCustomCatPending = customCatReqStatus === "PENDING";
+  const isCustomCatRejected = customCatReqStatus === "REJECTED";
+  const isSellerDetailsRequired = role === "seller" && normApprovalStatus === "details required";
+  const isSellerStep4Approved = Boolean(
+    (activeApprovalInfo.approved || normApprovalStatus === "approved" || normApprovalStatus === "verified") &&
+    !isCustomCatPending &&
+    !isCustomCatRejected &&
+    !isSellerDetailsRequired
+  );
+  const isSellerStep4Declined =
+    normApprovalStatus === "rejected" || normApprovalStatus === "suspended" || isCustomCatRejected;
+
+  const isPaymentStep =
+    !isUnlockMode && role === "seller" && !sellerApprovalInfo.paid && !isSellerStep4Approved
+      ? false
+      : isUnlockMode
+        ? currentStep === 4
+        : currentStep === 5;
 
   if (isPaymentStep) {
     const resolvedPayableAmount =
@@ -2390,18 +2413,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     );
   }
 
-  const normApprovalStatus = String(activeApprovalInfo.status || "").trim().toLowerCase();
-  const customCatReqStatus = String(activeApprovalInfo.categoryRequest?.status || "").trim().toUpperCase();
-  const isCustomCatPending = customCatReqStatus === "PENDING";
-  const isCustomCatRejected = customCatReqStatus === "REJECTED";
-  const isSellerStep4Approved = Boolean(
-    (activeApprovalInfo.approved || normApprovalStatus === "approved" || normApprovalStatus === "verified") &&
-    !isCustomCatPending &&
-    !isCustomCatRejected
-  );
-  const isSellerStep4Declined =
-    normApprovalStatus === "rejected" || normApprovalStatus === "suspended" || isCustomCatRejected;
-
   const stepVisualConfigs = {
     1: {
       src: "/images/onboarding-step-1.png",
@@ -2429,13 +2440,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       alt: "Step 5: Flourishing Tree",
     },
   };
-  const activeBackground = stepVisualConfigs[currentStep]?.src || "/images/onboarding-step-1.png";
+  const activeBackground = stepVisualConfigs[effectiveCurrentStep]?.src || "/images/onboarding-step-1.png";
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logoutSession();
     if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
       window.location.replace("/login");
       return;
     }
@@ -2450,6 +2459,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       }
       setCurrentStep(2);
       scrollToTop();
+      return;
+    }
+
+    if (isOtherStage2Flow) {
+      if (s === 5 && activeApprovalInfo.approved) {
+        setCurrentStep(5);
+        scrollToTop();
+        return;
+      }
+      if (s === 4 && activeApprovalInfo.onboarded && !isSellerDetailsRequired) {
+        setCurrentStep(4);
+        scrollToTop();
+        return;
+      }
+      if (s === 3 && effectiveCurrentStep === 2) {
+        handleNextFromStep2();
+        return;
+      }
+      if (s === 2 && isSellerDetailsRequired) {
+        setCurrentStep(2);
+        scrollToTop();
+        return;
+      }
+      // Step 1 (Profile Details) is locked during Stage 2 so the seller never goes backwards
       return;
     }
 
@@ -2508,7 +2541,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         currentStep={effectiveCurrentStep}
         role={role}
         isUnlockMode={isUnlockMode}
-        hasDocuments={hasRequiredDocuments}
+        hasDocuments={isOtherStage2Flow || hasRequiredDocuments}
         onStepClick={handleStepClick}
         onLogout={handleLogout}
       />
@@ -2549,7 +2582,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                   ? effectiveCurrentStep === 4
                     ? 2
                     : 1
-                  : !hasRequiredDocuments && effectiveCurrentStep >= 3
+                  : !hasRequiredDocuments && !isOtherStage2Flow && effectiveCurrentStep >= 3
                     ? effectiveCurrentStep - 1
                     : effectiveCurrentStep
               }
@@ -2561,7 +2594,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     ? s === 1
                       ? 2
                       : 4
-                    : !hasRequiredDocuments && s >= 2
+                    : !hasRequiredDocuments && !isOtherStage2Flow && s >= 2
                       ? s + 1
                       : s
                 )
@@ -2572,13 +2605,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {/* Step Plant Growth Visual Aligned to Stepper with Dynamic Stepwise Scale - Pushed Right */}
           <div className="relative w-[210px] sm:w-[240px] xl:w-[270px] 2xl:w-[300px] h-[230px] sm:h-[260px] xl:h-[290px] 2xl:h-[320px] shrink-0 flex items-end justify-center pointer-events-none translate-x-3 sm:translate-x-6 xl:translate-x-8">
             <div
-              key={currentStep}
-              className={`relative w-full h-full transition-all duration-700 ease-out transform origin-bottom animate-in fade-in duration-300 ${stepVisualConfigs[currentStep]?.scale || "scale-100"
+              key={effectiveCurrentStep}
+              className={`relative w-full h-full transition-all duration-700 ease-out transform origin-bottom animate-in fade-in duration-300 ${stepVisualConfigs[effectiveCurrentStep]?.scale || "scale-100"
                 }`}
             >
               <Image
                 src={activeBackground}
-                alt={stepVisualConfigs[currentStep]?.alt || "Growth Stage Visual"}
+                alt={stepVisualConfigs[effectiveCurrentStep]?.alt || "Growth Stage Visual"}
                 fill
                 sizes="(max-width: 640px) 210px, (max-width: 1280px) 240px, 300px"
                 className="object-contain object-bottom"
@@ -3709,7 +3742,17 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               </div>
 
               <div className="space-y-4">
-                {activeDocRulesMap.size === 0 && (
+                {isOtherStage2Flow &&
+                  dynamicOnboardingFields.length > 0 &&
+                  renderDynamicComplianceSection(
+                    dynamicOnboardingFields,
+                    sellerData,
+                    setSellerData,
+                    "onb",
+                    "Admin Requested Compliance Details"
+                  )}
+
+                {activeDocRulesMap.size === 0 && !(isOtherStage2Flow && dynamicOnboardingFields.length > 0) && (
                   <div className="p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-3">
                     <div className="w-9 h-9 rounded-xl bg-[#174B35] text-white flex items-center justify-center shrink-0">
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3921,7 +3964,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     </svg>
                     <span>Back to Add Product</span>
                   </Link>
-                ) : (
+                ) : isOtherStage2Flow ? null : (
                   <button
                     type="button"
                     onClick={() => handleStepClick(1)}
@@ -4186,7 +4229,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                         <div className="min-w-0 flex-1">
                           <span className="text-xs text-gray-400 block font-normal">Business / Farm / Enterprise Name</span>
                           <span className="text-xs sm:text-sm font-semibold text-gray-900 truncate block">
-                            {sellerData.otherSellerName || "—"}
+                            {sellerData.otherSellerName || sellerData.businessName || sellerData.farmerFarmName || "—"}
                           </span>
                         </div>
                       </div>
@@ -4364,13 +4407,22 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleStepClick(hasRequiredDocuments ? 2 : 1)}
+                  onClick={() => {
+                    if (isOtherStage2Flow) {
+                      setCurrentStep(2);
+                      scrollToTop();
+                      return;
+                    }
+                    handleStepClick(hasRequiredDocuments ? 2 : 1);
+                  }}
                   className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-[#174B35] transition-colors hover:bg-[#e8efdf] focus-visible:outline-2 focus-visible:outline-[#174B35] cursor-pointer"
                 >
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10 5-7 7 7 7M3 12h18" />
                   </svg>
-                  <span>{hasRequiredDocuments ? "Back to Documents" : "Back to Profile Details"}</span>
+                  <span>
+                    {hasRequiredDocuments || isOtherStage2Flow ? "Back to Documents" : "Back to Profile Details"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -4379,7 +4431,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           {/* ======================================================== */}
           {/* STEP 4: ADMIN APPROVAL (VERIFICATION-FIRST FLOW)         */}
           {/* ======================================================== */}
-          {currentStep === 4 && !isUnlockMode && (
+          {effectiveCurrentStep === 4 && !isUnlockMode && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Stage Header matching Steps 1-3 */}
               <div className="flex items-start gap-3">

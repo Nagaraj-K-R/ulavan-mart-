@@ -3,6 +3,17 @@
 import React, { useState, useEffect } from "react";
 import { Search, Filter, ListFilter, CheckCircle2, AlertCircle, Eye, FileText, Check, Store, MapPin, X, Shield, CreditCard, ExternalLink, Download, Loader2, User, Mail, ClipboardList, Receipt, Sparkles, GitMerge, PlusCircle, Clock, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { updateAdminSeller, getSellerDocuments, getAdminCategories, resolveSellerCategoryRequest } from "@/services/adminApi";
+import { emitCategorySyncEvent } from "@/services/categoryStorage";
+import {
+  ensureSellerAadhaarDoc,
+  normalizeOnboardingFieldsPayload,
+  normalizeFormFieldsPayload,
+  uploadCategoryImageFile,
+  CategoryImageField,
+  DocumentRequirementsSelector,
+  OnboardingSchemaBuilder,
+  FormSchemaBuilder,
+} from "./CategorySchemaFields";
 
 export const TAMIL_NADU_DISTRICTS = [
   "Coimbatore",
@@ -65,6 +76,15 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategorySubcategories, setNewCategorySubcategories] = useState("");
   const [newCategoryDescription, setNewCategoryDescription] = useState("");
+  const [newCategoryImageUrl, setNewCategoryImageUrl] = useState("");
+  const [uploadingCatImg, setUploadingCatImg] = useState(false);
+  const [newCategoryDocs, setNewCategoryDocs] = useState([{ type: "ID_PROOF", required: true }]);
+  const [newCategoryOnboardingFields, setNewCategoryOnboardingFields] = useState([
+    { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+  ]);
+  const [newCategoryFormFields, setNewCategoryFormFields] = useState([
+    { label: "Variety", type: "text", required: true, optionsStr: "" },
+  ]);
   const [isResolvingCategory, setIsResolvingCategory] = useState(false);
 
   // Load live seller categories once for "Map to Existing Classification"
@@ -129,6 +149,14 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
     setNewCategoryName(req?.requestedName || "");
     setNewCategorySubcategories("");
     setNewCategoryDescription(req?.description || "");
+    setNewCategoryImageUrl("");
+    setNewCategoryDocs([{ type: "ID_PROOF", required: true }]);
+    setNewCategoryOnboardingFields([
+      { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
+    ]);
+    setNewCategoryFormFields([
+      { label: "Variety", type: "text", required: true, optionsStr: "" },
+    ]);
   };
 
   const handleResolveCustomCategory = async (actionOverride) => {
@@ -153,6 +181,11 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   .map((s) => s.trim())
                   .filter(Boolean),
                 description: newCategoryDescription.trim(),
+                imageUrl: newCategoryImageUrl.trim(),
+                showOnBuyerHome: true,
+                requiredDocuments: ensureSellerAadhaarDoc(newCategoryDocs, "seller"),
+                onboardingSchema: normalizeOnboardingFieldsPayload(newCategoryOnboardingFields),
+                formSchema: normalizeFormFieldsPayload(newCategoryFormFields),
               }
             : {}),
       };
@@ -167,12 +200,12 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
       const result = res.data || {};
       const resolvedCatReq = result.categoryRequest || null;
       const resolvedCat = result.category || null;
-      const nextStatus = action === "REJECT" ? "Rejected" : "Approved";
+      const nextStatus = action === "REJECT" ? "Rejected" : "Details Required";
       const nextSub = fullViewSeller.sellerPaid
         ? fullViewSeller.subscription
-        : nextStatus === "Approved"
-          ? "Payment Requested"
-          : "Inactive (Not Billed)";
+        : nextStatus === "Rejected"
+          ? "Inactive (Not Billed)"
+          : "Awaiting Seller Details";
 
       let nextSellerTypeLabel = fullViewSeller.sellerType || "";
       if (action !== "REJECT" && resolvedCat?.name) {
@@ -189,6 +222,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
         setSellerCategories((prev) =>
           prev.some((c) => c.id === resolvedCat.id) ? prev : [...prev, resolvedCat]
         );
+        emitCategorySyncEvent();
         if (onCategoriesChanged) onCategoriesChanged(resolvedCat);
       } else if (action === "MAP_EXISTING" && resolvedCat && mapSubcategoryInput.trim()) {
         getAdminCategories("seller")
@@ -521,15 +555,18 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   {paginatedSellers.map((seller) => {
                     const insight = resolveInsights(seller);
                     const isApproved = seller.status === "Approved";
+                    const isDetailsRequired = seller.status === "Details Required";
                     const isReview = seller.status === "Pending Review";
                     const isRejectedOrSuspended = seller.status === "Rejected" || seller.status === "Suspended";
                     const statusBadgeLabel = isApproved
                       ? "Approved"
-                      : isReview
-                        ? "In Review"
-                        : isRejectedOrSuspended
-                          ? seller.status
-                          : "Pending";
+                      : isDetailsRequired
+                        ? "Details Required"
+                        : isReview
+                          ? "In Review"
+                          : isRejectedOrSuspended
+                            ? seller.status
+                            : "Pending";
 
                     const attempts = Array.isArray(seller.paymentAttempts) ? seller.paymentAttempts : [];
                     const failedCount = attempts.filter((a) => String(a.status || "").toUpperCase() === "FAILED").length;
@@ -1159,6 +1196,35 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                             className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
                           />
                         </div>
+                        <div className="sm:col-span-2 pt-1 space-y-3.5 border-t border-amber-200/70">
+                          <CategoryImageField
+                            imageUrl={newCategoryImageUrl}
+                            onChangeUrl={setNewCategoryImageUrl}
+                            onUploadFile={(file) =>
+                              uploadCategoryImageFile(file, {
+                                setUploading: setUploadingCatImg,
+                                onUrl: setNewCategoryImageUrl,
+                                onNotify,
+                              })
+                            }
+                            uploading={uploadingCatImg}
+                            alt={newCategoryName || "New Category"}
+                          />
+                          <DocumentRequirementsSelector
+                            role="seller"
+                            docs={newCategoryDocs}
+                            setDocs={setNewCategoryDocs}
+                          />
+                          <OnboardingSchemaBuilder
+                            role="seller"
+                            fields={newCategoryOnboardingFields}
+                            setFields={setNewCategoryOnboardingFields}
+                          />
+                          <FormSchemaBuilder
+                            fields={newCategoryFormFields}
+                            setFields={setNewCategoryFormFields}
+                          />
+                        </div>
                       </div>
                     )}
 
@@ -1184,8 +1250,8 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                         )}
                         <span>
                           {auditMode === "CREATE_NEW"
-                            ? "Approve, Add Category & Request Payment"
-                            : "Map Category & Approve Seller"}
+                            ? "Approve Category & Request Seller Details"
+                            : "Map Category & Request Seller Details"}
                         </span>
                       </button>
                     </div>
@@ -1223,6 +1289,10 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   <span className="font-bold text-gray-900 block mt-0.5">
                     {[fullViewSeller.district || fullViewSeller.village, fullViewSeller.pinCode].filter(Boolean).join(" • ") || "—"}
                   </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F7FAF4] border border-[#DDE7CE] sm:col-span-2">
+                  <span className="text-[10px] font-bold text-gray-500 uppercase block">Aadhaar Number</span>
+                  <span className="font-bold text-gray-900 font-mono block mt-0.5">{fullViewSeller.aadhaarNumber || "—"}</span>
                 </div>
               </div>
 
@@ -1326,14 +1396,20 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
               </div>
 
               <div className="flex items-center justify-end gap-2">
-                {!autoBotEnabled && fullViewSeller.status !== "Approved" && (
+                {(!autoBotEnabled || Boolean(fullViewSeller.categoryRequest)) &&
+                  fullViewSeller.status !== "Approved" && (
                   <button
                     type="button"
-                    disabled={fullViewSeller.categoryRequest?.status === "PENDING"}
+                    disabled={
+                      fullViewSeller.categoryRequest?.status === "PENDING" ||
+                      fullViewSeller.status === "Details Required"
+                    }
                     title={
                       fullViewSeller.categoryRequest?.status === "PENDING"
                         ? "Resolve the Custom Classification Request above first"
-                        : "Approve & Request Payment"
+                        : fullViewSeller.status === "Details Required"
+                          ? "Waiting for Seller to fill the new category compliance fields & upload required documents"
+                          : "Approve & Request Payment"
                     }
                     onClick={() => {
                       handleUpdateStatus(fullViewSeller.id, "Approved", adminRemarkInput.trim());
@@ -1351,7 +1427,8 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   </button>
                 )}
 
-                {!autoBotEnabled && fullViewSeller.status !== "Rejected" && (
+                {(!autoBotEnabled || Boolean(fullViewSeller.categoryRequest)) &&
+                  fullViewSeller.status !== "Rejected" && (
                   <button
                     type="button"
                     onClick={() => {

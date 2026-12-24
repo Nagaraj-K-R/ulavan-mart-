@@ -19,6 +19,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { fetchCurrentUserProfile } from "@/services/paymentApi";
+import { logoutSession, getSessionUserSnapshot } from "@/services/sessionAuth";
 
 export default function SellerSidebar({
   isOpen = false,
@@ -31,13 +32,8 @@ export default function SellerSidebar({
   const router = useRouter();
   const pathname = usePathname() || "/seller/dashboard";
 
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-      localStorage.removeItem("token");
-    }
+  const handleLogout = async () => {
+    await logoutSession();
     if (onClose) onClose();
     router.push("/login");
   };
@@ -50,16 +46,10 @@ export default function SellerSidebar({
         isBuyerReady = Boolean(res.user.buyerPaid);
       }
     } catch {
-      // fallback to session storage
+      // fallback to in-memory session
     }
-    if (!isBuyerReady && typeof window !== "undefined") {
-      try {
-        const raw = sessionStorage.getItem("ulavan_user");
-        const u = raw ? JSON.parse(raw) : null;
-        isBuyerReady = Boolean(u?.buyerPaid);
-      } catch {
-        // ignore
-      }
+    if (!isBuyerReady) {
+      isBuyerReady = Boolean(getSessionUserSnapshot()?.buyerPaid);
     }
     if (onClose) onClose();
     router.push(isBuyerReady ? "/buyer" : "/onboarding?role=buyer&step=1");

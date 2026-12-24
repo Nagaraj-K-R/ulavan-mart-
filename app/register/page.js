@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FormInput from "@/components/forms/FormInput";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
-import { clearAuthCookies } from "@/services/sessionAuth";
+import { clearSessionUser } from "@/services/sessionAuth";
 
 function PasswordEyeIcon({ isVisible }) {
   return (
@@ -97,10 +97,9 @@ export default function BasicRegistrationPage() {
     setIsLoading(true);
 
     try {
-      // Backend receives name, username, email, mobile, password under ONE SINGLE route
+      // Backend receives name, email, mobile, password under ONE SINGLE route
       const payload = {
         name: formData.fullName.trim(),
-        username: formData.fullName.trim(),
         email: formData.email.trim().toLowerCase(),
         mobile: cleanMobile,
         password: formData.password,
@@ -206,19 +205,7 @@ export default function BasicRegistrationPage() {
   };
 
   const completeRegistrationSuccess = () => {
-    // Only real data from backend (/api/v1/user/me or /api/auth/login) is stored.
-    // Client-created synthetic user data is not stored in sessionStorage/localStorage.
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("ulavan_registered_user");
-      localStorage.removeItem("ulavan_registered_user");
-      sessionStorage.removeItem("ulavan_user");
-      clearAuthCookies();
-      sessionStorage.removeItem("ulavan_latest_app_id");
-      localStorage.removeItem("ulavan_onboarding_draft_seller");
-      localStorage.removeItem("ulavan_onboarding_draft_buyer");
-      sessionStorage.removeItem("ulavan_onboarding_draft_seller");
-      sessionStorage.removeItem("ulavan_onboarding_draft_buyer");
-    }
+    clearSessionUser();
 
     setIsEmailModalOpen(false);
     setIsSuccessModalOpen(true);

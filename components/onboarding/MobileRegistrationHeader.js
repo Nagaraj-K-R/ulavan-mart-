@@ -12,20 +12,28 @@ export default function MobileRegistrationHeader({
   isUnlockMode = false,
   hasDocuments = true,
   role = "buyer",
+  customStages = null,
+  customActiveStep = null,
+  customStepTargets = null,
 }) {
   const baseStages = role === "seller" ? sellerStages : buyerStages;
-  const stages = isUnlockMode
-    ? unlockStages
-    : hasDocuments
-      ? baseStages
-      : baseStages.filter((s) => s !== "Documents");
-  const activeStep = isUnlockMode
-    ? currentStep === 4
-      ? 2
-      : 1
-    : !hasDocuments && currentStep >= 3
-      ? currentStep - 1
-      : currentStep;
+  const isCustom = Array.isArray(customStages) && customStages.length > 0;
+  const stages = isCustom
+    ? customStages
+    : isUnlockMode
+      ? unlockStages
+      : hasDocuments
+        ? baseStages
+        : baseStages.filter((s) => s !== "Documents");
+  const activeStep = isCustom && typeof customActiveStep === "number"
+    ? customActiveStep
+    : isUnlockMode
+      ? currentStep === 4
+        ? 2
+        : 1
+      : !hasDocuments && currentStep >= 3
+        ? currentStep - 1
+        : currentStep;
 
   return (
     <header className="border-b border-[#dce4d5] bg-white/65 lg:hidden">
@@ -45,18 +53,26 @@ export default function MobileRegistrationHeader({
         <nav
           aria-label="Registration steps"
           className={`mt-1 grid gap-1.5 ${
-            isUnlockMode ? "grid-cols-2" : hasDocuments ? "grid-cols-5" : "grid-cols-4"
+            isCustom
+              ? "grid-cols-6"
+              : isUnlockMode
+                ? "grid-cols-2"
+                : hasDocuments
+                  ? "grid-cols-5"
+                  : "grid-cols-4"
           }`}
         >
           {stages.map((stage, index) => {
             const stepNumber = index + 1;
-            const targetStep = isUnlockMode
-              ? index === 0
-                ? 2
-                : 4
-              : !hasDocuments && index >= 1
-                ? index + 2
-                : stepNumber;
+            const targetStep = isCustom && Array.isArray(customStepTargets)
+              ? (customStepTargets[index] ?? stepNumber)
+              : isUnlockMode
+                ? index === 0
+                  ? 2
+                  : 4
+                : !hasDocuments && index >= 1
+                  ? index + 2
+                  : stepNumber;
             return (
               <button
                 key={stage}

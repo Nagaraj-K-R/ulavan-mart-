@@ -15,6 +15,7 @@ import {
 } from "@/data/adminPortalData";
 import { getSellerCategories, getBuyerCategories } from "@/services/categoryStorage";
 import { getAdminBuyers, getAdminSellers, getAdminPayments, getAdminProducts } from "@/services/adminApi";
+import { purgeSensitiveBrowserStorage } from "@/services/sessionAuth";
 
 function mapDbProductToAdminUi(p) {
   const rawSt = String(p.status || "SUBMITTED").toUpperCase();
@@ -107,72 +108,16 @@ function AdminPortalContent() {
   const [auditLogs, setAuditLogs] = useState(INITIAL_ADMIN_AUDIT_LOGS);
   const [categories, setCategories] = useState([]);
   const [autoBotEnabled, setAutoBotEnabled] = useState(false);
-  const [isLoadedFromStorage, setIsLoadedFromStorage] = useState(false);
 
-  // Restore existing records from localStorage safely on client mount (filter out old dummy data)
+  // Purge any legacy browser storage keys & initialize in-memory categories on mount
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      Promise.resolve().then(() => {
-        setCategories([...getSellerCategories(), ...getBuyerCategories()]);
-        try {
-          const storedProducts = localStorage.getItem("ulavan_admin_products");
-          if (storedProducts) {
-            const parsed = JSON.parse(storedProducts);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const cleaned = parsed.filter(
-                (p) =>
-                  String(p?.status || "").toLowerCase() !== "draft" &&
-                  !["PRD-1001", "PRD-1002", "PRD-1003", "PRD-1004"].includes(p?.id) &&
-                  p?.seller !== "Kongu Natural Organic Farmers Collective" &&
-                  p?.seller !== "Cauvery Delta Direct Paddy Cultivators"
-              );
-              setProducts(cleaned);
-            }
-          }
-          const storedSellers = localStorage.getItem("ulavan_admin_sellers");
-          if (storedSellers) {
-            const parsed = JSON.parse(storedSellers);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const cleaned = parsed.filter(
-                (s) =>
-                  !["SEL-001", "SEL-002", "SEL-003", "SEL-004"].includes(s?.id) &&
-                  s?.businessName !== "Kongu Natural Organic Farmers Collective"
-              );
-              setSellers(cleaned);
-            }
-          }
-          const storedBuyers = localStorage.getItem("ulavan_admin_buyers");
-          if (storedBuyers) {
-            const parsed = JSON.parse(storedBuyers);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const cleaned = parsed.filter(
-                (b) =>
-                  !["BUY-001", "BUY-002", "BUY-003"].includes(b?.id) &&
-                  b?.name !== "Koyambedu Wholesale Agro Traders Association"
-              );
-              setBuyers(cleaned);
-            }
-          }
-          const storedLogs = localStorage.getItem("ulavan_admin_audit_logs");
-          if (storedLogs) {
-            const parsed = JSON.parse(storedLogs);
-            if (Array.isArray(parsed)) setAuditLogs(parsed);
-          }
-          const storedTxns = localStorage.getItem("ulavan_admin_transactions");
-          if (storedTxns) {
-            const parsed = JSON.parse(storedTxns);
-            if (Array.isArray(parsed)) setTransactions(parsed);
-          }
-        } catch (err) {
-          console.error("Error reading admin records from localStorage:", err);
-        } finally {
-          setIsLoadedFromStorage(true);
-        }
-      });
-    }
+    purgeSensitiveBrowserStorage();
+    Promise.resolve().then(() => {
+      setCategories([...getSellerCategories(), ...getBuyerCategories()]);
+    });
   }, []);
 
-  // Fetch live buyers, sellers, products, and payments strictly from backend DB tables joined with users
+  // Fetch live buyers, sellers, products, and payments strictly from backend DB tables (memory only, never localStorage)
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (!["dashboard", "buyers", "sellers", "products", "payments", "reports"].includes(activeTab)) return;
@@ -184,7 +129,7 @@ function AdminPortalContent() {
           getAdminSellers(),
           getAdminPayments(),
           getAdminProducts(),
-          fetch("/api/v1/admin/settings", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+          fetch("/api/v1/admin/settings", { credentials: "same-origin", cache: "no-store" }).then((r) => r.json()).catch(() => null),
         ]);
         if (settingsRes?.success && settingsRes?.settings) {
           setAutoBotEnabled(Boolean(settingsRes.settings.autoApprovalBotEnabled));
@@ -192,23 +137,14 @@ function AdminPortalContent() {
 
         if (buyersRes?.success && Array.isArray(buyersRes.data)) {
           setBuyers(buyersRes.data);
-          try {
-            localStorage.setItem("ulavan_admin_buyers", JSON.stringify(buyersRes.data));
-          } catch (e) {}
         }
 
         if (sellersRes?.success && Array.isArray(sellersRes.data)) {
           setSellers(sellersRes.data);
-          try {
-            localStorage.setItem("ulavan_admin_sellers", JSON.stringify(sellersRes.data));
-          } catch (e) {}
         }
 
         if (paymentsRes?.success && Array.isArray(paymentsRes.data)) {
           setTransactions(paymentsRes.data);
-          try {
-            localStorage.setItem("ulavan_admin_transactions", JSON.stringify(paymentsRes.data));
-          } catch (e) {}
         }
 
         const rawProds =
@@ -220,51 +156,12 @@ function AdminPortalContent() {
             .filter((p) => String(p?.status || "").toUpperCase() !== "DRAFT")
             .map(mapDbProductToAdminUi);
           setProducts(mappedProds);
-          try {
-            localStorage.setItem("ulavan_admin_products", JSON.stringify(mappedProds));
-          } catch (e) {}
         }
       } catch (err) {
         console.error("Failed to load live buyers/sellers/products/payments from backend:", err);
       }
     })();
   }, [activeTab]);
-
-  // Sync to localStorage whenever products, sellers, buyers, transactions, or logs change
-  useEffect(() => {
-    if (!isLoadedFromStorage || typeof window === "undefined") return;
-    try {
-      localStorage.setItem("ulavan_admin_products", JSON.stringify(products));
-    } catch (e) {}
-  }, [products, isLoadedFromStorage]);
-
-  useEffect(() => {
-    if (!isLoadedFromStorage || typeof window === "undefined") return;
-    try {
-      localStorage.setItem("ulavan_admin_sellers", JSON.stringify(sellers));
-    } catch (e) {}
-  }, [sellers, isLoadedFromStorage]);
-
-  useEffect(() => {
-    if (!isLoadedFromStorage || typeof window === "undefined") return;
-    try {
-      localStorage.setItem("ulavan_admin_buyers", JSON.stringify(buyers));
-    } catch (e) {}
-  }, [buyers, isLoadedFromStorage]);
-
-  useEffect(() => {
-    if (!isLoadedFromStorage || typeof window === "undefined") return;
-    try {
-      localStorage.setItem("ulavan_admin_audit_logs", JSON.stringify(auditLogs));
-    } catch (e) {}
-  }, [auditLogs, isLoadedFromStorage]);
-
-  useEffect(() => {
-    if (!isLoadedFromStorage || typeof window === "undefined") return;
-    try {
-      localStorage.setItem("ulavan_admin_transactions", JSON.stringify(transactions));
-    } catch (e) {}
-  }, [transactions, isLoadedFromStorage]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -412,19 +309,23 @@ export default function AdminPage() {
   const [adminAuthorized, setAdminAuthorized] = useState(false);
 
   useEffect(() => {
-    const token =
-      sessionStorage.getItem("ulavan_admin_token") ||
-      localStorage.getItem("ulavan_admin_token") ||
-      "";
-    const adminUser =
-      sessionStorage.getItem("ulavan_admin_user") ||
-      localStorage.getItem("ulavan_admin_user") ||
-      "";
-    if (!token && !adminUser) {
-      router.replace("/admin/login");
-      return;
-    }
-    Promise.resolve().then(() => setAdminAuthorized(true));
+    let active = true;
+    purgeSensitiveBrowserStorage();
+    fetch("/api/v1/admin/session", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => {
+        if (!active) return;
+        if (!res.ok) {
+          router.replace("/admin/login");
+          return;
+        }
+        setAdminAuthorized(true);
+      })
+      .catch(() => {
+        if (active) router.replace("/admin/login");
+      });
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   if (!adminAuthorized) {

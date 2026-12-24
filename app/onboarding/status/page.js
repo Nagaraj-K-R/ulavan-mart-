@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import StatusBadge from "@/components/onboarding/StatusBadge";
 import { getApplicationStatus } from "@/services/onboardingApi";
+import { logoutSession } from "@/services/sessionAuth";
 import BrandLogo from "@/components/ui/BrandLogo";
 
 function ApplicationStatusContent() {
@@ -12,13 +13,7 @@ function ApplicationStatusContent() {
   const router = useRouter();
 
   const appIdFromQuery = searchParams.get("id");
-  const [appId] = useState(() => {
-    if (appIdFromQuery) return appIdFromQuery;
-    if (typeof window !== "undefined") {
-      return sessionStorage.getItem("ulavan_latest_app_id") || "APP_US_SAMPLE001";
-    }
-    return "APP_US_SAMPLE001";
-  });
+  const [appId] = useState(() => appIdFromQuery || "APP_US_SAMPLE001");
 
   const [statusData, setStatusData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -133,12 +128,8 @@ function ApplicationStatusContent() {
   }
   const isBoth = role === "BOTH";
 
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-    }
+  const handleLogout = async () => {
+    await logoutSession();
     router.push("/login");
   };
 

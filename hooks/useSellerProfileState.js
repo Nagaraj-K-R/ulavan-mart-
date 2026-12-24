@@ -1,8 +1,13 @@
 "use client";
 
-import { useState, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/services/apiConfig";
+import {
+  useSessionUser,
+  updateSessionUser as updateSessionUserMemory,
+  logoutSession,
+} from "@/services/sessionAuth";
 import { getSellerCategories } from "@/services/categoryStorage";
 import {
   getDynamicSellerProfile,
@@ -185,54 +190,12 @@ export async function changeAccountPassword({
   );
 }
 
-const subscribeRawSession = (callback) => {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("storage", callback);
-  window.addEventListener("ulavan_session_updated", callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener("ulavan_session_updated", callback);
-  };
-};
-
-function getRawSessionSnapshot() {
-  if (typeof window === "undefined") return "{}";
-  return sessionStorage.getItem("ulavan_user") || "{}";
-}
-
-function getRawServerSnapshot() {
-  return "{}";
-}
-
 function useFullSessionUser() {
-  const rawJson = useSyncExternalStore(
-    subscribeRawSession,
-    getRawSessionSnapshot,
-    getRawServerSnapshot
-  );
-
-  try {
-    return JSON.parse(rawJson) || {};
-  } catch {
-    return {};
-  }
+  return useSessionUser() || {};
 }
 
 function updateSessionUserStorage(patchOrUpdater) {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = sessionStorage.getItem("ulavan_user");
-    const existing = raw ? JSON.parse(raw) : {};
-    const next =
-      typeof patchOrUpdater === "function"
-        ? patchOrUpdater(existing)
-        : { ...existing, ...patchOrUpdater };
-    sessionStorage.setItem("ulavan_user", JSON.stringify(next));
-    window.dispatchEvent(new Event("ulavan_session_updated"));
-    return next;
-  } catch {
-    return null;
-  }
+  return updateSessionUserMemory(patchOrUpdater);
 }
 
 function normalizeDocumentsMap(sources = []) {
@@ -342,12 +305,11 @@ function resolveRichSellerTypes(userObj, sellerData) {
     const norm = normalizeClassificationKey(token);
     if (!norm || norm === "seller" || norm === "buyer") continue;
     const matched = availableCats.find((c) => {
-      const codeNorm = normalizeClassificationKey(c.code || c.name);
       const nameNorm = normalizeClassificationKey(c.name);
       const idNorm = normalizeClassificationKey(c.id);
-      return norm === codeNorm || norm === nameNorm || norm === idNorm;
+      return norm === nameNorm || norm === idNorm;
     });
-    resolved.add(matched ? matched.code || matched.name : token);
+    resolved.add(matched ? matched.name : token);
   }
   return Array.from(resolved);
 }
@@ -503,13 +465,7 @@ function deriveRichSellerProfile(userObj) {
     sellerTypes: resolvedTypes,
     email: userObj.email || sellerData.email || base.email,
     phone: formattedPhone,
-    phoneVerified: Boolean(
-      sellerData.phoneVerified ||
-        sellerData.mobileVerified ||
-        userObj.phoneVerified ||
-        userObj.mobileVerified ||
-        sellerData.categoryDetails?.phoneVerified
-    ),
+    phoneVerified: Boolean(userObj.phoneVerified),
     address: sellerData.farmAddress || base.address,
     farmAddress: sellerData.farmAddress || base.address,
     district: sellerData.district || "",
@@ -584,7 +540,11 @@ function buildProfileSavePayload(profile, mode) {
     };
   }
 
-  const cleanPhone = String(profile.phone || "").replace(/\D/g, "");
+  const rawPhoneDigits = String(profile.phone || "").replace(/\D/g, "");
+  const cleanPhone =
+    rawPhoneDigits.length === 12 && rawPhoneDigits.startsWith("91")
+      ? rawPhoneDigits.slice(2)
+      : rawPhoneDigits.slice(-10);
   const cleanName = String(profile.accountName || "").trim();
   const resolvedBusinessName =
     profile.farmerFarmName ||
@@ -682,15 +642,24 @@ export function useSellerProfileState() {
       const userObj = userRes?.success && userRes.user ? userRes.user : null;
 
       if (sellerObj || userObj) {
+        const authoritativePhoneVerified =
+          userObj && userObj.phoneVerified !== undefined
+            ? Boolean(userObj.phoneVerified)
+            : sellerObj && sellerObj.phoneVerified !== undefined
+              ? Boolean(sellerObj.phoneVerified)
+              : false;
+
         const mergedBackend = {
           ...(userObj || {}),
           ...(sellerObj || {}),
+          phoneVerified: authoritativePhoneVerified,
           sellerData: {
             ...(userObj?.sellerData || {}),
             ...(userObj?.application?.profile || {}),
             ...(sellerObj?.sellerData || {}),
             ...(sellerObj?.application?.profile || {}),
             ...(sellerObj && !sellerObj.sellerData ? sellerObj : {}),
+            phoneVerified: authoritativePhoneVerified,
           },
           documents:
             sellerObj?.documents ||
@@ -710,6 +679,7 @@ export function useSellerProfileState() {
           name: existing?.name || mergedBackend.name || "",
           email: existing?.email || mergedBackend.email || "",
           mobile: existing?.mobile || mergedBackend.mobile || "",
+          phoneVerified: authoritativePhoneVerified,
           subType: existing?.subType || mergedBackend.subType || "",
           sellerTypes:
             existing?.sellerTypes?.length > 0
@@ -745,6 +715,10 @@ export function useSellerProfileState() {
       name: sessionUser?.name || liveProfileUser.name || "",
       email: sessionUser?.email || liveProfileUser.email || "",
       mobile: sessionUser?.mobile || liveProfileUser.mobile || "",
+      phoneVerified:
+        liveProfileUser.phoneVerified !== undefined
+          ? Boolean(liveProfileUser.phoneVerified)
+          : Boolean(sessionUser?.phoneVerified),
       subType: sessionUser?.subType || liveProfileUser.subType || "",
       sellerType: sessionUser?.sellerType || liveProfileUser.sellerType || "",
       sellerTypes:
@@ -813,7 +787,50 @@ export function useSellerProfileState() {
   const handleProfileFieldChange = (field, val) => {
     setSaveError("");
     setSaveNotice("");
-    setOverrides((prev) => ({ ...prev, [field]: val }));
+    setOverrides((prev) => {
+      const next = { ...prev, [field]: val };
+      if (field === "phone") {
+        const nextDigits = String(val || "").replace(/\D/g, "").slice(-10);
+        const baseDigits = String(baseProfile.phone || "").replace(/\D/g, "").slice(-10);
+        if (nextDigits !== baseDigits) {
+          next.phoneVerified = false;
+        }
+      }
+      return next;
+    });
+  };
+
+  const handlePhoneVerified = (verifiedPhone10) => {
+    const clean10 = String(verifiedPhone10 || "").replace(/\D/g, "").slice(-10);
+    const formatted = clean10 ? `+91 ${clean10}` : profile.phone;
+    setSaveError("");
+    setOverrides((prev) => {
+      const next = { ...prev };
+      delete next.phone;
+      delete next.phoneVerified;
+      return next;
+    });
+    setLiveProfileUser((prev) => ({
+      ...(prev || {}),
+      mobile: clean10 || prev?.mobile,
+      phoneVerified: true,
+      sellerData: {
+        ...(prev?.sellerData || {}),
+        phoneVerified: true,
+        verifiedPhone: clean10 || prev?.mobile,
+      },
+    }));
+    updateSessionUserStorage((existing) => ({
+      ...existing,
+      mobile: clean10 || existing?.mobile,
+      phoneVerified: true,
+      sellerData: {
+        ...(existing?.sellerData || {}),
+        phoneVerified: true,
+        verifiedPhone: clean10 || existing?.mobile,
+      },
+    }));
+    setSaveNotice(`Mobile number ${formatted} verified successfully.`);
   };
 
   const handleToggleCategory = (cat) => {
@@ -887,20 +904,60 @@ export function useSellerProfileState() {
         setSaveError("Please enter a valid email address.");
         return;
       }
-      const cleanPhone = String(profile.phone || "").replace(/\D/g, "");
-      if (!cleanPhone || cleanPhone.length < 10) {
+      const rawPhoneDigits = String(profile.phone || "").replace(/\D/g, "");
+      const cleanPhone =
+        rawPhoneDigits.length === 12 && rawPhoneDigits.startsWith("91")
+          ? rawPhoneDigits.slice(2)
+          : rawPhoneDigits.slice(-10);
+      if (!cleanPhone || cleanPhone.length !== 10) {
         setSaveError("Please enter a valid 10-digit mobile number.");
-        return;
+        return false;
       }
       if (profile.pinCode && String(profile.pinCode).length !== 6) {
         setSaveError("PIN code must be 6 digits.");
-        return;
+        return false;
       }
     }
 
     setIsSaving(true);
     try {
       const payload = buildProfileSavePayload(profile, mode);
+
+      const res = await updateSellerProfile(payload).catch(() => ({
+        success: false,
+        status: 0,
+        error: "Unable to reach backend profile service.",
+      }));
+
+      if (res.status >= 400 && res.status !== 404 && res.status !== 405) {
+        setSaveError(res.error || `Server rejected update (${res.status}).`);
+        return false;
+      }
+
+      const serverProfile = res.success ? res.data?.profile || null : null;
+      const savedMobile = serverProfile?.mobile || payload.mobile;
+      const savedName = serverProfile?.name || payload.name;
+      const savedPhoneVerified =
+        serverProfile && serverProfile.phoneVerified !== undefined
+          ? Boolean(serverProfile.phoneVerified)
+          : Boolean(profile.phoneVerified);
+
+      if (mode !== "settings") {
+        setLiveProfileUser((prev) => ({
+          ...(prev || {}),
+          ...(serverProfile || {}),
+          name: savedName || prev?.name,
+          email: payload.email || prev?.email,
+          mobile: savedMobile || prev?.mobile,
+          phoneVerified: savedPhoneVerified,
+          sellerData: {
+            ...(prev?.sellerData || {}),
+            ...payload.sellerData,
+            ...(serverProfile || {}),
+            phoneVerified: savedPhoneVerified,
+          },
+        }));
+      }
 
       updateSessionUserStorage((existing) => ({
         ...existing,
@@ -911,50 +968,36 @@ export function useSellerProfileState() {
               preferences: payload.preferences,
             }
           : {
-              name: payload.name || existing?.name,
-              username: payload.username || existing?.username,
+              name: savedName || existing?.name,
+              username: savedName || existing?.username,
               email: payload.email || existing?.email,
-              mobile: payload.mobile || existing?.mobile,
+              mobile: savedMobile || existing?.mobile,
+              phoneVerified: savedPhoneVerified,
               documents: payload.documents,
               sellerData: {
                 ...(existing?.sellerData || {}),
                 ...payload.sellerData,
+                phoneVerified: savedPhoneVerified,
               },
             }),
       }));
 
-      if (typeof window !== "undefined") {
-        sessionStorage.removeItem("ulavan_registered_user");
-        localStorage.removeItem("ulavan_registered_user");
-      }
-
-      const res = await updateSellerProfile(payload).catch(() => ({
-        success: false,
-        status: 0,
-        error: "Unable to reach backend profile service.",
-      }));
-
+      setOverrides({});
       if (res.success) {
-        setOverrides({});
         setSaveNotice(
           mode === "settings"
             ? "Account settings saved successfully."
             : "Profile and onboarding details saved successfully."
         );
-        return;
+        return true;
       }
 
-      if (res.status >= 400 && res.status !== 404 && res.status !== 405) {
-        setSaveError(res.error || `Server rejected update (${res.status}).`);
-        return;
-      }
-
-      setOverrides({});
       setSaveNotice(
         mode === "settings"
           ? "Account settings updated in your active session."
           : "Profile details updated in your active session."
       );
+      return true;
     } finally {
       setIsSaving(false);
     }
@@ -966,13 +1009,8 @@ export function useSellerProfileState() {
     setSaveNotice("");
   };
 
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-      localStorage.removeItem("token");
-    }
+  const handleLogout = async () => {
+    await logoutSession();
     router.push("/login");
   };
 
@@ -983,6 +1021,7 @@ export function useSellerProfileState() {
     saveNotice,
     saveError,
     handleProfileFieldChange,
+    handlePhoneVerified,
     handleToggleCategory,
     handleDocumentUploaded,
     handleToggleChannel,

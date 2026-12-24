@@ -6,16 +6,7 @@ import NotificationList from "@/components/seller/notifications/NotificationList
 import EventsCoveredCard from "@/components/seller/notifications/EventsCoveredCard";
 
 function getAuthHeaders() {
-  const headers = { "Content-Type": "application/json" };
-  if (typeof window !== "undefined") {
-    const token =
-      sessionStorage.getItem("ulavan_auth_token") ||
-      localStorage.getItem("ulavan_auth_token") ||
-      sessionStorage.getItem("token") ||
-      localStorage.getItem("token");
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
-  return headers;
+  return { "Content-Type": "application/json" };
 }
 
 export default function NotificationsPage() {
@@ -29,6 +20,7 @@ export default function NotificationsPage() {
       try {
         const res = await fetch("/api/v1/seller/notifications", {
           headers: getAuthHeaders(),
+          credentials: "same-origin",
           cache: "no-store",
         });
         const json = await res.json().catch(() => null);

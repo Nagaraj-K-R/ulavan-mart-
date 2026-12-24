@@ -19,6 +19,7 @@ import {
   reconcileRazorpayPayments,
   fetchCurrentUserProfile,
 } from "@/services/paymentApi";
+import { setSessionUser, logoutSession } from "@/services/sessionAuth";
 
 /**
  * Clean & Modular PaymentView Component
@@ -78,12 +79,8 @@ export default function PaymentView({
     }
   };
 
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-    }
+  const handleLogout = async () => {
+    await logoutSession();
     router.push("/login");
   };
 
@@ -194,8 +191,8 @@ export default function PaymentView({
                 );
               }
               const profileRes = await fetchCurrentUserProfile().catch(() => null);
-              if (profileRes?.success && profileRes.user && typeof window !== "undefined") {
-                sessionStorage.setItem("ulavan_user", JSON.stringify(profileRes.user));
+              if (profileRes?.success && profileRes.user) {
+                setSessionUser(profileRes.user);
               }
               await completeUnlockPayment(response.razorpay_payment_id);
             } catch (verifyErr) {

@@ -4,7 +4,14 @@ import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSessionUser, getSellerVerificationState } from "@/services/sessionAuth";
+import {
+  useSessionUser,
+  getSellerVerificationState,
+  setSessionUser,
+  updateSessionUser,
+  syncAuthCookies,
+  logoutSession,
+} from "@/services/sessionAuth";
 import BrandLogo from "@/components/ui/BrandLogo";
 
 export default function GetStartedPage() {
@@ -16,20 +23,21 @@ export default function GetStartedPage() {
 
   const syncLiveStatus = async (isMountedCheck = () => true) => {
     try {
-      const token =
-        (typeof window !== "undefined" &&
-          (sessionStorage.getItem("ulavan_auth_token") ||
-            localStorage.getItem("ulavan_auth_token"))) ||
-        "";
-
-      if (!token) return null;
-
       const headers = {
-        Authorization: `Bearer ${token}`,
         "Cache-Control": "no-cache, no-store, must-revalidate",
       };
 
-      const userRes = await fetch("/api/user/me", { headers, cache: "no-store" }).catch(() => null);
+      const userRes = await fetch("/api/user/me", {
+        headers,
+        credentials: "same-origin",
+        cache: "no-store",
+      }).catch(() => null);
+
+      if (userRes && userRes.status === 401) {
+        await logoutSession();
+        router.replace("/login");
+        return null;
+      }
 
       let userData = null;
       if (userRes && userRes.ok) {
@@ -39,7 +47,11 @@ export default function GetStartedPage() {
 
       let sellerObj = null;
       if (userData && (userData.sellerPaid || userData.sellerApproved)) {
-        const sellerRes = await fetch("/api/v1/seller/profile", { headers, cache: "no-store" }).catch(() => null);
+        const sellerRes = await fetch("/api/v1/seller/profile", {
+          headers,
+          credentials: "same-origin",
+          cache: "no-store",
+        }).catch(() => null);
         if (sellerRes && sellerRes.ok) {
           const sResult = await sellerRes.json().catch(() => null);
           sellerObj =
@@ -76,10 +88,7 @@ export default function GetStartedPage() {
 
         if (isMountedCheck()) {
           setLiveUser(mergedUser);
-          if (typeof window !== "undefined") {
-            sessionStorage.setItem("ulavan_user", JSON.stringify(mergedUser));
-            window.dispatchEvent(new Event("ulavan_session_updated"));
-          }
+          setSessionUser(mergedUser);
         }
         return mergedUser;
       }
@@ -120,17 +129,13 @@ export default function GetStartedPage() {
   // 4. Role Selection Redirection Handler
   const handleSelectRole = (role, forceEdit = false) => {
     try {
-      const stored = sessionStorage.getItem("ulavan_user");
-      const base = stored ? JSON.parse(stored) : (activeUser || {});
-
       const roleCapitalized = role === "buyer" ? "Buyer" : "Seller";
-      const updatedUser = {
-        ...base,
+      const updatedUser = updateSessionUser((existing) => ({
+        ...(existing || activeUser || {}),
         activeRole: role,
         role: roleCapitalized,
-      };
-
-      sessionStorage.setItem("ulavan_user", JSON.stringify(updatedUser));
+      }));
+      syncAuthCookies(updatedUser);
 
       if (role === "seller") {
         if (forceEdit) {
@@ -243,12 +248,8 @@ export default function GetStartedPage() {
     },
   ];
 
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-    }
+  const handleLogout = async () => {
+    await logoutSession();
     router.push("/login");
   };
 

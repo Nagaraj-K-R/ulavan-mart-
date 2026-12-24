@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { logoutSession, setSessionUser } from "@/services/sessionAuth";
 
 export default function BuyerAuthGuard({ children }) {
   const router = useRouter();
@@ -12,40 +13,25 @@ export default function BuyerAuthGuard({ children }) {
 
     const verifyAuth = async () => {
       try {
-        const token =
-          sessionStorage.getItem("ulavan_auth_token") ||
-          localStorage.getItem("ulavan_auth_token") ||
-          sessionStorage.getItem("token") ||
-          localStorage.getItem("token") ||
-          "";
-
-        if (!token) {
-          router.replace("/login");
-          return;
-        }
-
         const res = await fetch("/api/user/me", {
           headers: {
-            Authorization: `Bearer ${token}`,
             "Cache-Control": "no-cache, no-store, must-revalidate",
           },
+          credentials: "same-origin",
           cache: "no-store",
         }).catch(() => null);
 
-        if (res && res.status === 401) {
-          sessionStorage.removeItem("ulavan_auth_token");
-          sessionStorage.removeItem("ulavan_user");
-          localStorage.removeItem("ulavan_auth_token");
-          localStorage.removeItem("ulavan_user");
+        if (!res || res.status === 401) {
+          await logoutSession();
           router.replace("/login");
           return;
         }
 
-        if (res && res.ok) {
+        if (res.ok) {
           const json = await res.json().catch(() => null);
           const u = json?.data || json?.user || json || null;
           if (u && typeof u === "object") {
-            sessionStorage.setItem("ulavan_user", JSON.stringify(u));
+            setSessionUser(u);
             if (!u.buyerPaid && typeof window !== "undefined" && window.location.pathname !== "/buyer/explore") {
               router.replace("/buyer/explore");
               return;

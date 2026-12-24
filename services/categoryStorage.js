@@ -229,66 +229,29 @@ function notifyCategoryUpdate() {
   }
 }
 
-/**
- * Retrieve Seller Categories from localStorage or fall back to defaults
- */
+export function emitCategorySyncEvent() {
+  notifyCategoryUpdate();
+}
+
+let memorySellerCategories = [...DEFAULT_SELLER_CATEGORIES];
+let memoryBuyerCategories = [...DEFAULT_BUYER_CATEGORIES];
+
 export function getSellerCategories() {
-  if (typeof window === "undefined") return DEFAULT_SELLER_CATEGORIES;
-  try {
-    const raw = localStorage.getItem(SELLER_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(SELLER_STORAGE_KEY, JSON.stringify(DEFAULT_SELLER_CATEGORIES));
-      return DEFAULT_SELLER_CATEGORIES;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_SELLER_CATEGORIES;
-  } catch {
-    return DEFAULT_SELLER_CATEGORIES;
-  }
+  return memorySellerCategories.length > 0 ? memorySellerCategories : DEFAULT_SELLER_CATEGORIES;
 }
 
-/**
- * Retrieve Buyer Categories from localStorage or fall back to defaults
- */
 export function getBuyerCategories() {
-  if (typeof window === "undefined") return DEFAULT_BUYER_CATEGORIES;
-  try {
-    const raw = localStorage.getItem(BUYER_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(BUYER_STORAGE_KEY, JSON.stringify(DEFAULT_BUYER_CATEGORIES));
-      return DEFAULT_BUYER_CATEGORIES;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_BUYER_CATEGORIES;
-  } catch {
-    return DEFAULT_BUYER_CATEGORIES;
-  }
+  return memoryBuyerCategories.length > 0 ? memoryBuyerCategories : DEFAULT_BUYER_CATEGORIES;
 }
 
-/**
- * Save Seller Categories to storage and notify UI
- */
 export function saveSellerCategories(categories) {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(SELLER_STORAGE_KEY, JSON.stringify(categories));
-    notifyCategoryUpdate();
-  } catch (err) {
-    console.error("Failed to save seller categories:", err);
-  }
+  memorySellerCategories = Array.isArray(categories) && categories.length > 0 ? categories : DEFAULT_SELLER_CATEGORIES;
+  notifyCategoryUpdate();
 }
 
-/**
- * Save Buyer Categories to storage and notify UI
- */
 export function saveBuyerCategories(categories) {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(BUYER_STORAGE_KEY, JSON.stringify(categories));
-    notifyCategoryUpdate();
-  } catch (err) {
-    console.error("Failed to save buyer categories:", err);
-  }
+  memoryBuyerCategories = Array.isArray(categories) && categories.length > 0 ? categories : DEFAULT_BUYER_CATEGORIES;
+  notifyCategoryUpdate();
 }
 
 /**

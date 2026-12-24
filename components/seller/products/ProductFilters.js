@@ -17,7 +17,7 @@ export default function ProductFilters({
 }) {
   const dynamicCategories = getSellerCategories()
     .filter((c) => c.status === "Active")
-    .map((c) => c.code || c.name);
+    .map((c) => c.name);
   const categoryOptions = ["All categories", ...dynamicCategories];
   const statusOptions = [
     "All statuses",

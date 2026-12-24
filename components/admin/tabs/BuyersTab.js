@@ -3,6 +3,12 @@
 import React, { useState } from "react";
 import { Search, ListFilter, Users, Eye, X, Phone, MapPin, CreditCard, Building2, CheckCircle2, XCircle, AlertCircle, ShieldCheck, ChevronRight, ChevronDown } from "lucide-react";
 import { updateBuyerStatus, resolveBuyerCategoryRequest } from "@/services/adminApi";
+import { emitCategorySyncEvent } from "@/services/categoryStorage";
+import {
+  normalizeOnboardingFieldsPayload,
+  DocumentRequirementsSelector,
+  OnboardingSchemaBuilder,
+} from "./CategorySchemaFields";
 
 export const TAMIL_NADU_DISTRICTS = [
   "Coimbatore",
@@ -134,27 +140,55 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
       buyer,
       reqName,
       reqDesc,
+      subcategoriesStr: "",
+      requiresBusinessName: true,
+      maxKg: "",
+      requiredDocuments: [],
+      onboardingFields: [],
       message: "",
     });
   };
 
-  const handleResolveBuyerOther = async (buyer, action) => {
-    if (resolvingBuyerOtherId) return;
+  const handleResolveBuyerOther = async (popupState) => {
+    const {
+      buyer,
+      action,
+      reqName: editedName,
+      reqDesc: editedDesc,
+      subcategoriesStr,
+      requiresBusinessName,
+      maxKg,
+      requiredDocuments,
+      onboardingFields,
+    } = popupState || {};
+    if (!buyer || resolvingBuyerOtherId) return;
     setResolvingBuyerOtherId(buyer.id);
     try {
       const reqName =
+        String(editedName || "").trim() ||
         buyer.categoryRequest?.requestedName ||
         buyer.otherCategoryRequest?.requestedName ||
         buyer.businessName ||
         "Custom Buyer Classification";
-      const reqDesc =
-        buyer.categoryRequest?.description || buyer.otherCategoryRequest?.description || "";
+      const reqDesc = String(editedDesc ?? "").trim();
+      const subList = String(subcategoriesStr || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await resolveBuyerCategoryRequest(buyer.id, {
         action,
         requestId: buyer.categoryRequest?.id,
         categoryName: reqName,
         description: reqDesc,
-        ...(action === "CREATE_NEW" ? { subcategories: [reqName] } : {}),
+        ...(action === "CREATE_NEW"
+          ? {
+              subcategories: subList.length > 0 ? subList : [reqName],
+              requiresBusinessName: Boolean(requiresBusinessName),
+              maxKg: maxKg !== "" && Number(maxKg) > 0 ? Number(maxKg) : null,
+              requiredDocuments: Array.isArray(requiredDocuments) ? requiredDocuments : [],
+              onboardingSchema: normalizeOnboardingFieldsPayload(onboardingFields || []),
+            }
+          : {}),
       }).catch((err) => ({ success: false, error: err?.message || "Network error" }));
       if (res?.success) {
         const nextStatus = action === "REJECT" ? "Rejected" : "Approved";
@@ -184,12 +218,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
               : { requestedName: reqName, description: reqDesc, status: nextReqStatus, resolvedCategoryName: resolvedCatName },
           }));
         }
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("ulavan_categories_updated"));
-          try {
-            localStorage.setItem("ulavan_categories_sync_ts", String(Date.now()));
-          } catch {}
-        }
+        emitCategorySyncEvent();
         if (onNotify) onNotify(res.message || `Buyer custom request ${nextStatus.toLowerCase()} and saved to database.`);
         setBuyerApprovalPopup({
           mode: "success",
@@ -868,8 +897,14 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
 
       {/* Centered Confirmation / Result Popup for Custom Buyer Classification */}
       {buyerApprovalPopup && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white border border-gray-200 shadow-2xl p-6 space-y-4 text-center animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
+          <div
+            className={`w-full ${
+              buyerApprovalPopup.mode === "confirm" && buyerApprovalPopup.action === "CREATE_NEW"
+                ? "max-w-lg text-left"
+                : "max-w-md text-center"
+            } rounded-2xl bg-white border border-gray-200 shadow-2xl p-6 space-y-4 my-auto animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto`}
+          >
             <div
               className={`w-12 h-12 rounded-full mx-auto flex items-center justify-center ${
                 buyerApprovalPopup.mode === "error"
@@ -887,29 +922,146 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
             </div>
 
             <div className="space-y-1.5">
-              <h3 className="text-lg font-extrabold text-gray-900">
+              <h3 className="text-lg font-extrabold text-gray-900 text-center">
                 {buyerApprovalPopup.mode === "confirm"
                   ? buyerApprovalPopup.action === "REJECT"
                     ? "Decline Buyer Classification?"
-                    : "Approve Buyer Classification?"
+                    : "Approve & Configure New Buyer Category"
                   : buyerApprovalPopup.mode === "success"
                     ? "Action Completed"
                     : "Action Failed"}
               </h3>
               {buyerApprovalPopup.mode === "confirm" ? (
-                <div className="text-xs sm:text-sm text-gray-600 space-y-1">
-                  <p>
-                    Buyer: <strong className="text-gray-900">{buyerApprovalPopup.buyer?.businessName || buyerApprovalPopup.buyer?.name}</strong>
-                  </p>
-                  <p>
-                    Proposed Category: <strong className="text-[#174B35]">{buyerApprovalPopup.reqName}</strong>
-                  </p>
-                  {buyerApprovalPopup.reqDesc && (
-                    <p className="text-gray-500">Description: {buyerApprovalPopup.reqDesc}</p>
-                  )}
-                </div>
+                buyerApprovalPopup.action === "CREATE_NEW" ? (
+                  <div className="space-y-3 text-xs pt-2">
+                    <p className="text-gray-600 text-center">
+                      Buyer: <strong className="text-gray-900">{buyerApprovalPopup.buyer?.businessName || buyerApprovalPopup.buyer?.name}</strong>
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          New Category Name (Public) *
+                        </label>
+                        <input
+                          type="text"
+                          value={buyerApprovalPopup.reqName || ""}
+                          onChange={(e) =>
+                            setBuyerApprovalPopup((p) => ({ ...p, reqName: e.target.value }))
+                          }
+                          className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 font-semibold focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Subcategories (Comma-separated)
+                        </label>
+                        <input
+                          type="text"
+                          value={buyerApprovalPopup.subcategoriesStr || ""}
+                          onChange={(e) =>
+                            setBuyerApprovalPopup((p) => ({ ...p, subcategoriesStr: e.target.value }))
+                          }
+                          placeholder="e.g. Bulk Paddy, Organic Millets"
+                          className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Category Description
+                        </label>
+                        <input
+                          type="text"
+                          value={buyerApprovalPopup.reqDesc || ""}
+                          onChange={(e) =>
+                            setBuyerApprovalPopup((p) => ({ ...p, reqDesc: e.target.value }))
+                          }
+                          placeholder="Short description shown on buyer onboarding cards"
+                          className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/80 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(buyerApprovalPopup.requiresBusinessName)}
+                        onChange={(e) =>
+                          setBuyerApprovalPopup((p) => ({
+                            ...p,
+                            requiresBusinessName: e.target.checked,
+                          }))
+                        }
+                        className="mt-0.5 w-4 h-4 accent-[#174B35] rounded cursor-pointer"
+                      />
+                      <div>
+                        <span className="block text-xs font-bold text-[#174B35]">
+                          Collect Business / Organization / Shop Name
+                        </span>
+                        <span className="block text-[11px] text-gray-500">
+                          Turn ON for B2B buyers; turn OFF for individual household buyers.
+                        </span>
+                      </div>
+                    </label>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Max Quantity Limit (kg)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        placeholder="e.g. 40 (leave blank for Unlimited)"
+                        value={buyerApprovalPopup.maxKg || ""}
+                        onChange={(e) =>
+                          setBuyerApprovalPopup((p) => ({ ...p, maxKg: e.target.value }))
+                        }
+                        className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                      />
+                    </div>
+
+                    <DocumentRequirementsSelector
+                      role="buyer"
+                      docs={buyerApprovalPopup.requiredDocuments || []}
+                      setDocs={(updater) =>
+                        setBuyerApprovalPopup((p) => ({
+                          ...p,
+                          requiredDocuments:
+                            typeof updater === "function"
+                              ? updater(p.requiredDocuments || [])
+                              : updater,
+                        }))
+                      }
+                    />
+
+                    <OnboardingSchemaBuilder
+                      role="buyer"
+                      fields={buyerApprovalPopup.onboardingFields || []}
+                      setFields={(updater) =>
+                        setBuyerApprovalPopup((p) => ({
+                          ...p,
+                          onboardingFields:
+                            typeof updater === "function"
+                              ? updater(p.onboardingFields || [])
+                              : updater,
+                        }))
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="text-xs sm:text-sm text-gray-600 space-y-1 text-center">
+                    <p>
+                      Buyer: <strong className="text-gray-900">{buyerApprovalPopup.buyer?.businessName || buyerApprovalPopup.buyer?.name}</strong>
+                    </p>
+                    <p>
+                      Proposed Category: <strong className="text-[#174B35]">{buyerApprovalPopup.reqName}</strong>
+                    </p>
+                    {buyerApprovalPopup.reqDesc && (
+                      <p className="text-gray-500">Description: {buyerApprovalPopup.reqDesc}</p>
+                    )}
+                  </div>
+                )
               ) : (
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed text-center">
                   {buyerApprovalPopup.message}
                 </p>
               )}
@@ -929,9 +1081,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                   <button
                     type="button"
                     disabled={Boolean(resolvingBuyerOtherId)}
-                    onClick={() =>
-                      handleResolveBuyerOther(buyerApprovalPopup.buyer, buyerApprovalPopup.action)
-                    }
+                    onClick={() => handleResolveBuyerOther(buyerApprovalPopup)}
                     className={`px-5 py-2 rounded-xl text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer disabled:opacity-60 ${
                       buyerApprovalPopup.action === "REJECT"
                         ? "bg-red-600 hover:bg-red-700"

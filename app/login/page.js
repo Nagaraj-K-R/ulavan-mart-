@@ -5,7 +5,7 @@ import AuthLayout from "@/components/auth/AuthLayout";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
-import { syncAuthCookies } from "@/services/sessionAuth";
+import { setSessionUser, syncAuthCookies } from "@/services/sessionAuth";
 
 function LoginContent() {
   const router = useRouter();
@@ -59,25 +59,13 @@ function LoginContent() {
     setIsLoading(true);
 
     try {
-      // 1. Check local session registration cache
-      let storedUser = null;
-      if (typeof window !== "undefined") {
-        try {
-          const raw =
-            sessionStorage.getItem("ulavan_registered_user") ||
-            localStorage.getItem("ulavan_registered_user");
-          if (raw) storedUser = JSON.parse(raw);
-        } catch {
-          // ignore
-        }
-      }
-
-      // 2. Strict Backend API login
+      // Strict Backend API login (JWT is stored server-side in an HttpOnly cookie)
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
+        credentials: "same-origin",
         body: JSON.stringify({
           identifier: identifier.trim().toLowerCase(),
           email: identifier.includes("@") ? identifier.trim().toLowerCase() : undefined,
@@ -103,33 +91,13 @@ function LoginContent() {
         return;
       }
 
-      // Strictly store the authoritative user data received from backend
+      // Strictly store authoritative user data in memory only (no localStorage/sessionStorage)
       const userData = data.user || data.data || data;
-      const token = data.token;
-
-      // Always direct user to role selection / switching screen (/get-started)
-      // so they can choose or switch between Buyer and Seller anytime (even after payment)
       const targetRoute = "/get-started";
 
-      // Save user session
-      try {
-        if (token) {
-          sessionStorage.setItem("ulavan_auth_token", token);
-          localStorage.setItem("ulavan_auth_token", token);
-        }
-        if (userData && typeof userData === "object") {
-          sessionStorage.setItem("ulavan_user", JSON.stringify(userData));
-          syncAuthCookies(userData);
-        }
-        sessionStorage.removeItem("ulavan_registered_user");
-        localStorage.removeItem("ulavan_registered_user");
-        sessionStorage.removeItem("ulavan_latest_app_id");
-        localStorage.removeItem("ulavan_onboarding_draft_seller");
-        localStorage.removeItem("ulavan_onboarding_draft_buyer");
-        sessionStorage.removeItem("ulavan_onboarding_draft_seller");
-        sessionStorage.removeItem("ulavan_onboarding_draft_buyer");
-      } catch {
-        // ignore
+      if (userData && typeof userData === "object") {
+        setSessionUser(userData);
+        syncAuthCookies(userData);
       }
 
       // Keep handshake animation visible briefly while navigating, then reset

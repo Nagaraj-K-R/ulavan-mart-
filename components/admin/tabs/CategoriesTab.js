@@ -18,9 +18,19 @@ import {
   CheckCircle2,
   AlertCircle,
   HelpCircle,
-  Upload,
-  Image as ImageIcon,
 } from "lucide-react";
+import {
+  toEditableDocEntries,
+  ensureSellerAadhaarDoc,
+  normalizeOnboardingFieldsPayload,
+  normalizeFormFieldsPayload,
+  toEditableOnboardingField,
+  uploadCategoryImageFile,
+  CategoryImageField,
+  DocumentRequirementsSelector,
+  OnboardingSchemaBuilder,
+  FormSchemaBuilder,
+} from "./CategorySchemaFields";
 import {
   getSellerCategories,
   getBuyerCategories,
@@ -68,346 +78,6 @@ const fetchCategoriesSnapshot = async () => {
   }
 };
 
-const DOCUMENT_OPTIONS = [
-  "LAND_PROOF",
-  "ORGANIC_CERTIFICATE",
-  "GST_CERTIFICATE",
-  "FSSAI_LICENSE",
-  "FPO_CERTIFICATE",
-  "ID_PROOF",
-];
-
-const toEditableDocEntries = (docs = []) => {
-  if (!Array.isArray(docs)) return [];
-  const seen = new Set();
-  const result = [];
-  for (const item of docs) {
-    if (item && typeof item === "object") {
-      const type = String(item.type || item.documentType || item.code || "").trim().toUpperCase();
-      if (!type || seen.has(type)) continue;
-      seen.add(type);
-      result.push({ type, required: Boolean(item.required) });
-    } else {
-      const type = String(item || "").trim().toUpperCase();
-      if (!type || seen.has(type)) continue;
-      seen.add(type);
-      result.push({ type, required: true });
-    }
-  }
-  return result;
-};
-
-const ensureSellerAadhaarDoc = (docs = [], role = "seller") => {
-  const entries = toEditableDocEntries(docs);
-  if (role !== "seller") return entries;
-  const hasIdProof = entries.some((d) => d.type === "ID_PROOF");
-  if (!hasIdProof) {
-    return [{ type: "ID_PROOF", required: true }, ...entries];
-  }
-  return entries.map((d) =>
-    d.type === "ID_PROOF" ? { ...d, required: true } : d
-  );
-};
-
-function DocumentRequirementsSelector({ role, docs, setDocs }) {
-  const [customInput, setCustomInput] = useState("");
-  const editableDocs = ensureSellerAadhaarDoc(docs, role);
-  const selectedTypes = new Set(editableDocs.map((d) => d.type));
-
-  const toggleDoc = (docType) => {
-    if (role === "seller" && docType === "ID_PROOF") return;
-    setDocs((prev) => {
-      const current = ensureSellerAadhaarDoc(prev, role);
-      const exists = current.some((d) => d.type === docType);
-      if (exists) {
-        return current.filter((d) => d.type !== docType);
-      }
-      return [...current, { type: docType, required: role === "seller" }];
-    });
-  };
-
-  const setDocRequired = (docType, isRequired) => {
-    if (role === "seller" && docType === "ID_PROOF") return;
-    setDocs((prev) =>
-      ensureSellerAadhaarDoc(prev, role).map((d) =>
-        d.type === docType ? { ...d, required: isRequired } : d
-      )
-    );
-  };
-
-  const handleAddCustomDoc = () => {
-    const code = customInput
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "");
-    if (!code) return;
-    setDocs((prev) => {
-      const current = toEditableDocEntries(prev);
-      if (current.some((d) => d.type === code)) return current;
-      return [...current, { type: code, required: role === "seller" }];
-    });
-    setCustomInput("");
-  };
-
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
-          Onboarding Documents (Required / Optional)
-        </label>
-        <span className="text-[10px] font-semibold text-gray-500">
-          {editableDocs.length === 0 ? "None selected" : `${editableDocs.length} selected`}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap gap-1.5">
-        {DOCUMENT_OPTIONS.map((doc) => {
-          const checked = selectedTypes.has(doc);
-          return (
-            <button
-              key={doc}
-              type="button"
-              onClick={() => toggleDoc(doc)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${checked
-                ? "bg-[#174B35] text-white border-[#174B35]"
-                : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
-                }`}
-            >
-              {doc}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="flex gap-2">
-        <input
-          type="text"
-          placeholder="Add custom doc (e.g. APEDA Certificate, Trade License)"
-          value={customInput}
-          onChange={(e) => setCustomInput(e.target.value)}
-          className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-        />
-        <button
-          type="button"
-          onClick={handleAddCustomDoc}
-          className="px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-xs font-bold cursor-pointer"
-        >
-          + Add Doc
-        </button>
-      </div>
-
-      {editableDocs.length > 0 && (
-        <div className="space-y-1.5 pt-1">
-        {editableDocs.map((doc) => {
-          const isLockedSellerAadhaar = role === "seller" && doc.type === "ID_PROOF";
-          return (
-            <div
-              key={doc.type}
-              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-200"
-            >
-              <span className="text-[11px] font-bold text-gray-800 truncate">
-                {doc.type === "ID_PROOF" && role === "seller"
-                  ? "ID_PROOF (Aadhaar · Mandatory for Seller)"
-                  : doc.type}
-              </span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setDocRequired(doc.type, true)}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${doc.required
-                    ? "bg-[#174B35] text-white border-[#174B35]"
-                    : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                    } ${isLockedSellerAadhaar ? "cursor-default" : "cursor-pointer"}`}
-                >
-                  Required
-                </button>
-                {!isLockedSellerAadhaar && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setDocRequired(doc.type, false)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${!doc.required
-                        ? "bg-amber-600 text-white border-amber-600"
-                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                        }`}
-                    >
-                      Optional
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleDoc(doc.type)}
-                      className="text-rose-500 hover:text-rose-700 pl-1 cursor-pointer"
-                      title="Remove document"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const normalizeOnboardingFieldsPayload = (fields = []) =>
-  (Array.isArray(fields) ? fields : [])
-    .filter((f) => f && String(f.label || "").trim())
-    .map((f) => ({
-      ...(f.key ? { key: String(f.key).trim() } : {}),
-      label: String(f.label).trim(),
-      type: f.type || "text",
-      required: Boolean(f.required),
-      ...(f.type === "select"
-        ? {
-          options: String(f.optionsStr ?? (Array.isArray(f.options) ? f.options.join(", ") : ""))
-            .split(",")
-            .map((o) => o.trim())
-            .filter(Boolean),
-        }
-        : {}),
-      ...(f.type === "yesno" && String(f.followUpLabel || "").trim()
-        ? {
-          followUpKey:
-            f.followUpKey ||
-            String(f.followUpLabel)
-              .trim()
-              .toLowerCase()
-              .replace(/[^a-z0-9]+/g, "_"),
-          followUpLabel: String(f.followUpLabel).trim(),
-        }
-        : {}),
-    }));
-
-const toEditableOnboardingField = (f = {}) => ({
-  key: f.key || "",
-  label: f.label || "",
-  type: f.type || "text",
-  required: Boolean(f.required),
-  optionsStr: Array.isArray(f.options) ? f.options.join(", ") : f.optionsStr || "",
-  followUpKey: f.followUpKey || "",
-  followUpLabel: f.followUpLabel || "",
-});
-
-function OnboardingSchemaBuilder({ role, fields, setFields }) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1.5">
-        <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
-          {role === "seller"
-            ? "Seller Onboarding Compliance Fields"
-            : "Buyer Onboarding Green-Box Fields"}
-        </label>
-        <button
-          type="button"
-          onClick={() =>
-            setFields((prev) => [
-              ...prev,
-              { label: "", type: "text", required: false, optionsStr: "", followUpLabel: "" },
-            ])
-          }
-          className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
-        >
-          + Add Question
-        </button>
-      </div>
-
-      {fields.length === 0 ? (
-        <p className="text-[11px] text-gray-500 italic p-2.5 rounded-xl bg-gray-50 border border-dashed border-gray-200">
-          No custom fields configured. Only location details will appear unless you add questions above.
-        </p>
-      ) : (
-        <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-          {fields.map((field, idx) => (
-            <div key={idx} className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/70 space-y-2">
-              <div className="grid grid-cols-12 gap-2 items-center">
-                <input
-                  type="text"
-                  placeholder="Field label (e.g. Business Name, FSSAI?)"
-                  value={field.label}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setFields((prev) => prev.map((f, i) => (i === idx ? { ...f, label: val } : f)));
-                  }}
-                  className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                />
-                <select
-                  value={field.type}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setFields((prev) => prev.map((f, i) => (i === idx ? { ...f, type: val } : f)));
-                  }}
-                  className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                >
-                  <option value="text">Text</option>
-                  <option value="yesno">Yes / No</option>
-                  <option value="select">Dropdown</option>
-                  <option value="number">Number</option>
-                  <option value="date">Date</option>
-                </select>
-                <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(field.required)}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setFields((prev) =>
-                        prev.map((f, i) => (i === idx ? { ...f, required: checked } : f))
-                      );
-                    }}
-                  />
-                  Req
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setFields((prev) => prev.filter((_, i) => i !== idx))}
-                  className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {field.type === "yesno" && (
-                <input
-                  type="text"
-                  placeholder="If Yes, ask for (optional, e.g. GSTIN Number)"
-                  value={field.followUpLabel || ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setFields((prev) =>
-                      prev.map((f, i) => (i === idx ? { ...f, followUpLabel: val } : f))
-                    );
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                />
-              )}
-
-              {field.type === "select" && (
-                <input
-                  type="text"
-                  placeholder="Dropdown options (comma separated)"
-                  value={field.optionsStr || ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setFields((prev) =>
-                      prev.map((f, i) => (i === idx ? { ...f, optionsStr: val } : f))
-                    );
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function CategoriesTab({ onNotify }) {
   // Role Tab: 'seller' | 'buyer'
   const [activeRole, setActiveRole] = useState("seller");
@@ -425,6 +95,7 @@ export default function CategoriesTab({ onNotify }) {
   // Form State for Create Category
   const [newCatRole, setNewCatRole] = useState("seller");
   const [newCatName, setNewCatName] = useState("");
+  const [newCatDescription, setNewCatDescription] = useState("");
   const [newCatImageUrl, setNewCatImageUrl] = useState("");
   const [uploadingCatImg, setUploadingCatImg] = useState(false);
   const [newCatSubcategories, setNewCatSubcategories] = useState("");
@@ -604,29 +275,12 @@ export default function CategoriesTab({ onNotify }) {
   };
 
   // Upload Category Image to Backend Storage
-  const handleUploadCategoryImage = async (file, onUrl) => {
-    if (!file) return;
-    setUploadingCatImg(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/v1/admin/hero-banners/upload", {
-        method: "POST",
-        body: fd,
-      });
-      const data = await res.json().catch(() => null);
-      const url = data?.data?.url || data?.url;
-      if (!res.ok || !data?.success || !url) {
-        throw new Error(data?.message || "Failed to upload category image.");
-      }
-      onUrl(url);
-      if (onNotify) onNotify("Category image uploaded.");
-    } catch (err) {
-      if (onNotify) onNotify(err?.message || "Image upload failed.");
-    } finally {
-      setUploadingCatImg(false);
-    }
-  };
+  const handleUploadCategoryImage = (file, onUrl) =>
+    uploadCategoryImageFile(file, {
+      setUploading: setUploadingCatImg,
+      onUrl,
+      onNotify,
+    });
 
   // Handle Submit Create Category (Seller & Buyer -> PostgreSQL)
   const handleCreateCategory = async (e) => {
@@ -648,29 +302,14 @@ export default function CategoriesTab({ onNotify }) {
       const onboardingSchema = normalizeOnboardingFieldsPayload(newCatOnboardingFields);
 
       const formSchema =
-        newCatRole === "seller"
-          ? newCatFields
-            .filter((f) => f.label.trim())
-            .map((f) => ({
-              label: f.label.trim(),
-              type: f.type || "text",
-              required: Boolean(f.required),
-              ...(f.type === "select"
-                ? {
-                  options: String(f.optionsStr || "")
-                    .split(",")
-                    .map((o) => o.trim())
-                    .filter(Boolean),
-                }
-                : {}),
-            }))
-          : undefined;
+        newCatRole === "seller" ? normalizeFormFieldsPayload(newCatFields) : undefined;
 
       const roleCategories = newCatRole === "seller" ? sellerCats : buyerCats;
       const res = await createAdminCategory(
         {
           role: newCatRole,
           name: newCatName.trim(),
+          description: newCatDescription.trim(),
           subcategories: subList.length > 0 ? subList : ["General Agricultural Produce"],
           requiredDocuments: ensureSellerAadhaarDoc(newCatDocs, newCatRole),
           onboardingSchema,
@@ -688,20 +327,12 @@ export default function CategoriesTab({ onNotify }) {
 
       if (res?.success) {
         const createdName = res?.data?.name || newCatName.trim();
-        if (newCatRole === "buyer" && typeof window !== "undefined") {
-          try {
-            const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
-            const val = newCatMaxKg !== "" && Number(newCatMaxKg) > 0 ? Number(newCatMaxKg) : null;
-            if (res?.data?.id) map[res.data.id] = val;
-            map[createdName.toLowerCase()] = val;
-            localStorage.setItem("ulavan_buyer_cat_max_kg", JSON.stringify(map));
-          } catch {}
-        }
         await loadCategories();
         emitCategorySyncEvent();
         setActiveRole(newCatRole);
         setShowAddCatModal(false);
         setNewCatName("");
+        setNewCatDescription("");
         setNewCatImageUrl("");
         setNewCatSubcategories("");
         setNewCatRequiresBusinessName(true);
@@ -769,15 +400,10 @@ export default function CategoriesTab({ onNotify }) {
 
   // Handle Open Edit Modal
   const handleOpenEdit = (cat) => {
-    let fallbackMaxKg = cat.maxKg ?? cat.max_kg ?? null;
-    if (fallbackMaxKg == null && typeof window !== "undefined") {
-      try {
-        const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
-        fallbackMaxKg = map[cat.id] ?? map[String(cat.name || "").toLowerCase()] ?? null;
-      } catch {}
-    }
+    const fallbackMaxKg = cat.maxKg ?? cat.max_kg ?? null;
     setEditingCategory({
       ...cat,
+      description: cat.description || "",
       requiresBusinessName: cat.requiresBusinessName !== false,
       maxKg: fallbackMaxKg != null && Number(fallbackMaxKg) > 0 ? String(fallbackMaxKg) : "",
       requiredDocuments: toEditableDocEntries(cat.requiredDocuments),
@@ -818,28 +444,13 @@ export default function CategoriesTab({ onNotify }) {
 
     const onboardingSchema = normalizeOnboardingFieldsPayload(editingCategory.onboardingFields || []);
     const formSchema =
-      activeRole === "seller"
-        ? (editingCategory.formFields || [])
-            .filter((f) => String(f.label || "").trim())
-            .map((f) => ({
-              label: String(f.label).trim(),
-              type: f.type || "text",
-              required: Boolean(f.required),
-              ...(f.type === "select"
-                ? {
-                    options: String(f.optionsStr || "")
-                      .split(",")
-                      .map((o) => o.trim())
-                      .filter(Boolean),
-                  }
-                : {}),
-            }))
-        : undefined;
+      activeRole === "seller" ? normalizeFormFieldsPayload(editingCategory.formFields || []) : undefined;
 
     const res = await updateAdminCategory(
       editingCategory.id,
       {
         name: editingCategory.name.trim(),
+        description: String(editingCategory.description || "").trim(),
         subcategories: subList,
         requiredDocuments: ensureSellerAadhaarDoc(editingCategory.requiredDocuments || [], activeRole),
         onboardingSchema,
@@ -857,18 +468,6 @@ export default function CategoriesTab({ onNotify }) {
     );
 
     if (res?.success) {
-      if (activeRole === "buyer" && typeof window !== "undefined") {
-        try {
-          const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
-          const val =
-            editingCategory.maxKg !== "" && Number(editingCategory.maxKg) > 0
-              ? Number(editingCategory.maxKg)
-              : null;
-          map[editingCategory.id] = val;
-          map[String(editingCategory.name || "").trim().toLowerCase()] = val;
-          localStorage.setItem("ulavan_buyer_cat_max_kg", JSON.stringify(map));
-        } catch {}
-      }
       await loadCategories();
       emitCategorySyncEvent();
       setShowEditCatModal(false);
@@ -1100,6 +699,11 @@ export default function CategoriesTab({ onNotify }) {
                               <span className="text-xs sm:text-[13px] font-bold text-gray-900 truncate block" title={cat.name}>
                                 {cat.name}
                               </span>
+                              {cat.description && (
+                                <span className="text-[11px] text-gray-500 truncate block" title={cat.description}>
+                                  {cat.description}
+                                </span>
+                              )}
                               {activeRole === "seller" && Array.isArray(cat.formSchema) && cat.formSchema.length > 0 && (
                                 <span className="text-[10px] font-semibold text-[#174B35]">
                                   {cat.formSchema.length} product {cat.formSchema.length === 1 ? "field" : "fields"}
@@ -1123,13 +727,7 @@ export default function CategoriesTab({ onNotify }) {
                                 {requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
                               </span>
                               {(() => {
-                                let kgVal = cat.maxKg ?? cat.max_kg ?? null;
-                                if (kgVal == null && typeof window !== "undefined") {
-                                  try {
-                                    const map = JSON.parse(localStorage.getItem("ulavan_buyer_cat_max_kg") || "{}");
-                                    kgVal = map[cat.id] ?? map[String(cat.name || "").toLowerCase()] ?? null;
-                                  } catch {}
-                                }
+                                const kgVal = cat.maxKg ?? cat.max_kg ?? null;
                                 return (
                                   <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-[#174B35] border border-emerald-200 text-[10.5px] font-bold">
                                     {kgVal && Number(kgVal) > 0 ? `Max: ${kgVal} kg` : "Max: Unlimited"}
@@ -1382,6 +980,24 @@ export default function CategoriesTab({ onNotify }) {
                 />
               </div>
 
+              {/* Category Description */}
+              <div>
+                <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder={
+                    newCatRole === "seller"
+                      ? "Short description shown on seller unlock & marketplace (optional)"
+                      : "Short description shown on buyer onboarding cards (optional)"
+                  }
+                  value={newCatDescription}
+                  onChange={(e) => setNewCatDescription(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-xs bg-white border border-gray-300 hover:border-gray-400 rounded-xl text-gray-900 font-medium placeholder:text-gray-400 placeholder:font-normal focus:bg-white focus:outline-none focus:border-[#174B35] focus:ring-4 focus:ring-emerald-600/10 transition-all shadow-2xs leading-relaxed"
+                />
+              </div>
+
               {/* Business / Organization Name Toggle + Max Quantity (kg) (Buyer only) */}
               {newCatRole === "buyer" && (
                 <div className="space-y-3">
@@ -1422,55 +1038,13 @@ export default function CategoriesTab({ onNotify }) {
 
               {/* Category Image (Seller only - shown on Buyer Home Categories) */}
               {newCatRole === "seller" && (
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
-                    Category Image (Buyer Side Display)
-                  </label>
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
-                      {newCatImageUrl ? (
-                        <img src={newCatImageUrl} alt="Preview" className="w-full h-full object-cover" />
-                      ) : (
-                        <ImageIcon className="w-6 h-6 text-gray-300" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-[11px] font-bold cursor-pointer hover:bg-[#103A29]">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{uploadingCatImg ? "Uploading..." : "Upload Image"}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={uploadingCatImg}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handleUploadCategoryImage(file, setNewCatImageUrl);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                        {newCatImageUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setNewCatImageUrl("")}
-                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Or paste image URL..."
-                        value={newCatImageUrl}
-                        onChange={(e) => setNewCatImageUrl(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-[11px] bg-white border border-gray-200 rounded-lg text-gray-800"
-                      />
-                    </div>
-                  </div>
-                </div>
+                <CategoryImageField
+                  imageUrl={newCatImageUrl}
+                  onChangeUrl={setNewCatImageUrl}
+                  onUploadFile={(file) => handleUploadCategoryImage(file, setNewCatImageUrl)}
+                  uploading={uploadingCatImg}
+                  alt="Preview"
+                />
               )}
 
               {/* Subcategories */}
@@ -1508,102 +1082,7 @@ export default function CategoriesTab({ onNotify }) {
 
                 {/* Dynamic Add-Product Form Fields Builder (Seller Product Listings only) */}
                 {newCatRole === "seller" && (
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
-                        Add-Product Dynamic Fields
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setNewCatFields((prev) => [
-                            ...prev,
-                            { label: "", type: "text", required: false, optionsStr: "" },
-                          ])
-                        }
-                        className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
-                      >
-                        + Add Field
-                      </button>
-                    </div>
-
-                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                      {newCatFields.map((field, idx) => (
-                        <div
-                          key={idx}
-                          className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2"
-                        >
-                          <div className="grid grid-cols-12 gap-2 items-center">
-                            <input
-                              type="text"
-                              placeholder="Field label (e.g. Moisture %)"
-                              value={field.label}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setNewCatFields((prev) =>
-                                  prev.map((f, i) => (i === idx ? { ...f, label: val } : f))
-                                );
-                              }}
-                              className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            />
-                            <select
-                              value={field.type}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setNewCatFields((prev) =>
-                                  prev.map((f, i) => (i === idx ? { ...f, type: val } : f))
-                                );
-                              }}
-                              className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            >
-                              <option value="text">Text</option>
-                              <option value="number">Number</option>
-                              <option value="select">Dropdown</option>
-                              <option value="textarea">Textarea</option>
-                              <option value="date">Date</option>
-                            </select>
-                            <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={field.required}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setNewCatFields((prev) =>
-                                    prev.map((f, i) => (i === idx ? { ...f, required: checked } : f))
-                                  );
-                                }}
-                              />
-                              Req
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNewCatFields((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-
-                          {field.type === "select" && (
-                            <input
-                              type="text"
-                              placeholder="Dropdown options (comma separated: Grade A, Grade B)"
-                              value={field.optionsStr}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setNewCatFields((prev) =>
-                                  prev.map((f, i) => (i === idx ? { ...f, optionsStr: val } : f))
-                                );
-                              }}
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  <FormSchemaBuilder fields={newCatFields} setFields={setNewCatFields} />
                 )}
               </div>
 
@@ -1810,63 +1289,36 @@ export default function CategoriesTab({ onNotify }) {
                 />
               </div>
 
+              <div>
+                <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Enter a short description for this category"
+                  value={editingCategory.description || ""}
+                  onChange={(e) =>
+                    setEditingCategory((prev) => ({ ...prev, description: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-2.5 text-xs bg-white border border-gray-300 hover:border-gray-400 rounded-xl text-gray-900 font-medium placeholder:text-gray-400 placeholder:font-normal focus:bg-white focus:outline-none focus:border-[#174B35] focus:ring-4 focus:ring-emerald-600/10 transition-all shadow-2xs leading-relaxed"
+                />
+              </div>
+
               {/* Category Image (Seller only - shown on Buyer Side Display) */}
               {activeRole === "seller" && (
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
-                    Category Image (Buyer Side Display)
-                  </label>
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                    <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
-                      {editingCategory.imageUrl ? (
-                        <img src={editingCategory.imageUrl} alt={editingCategory.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <ImageIcon className="w-6 h-6 text-gray-300" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#174B35] text-white text-[11px] font-bold cursor-pointer hover:bg-[#103A29]">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{uploadingCatImg ? "Uploading..." : "Upload Image"}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={uploadingCatImg}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                handleUploadCategoryImage(file, (url) =>
-                                  setEditingCategory((prev) => ({ ...prev, imageUrl: url }))
-                                );
-                              }
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                        {editingCategory.imageUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingCategory((prev) => ({ ...prev, imageUrl: "" }))}
-                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Or paste image URL..."
-                        value={editingCategory.imageUrl || ""}
-                        onChange={(e) =>
-                          setEditingCategory((prev) => ({ ...prev, imageUrl: e.target.value }))
-                        }
-                        className="w-full px-2.5 py-1.5 text-[11px] bg-white border border-gray-200 rounded-lg text-gray-800"
-                      />
-                    </div>
-                  </div>
-                </div>
+                <CategoryImageField
+                  imageUrl={editingCategory.imageUrl || ""}
+                  onChangeUrl={(url) =>
+                    setEditingCategory((prev) => ({ ...prev, imageUrl: url }))
+                  }
+                  onUploadFile={(file) =>
+                    handleUploadCategoryImage(file, (url) =>
+                      setEditingCategory((prev) => ({ ...prev, imageUrl: url }))
+                    )
+                  }
+                  uploading={uploadingCatImg}
+                  alt={editingCategory.name || "Category Preview"}
+                />
               )}
 
               <div>
@@ -1960,126 +1412,19 @@ export default function CategoriesTab({ onNotify }) {
 
               {/* Dynamic Add-Product Form Fields Builder (Seller Product Listings only) */}
               {activeRole === "seller" && (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase">
-                      Add-Product Dynamic Fields
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditingCategory((prev) => ({
-                          ...prev,
-                          formFields: [
-                            ...(prev.formFields || []),
-                            { label: "", type: "text", required: false, optionsStr: "" },
-                          ],
-                        }))
-                      }
-                      className="text-[11px] font-bold text-[#174B35] hover:underline cursor-pointer"
-                    >
-                      + Add Field
-                    </button>
-                  </div>
-
-                  {(editingCategory.formFields || []).length === 0 ? (
-                    <div className="p-3 rounded-xl bg-gray-50 border border-dashed border-gray-200 text-[11px] text-gray-500 italic">
-                      No Add-Product dynamic fields configured for this category yet. Click &quot;+ Add Field&quot; above to add fields.
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                      {(editingCategory.formFields || []).map((field, idx) => (
-                        <div
-                          key={idx}
-                          className="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-2"
-                        >
-                          <div className="grid grid-cols-12 gap-2 items-center">
-                            <input
-                              type="text"
-                              placeholder="Field label (e.g. Moisture %)"
-                              value={field.label}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setEditingCategory((prev) => ({
-                                  ...prev,
-                                  formFields: (prev.formFields || []).map((f, i) =>
-                                    i === idx ? { ...f, label: val } : f
-                                  ),
-                                }));
-                              }}
-                              className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            />
-                            <select
-                              value={field.type}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setEditingCategory((prev) => ({
-                                  ...prev,
-                                  formFields: (prev.formFields || []).map((f, i) =>
-                                    i === idx ? { ...f, type: val } : f
-                                  ),
-                                }));
-                              }}
-                              className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            >
-                              <option value="text">Text</option>
-                              <option value="number">Number</option>
-                              <option value="select">Dropdown</option>
-                              <option value="textarea">Textarea</option>
-                              <option value="date">Date</option>
-                            </select>
-                            <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(field.required)}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setEditingCategory((prev) => ({
-                                    ...prev,
-                                    formFields: (prev.formFields || []).map((f, i) =>
-                                      i === idx ? { ...f, required: checked } : f
-                                    ),
-                                  }));
-                                }}
-                              />
-                              Req
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditingCategory((prev) => ({
-                                  ...prev,
-                                  formFields: (prev.formFields || []).filter((_, i) => i !== idx),
-                                }))
-                              }
-                              className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-
-                          {field.type === "select" && (
-                            <input
-                              type="text"
-                              placeholder="Dropdown options (comma separated: Grade A, Grade B)"
-                              value={field.optionsStr || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setEditingCategory((prev) => ({
-                                  ...prev,
-                                  formFields: (prev.formFields || []).map((f, i) =>
-                                    i === idx ? { ...f, optionsStr: val } : f
-                                  ),
-                                }));
-                              }}
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <FormSchemaBuilder
+                  fields={editingCategory.formFields || []}
+                  setFields={(updater) =>
+                    setEditingCategory((prev) => ({
+                      ...prev,
+                      formFields:
+                        typeof updater === "function"
+                          ? updater(prev.formFields || [])
+                          : updater,
+                    }))
+                  }
+                  emptyHint='No Add-Product dynamic fields configured for this category yet. Click "+ Add Field" above to add fields.'
+                />
               )}
 
               {editCatError && (

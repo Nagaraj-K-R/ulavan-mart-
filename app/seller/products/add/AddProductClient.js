@@ -35,6 +35,8 @@ import { getSellerCategories } from "@/services/categoryStorage";
 
 const sanitizeWordsOnly = (value) => String(value ?? "").replace(/[0-9]/g, "");
 
+let inMemoryAddProductDraft = null;
+
 const sanitizeDecimalInput = (value) => {
   const cleaned = String(value ?? "").replace(/[^0-9.]/g, "");
   const dotIndex = cleaned.indexOf(".");
@@ -161,24 +163,8 @@ function AddProductFormContent() {
   const [dynamicValues, setDynamicValues] = useState({});
   const [sellerCategories, setSellerCategories] = useState(getSellerCategories);
   const [liveProfileUser, setLiveProfileUser] = useState(null);
-  const [localPhoneVerified] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      const rawUser = sessionStorage.getItem("ulavan_user");
-      const parsed = rawUser ? JSON.parse(rawUser) : null;
-      const emailKey = String(parsed?.email || "").trim().toLowerCase();
-      return Boolean(emailKey && localStorage.getItem(`ulavan_phone_verified_${emailKey}`) === "true");
-    } catch {
-      return false;
-    }
-  });
   const activeUserObj = liveProfileUser || sessionUser;
-  const isPhoneVerified = Boolean(
-    activeUserObj?.phoneVerified ||
-      activeUserObj?.mobileVerified ||
-      activeUserObj?.sellerData?.phoneVerified ||
-      localPhoneVerified
-  );
+  const isPhoneVerified = Boolean(activeUserObj?.phoneVerified);
   const [pendingUnlockCategory, setPendingUnlockCategory] = useState(null);
   const [productDescription, setProductDescription] = useState("");
   const [images, setImages] = useState([]);
@@ -263,13 +249,7 @@ function AddProductFormContent() {
     setIsSubmitting(false);
     setHasSubmitted(false);
     submitLockRef.current = false;
-    if (typeof window !== "undefined") {
-      try {
-        sessionStorage.removeItem("ulavan_add_product_draft");
-      } catch {
-        // ignore
-      }
-    }
+    inMemoryAddProductDraft = null;
   };
 
   // Keep subcategories & live seller profile synced
@@ -353,12 +333,20 @@ function AddProductFormContent() {
       }
 
       if (sellerObj || userObj) {
+        const authoritativePhoneVerified =
+          userObj && userObj.phoneVerified !== undefined
+            ? Boolean(userObj.phoneVerified)
+            : sellerObj && sellerObj.phoneVerified !== undefined
+              ? Boolean(sellerObj.phoneVerified)
+              : false;
         setLiveProfileUser({
           ...(userObj || {}),
           ...(sellerObj || {}),
+          phoneVerified: authoritativePhoneVerified,
           sellerData: {
             ...(userObj?.sellerData || {}),
             ...(sellerObj?.sellerData || {}),
+            phoneVerified: authoritativePhoneVerified,
           },
         });
       }
@@ -377,8 +365,7 @@ function AddProductFormContent() {
       .filter(
         (cat) =>
           idSet.has(String(cat.id || "").toLowerCase()) ||
-          idSet.has(String(cat.name || "").toLowerCase()) ||
-          idSet.has(String(cat.code || "").toLowerCase())
+          idSet.has(String(cat.name || "").toLowerCase())
       )
       .map((cat) => cat.name);
   }, [dbCategories, unlockedCategoryIds]);
@@ -386,7 +373,7 @@ function AddProductFormContent() {
   const mappedUnlockedParam = useMemo(() => {
     if (!unlockedParam) return "";
     const match = dbCategories.find(
-      (c) => c.name === unlockedParam || c.id === unlockedParam || c.code === unlockedParam
+      (c) => c.name === unlockedParam || c.id === unlockedParam
     );
     return match ? match.name : "";
   }, [unlockedParam, dbCategories]);
@@ -433,35 +420,26 @@ function AddProductFormContent() {
   const handleProceedToUnlockSubscription = () => {
     if (!pendingUnlockCategory) return;
     isNavigatingToUnlockRef.current = true;
-    if (typeof window !== "undefined") {
-      try {
-        sessionStorage.setItem(
-          "ulavan_add_product_draft",
-          JSON.stringify({
-            productName,
-            productSubcategory,
-            productType,
-            variety,
-            qualityGrade,
-            size,
-            productDescription,
-            placeOfOrigin,
-            productionLocation,
-            processingLocation,
-            manufacturingLocation,
-            moqQty,
-            moqUnit,
-            availability,
-            processingDetails,
-            manufacturingDetails,
-            packagingDetails,
-            specificationsText,
-          })
-        );
-      } catch {
-        // ignore storage quota errors
-      }
-    }
+    inMemoryAddProductDraft = {
+      productName,
+      productSubcategory,
+      productType,
+      variety,
+      qualityGrade,
+      size,
+      productDescription,
+      placeOfOrigin,
+      productionLocation,
+      processingLocation,
+      manufacturingLocation,
+      moqQty,
+      moqUnit,
+      availability,
+      processingDetails,
+      manufacturingDetails,
+      packagingDetails,
+      specificationsText,
+    };
     const target = encodeURIComponent(pendingUnlockCategory);
     setPendingUnlockCategory(null);
     router.push(`/seller/subscription?unlock=${target}`);
@@ -469,12 +447,8 @@ function AddProductFormContent() {
 
   // Ensure form starts fresh when returning without saving draft (unless unlocking category or editing)
   useEffect(() => {
-    if (!editId && !unlockedParam && typeof window !== "undefined") {
-      try {
-        sessionStorage.removeItem("ulavan_add_product_draft");
-      } catch {
-        // ignore
-      }
+    if (!editId && !unlockedParam) {
+      inMemoryAddProductDraft = null;
     }
     return () => {
       if (!isNavigatingToUnlockRef.current) {
@@ -485,16 +459,14 @@ function AddProductFormContent() {
 
   // Restore draft fields if returning from category unlock on Subscription page
   useEffect(() => {
-    if (editId || !unlockedParam || typeof window === "undefined") return;
+    if (editId || !unlockedParam) return;
     let isMounted = true;
     Promise.resolve().then(() => {
       if (!isMounted) return;
-      try {
-        const rawDraft = sessionStorage.getItem("ulavan_add_product_draft");
-        if (!rawDraft) return;
-        const draft = JSON.parse(rawDraft);
-        sessionStorage.removeItem("ulavan_add_product_draft");
-        if (draft.productName) setProductName(draft.productName);
+      const draft = inMemoryAddProductDraft;
+      if (!draft) return;
+      inMemoryAddProductDraft = null;
+      if (draft.productName) setProductName(draft.productName);
         if (draft.productSubcategory) setProductSubcategory(draft.productSubcategory);
         if (draft.productType) setProductType(draft.productType);
         if (draft.variety) setVariety(draft.variety);
@@ -516,9 +488,6 @@ function AddProductFormContent() {
         if (draft.specificationsText) {
           setSpecificationsText(draft.specificationsText);
         }
-      } catch {
-        // ignore invalid draft JSON
-      }
     });
     return () => {
       isMounted = false;

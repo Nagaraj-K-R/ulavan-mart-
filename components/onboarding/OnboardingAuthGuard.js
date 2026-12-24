@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { logoutSession, setSessionUser } from "@/services/sessionAuth";
 
 export default function OnboardingAuthGuard({ children }) {
   const router = useRouter();
@@ -12,33 +13,26 @@ export default function OnboardingAuthGuard({ children }) {
 
     const verifyAuth = async () => {
       try {
-        const token =
-          sessionStorage.getItem("ulavan_auth_token") ||
-          localStorage.getItem("ulavan_auth_token") ||
-          sessionStorage.getItem("token") ||
-          localStorage.getItem("token") ||
-          "";
+        const res = await fetch("/api/user/me", {
+          headers: {
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+          },
+          credentials: "same-origin",
+          cache: "no-store",
+        }).catch(() => null);
 
-        if (!token) {
+        if (!res || res.status === 401) {
+          await logoutSession();
           router.replace("/login");
           return;
         }
 
-        const res = await fetch("/api/user/me", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-          },
-          cache: "no-store",
-        }).catch(() => null);
-
-        if (res && res.status === 401) {
-          sessionStorage.removeItem("ulavan_auth_token");
-          sessionStorage.removeItem("ulavan_user");
-          localStorage.removeItem("ulavan_auth_token");
-          localStorage.removeItem("ulavan_user");
-          router.replace("/login");
-          return;
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          const u = json?.data || json?.user || json || null;
+          if (u && typeof u === "object") {
+            setSessionUser(u);
+          }
         }
 
         if (active) setAuthorized(true);

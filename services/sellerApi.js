@@ -6,6 +6,7 @@
 
 import { apiFetch } from "./apiConfig";
 import { getSellerCategories } from "./categoryStorage";
+import { getSessionUserSnapshot } from "./sessionAuth";
 
 /**
  * Fetch complete dashboard overview for the authenticated seller strictly from backend
@@ -63,16 +64,7 @@ export async function verifySellerPhoneOtp(phone, otp) {
  * Helper to retrieve stored session user if needed for display
  */
 export function getLocalSellerProfile() {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw =
-      sessionStorage.getItem("ulavan_user") ||
-      sessionStorage.getItem("ulavan_registered_user") ||
-      localStorage.getItem("ulavan_registered_user");
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  return getSessionUserSnapshot();
 }
 
 const normalizeClassificationKey = (str) =>
@@ -127,12 +119,11 @@ export function getSellerUnlockedCategories(sessionUser, categoryItems = null) {
   for (const token of tokens) {
     const norm = normalizeClassificationKey(token);
     const matched = availableCats.find((c) => {
-      const codeNorm = normalizeClassificationKey(c.code || c.name);
       const nameNorm = normalizeClassificationKey(c.name);
       const idNorm = normalizeClassificationKey(c.id);
-      return norm === codeNorm || norm === nameNorm || norm === idNorm;
+      return norm === nameNorm || norm === idNorm;
     });
-    unlocked.add(matched ? matched.code || matched.name : token);
+    unlocked.add(matched ? matched.name : token);
   }
 
   return Array.from(unlocked);

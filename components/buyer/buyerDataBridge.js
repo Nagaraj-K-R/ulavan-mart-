@@ -1,7 +1,7 @@
 "use client";
 
 import { fetchActiveCategories } from "@/services/categoryApi";
-import { clearAuthCookies, syncAuthCookies } from "@/services/sessionAuth";
+import { logoutSession, syncAuthCookies, getSessionUserSnapshot } from "@/services/sessionAuth";
 import {
   fetchMarketplaceProducts,
   fetchMarketplaceProductById,
@@ -262,16 +262,10 @@ export function createBuyerBackendBridge(navigate) {
     }
   };
 
-  const logout = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.clear();
-      localStorage.removeItem("ulavan_auth_token");
-      localStorage.removeItem("ulavan_registered_user");
-      localStorage.removeItem("token");
-      clearAuthCookies();
-      if (typeof navigate === "function") {
-        navigate("/login");
-      }
+  const logout = async () => {
+    await logoutSession();
+    if (typeof navigate === "function") {
+      navigate("/login");
     }
   };
 
@@ -284,11 +278,7 @@ export function createBuyerBackendBridge(navigate) {
           syncAuthCookies({ role: "seller" });
           target = "/seller/home";
         } else {
-          const raw =
-            sessionStorage.getItem("ulavan_user") ||
-            sessionStorage.getItem("ulavan_registered_user") ||
-            localStorage.getItem("ulavan_registered_user");
-          const u = raw ? JSON.parse(raw) : null;
+          const u = getSessionUserSnapshot();
           if (u?.sellerPaid && u?.sellerApproved) target = "/seller/home";
         }
       } catch {
@@ -302,6 +292,7 @@ export function createBuyerBackendBridge(navigate) {
 
   return {
     fetchInitialBundle,
+    getSessionUser: getSessionUserSnapshot,
     toggleSaved: toggleBuyerSavedProduct,
     submitEnquiry: createEnquiry,
     sendChatMessage: replyToEnquiryAsBuyer,

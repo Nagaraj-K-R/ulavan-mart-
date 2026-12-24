@@ -7,20 +7,10 @@
 
 import { apiFetch } from "./apiConfig";
 
-// Retrieve authorization header token securely from session
 export function getAuthHeaders(isMultipart = false) {
   const headers = {};
   if (!isMultipart) {
     headers["Content-Type"] = "application/json";
-  }
-
-  if (typeof window !== "undefined") {
-    const token =
-      sessionStorage.getItem("ulavan_auth_token") ||
-      localStorage.getItem("ulavan_auth_token");
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
   }
   return headers;
 }
@@ -98,6 +88,7 @@ export async function uploadDocument(file, documentType) {
     const res = await fetch("/api/v1/documents/upload", {
       method: "POST",
       headers: getAuthHeaders(true),
+      credentials: "same-origin",
       body: formData,
     });
 
