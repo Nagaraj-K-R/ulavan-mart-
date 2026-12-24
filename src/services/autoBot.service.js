@@ -10,9 +10,11 @@ import {
   products,
   productCategories,
   buyerCategories,
+  categoryRequests,
 } from '../models/schema.js';
 import * as adminService from './admin.service.js';
 import * as productService from './product.service.js';
+import { extractSellerComplianceFromDetails } from '../utils/sellerCompliance.js';
 
 let tablesReady = false;
 
@@ -171,6 +173,38 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
 
   if (normRole === 'SELLER') {
     const [sp] = await db.select().from(sellerProfiles).where(eq(sellerProfiles.userId, userId)).limit(1);
+    const [catReq] = await db
+      .select({
+        id: categoryRequests.id,
+        status: categoryRequests.status,
+        sellerProfileId: categoryRequests.sellerProfileId,
+        businessContext: categoryRequests.businessContext,
+      })
+      .from(categoryRequests)
+      .where(eq(categoryRequests.userId, userId))
+      .orderBy(desc(categoryRequests.createdAt))
+      .limit(1);
+
+    const spTypes = Array.isArray(sp?.sellerType) ? sp.sellerType : [];
+    const hasSellerCatReq = Boolean(
+      catReq &&
+        (catReq.sellerProfileId === sp?.id ||
+          String(catReq.businessContext?.role || '').toUpperCase() === 'SELLER')
+    );
+    const isTwoStepOtherSeller =
+      hasSellerCatReq ||
+      Boolean(sp?.categoryDetails?.resolvedCategoryMapping) ||
+      sp?.categoryDetails?.adminStatus === 'Details Required' ||
+      spTypes.some((t) => String(t).trim().toUpperCase() === 'OTHER');
+
+    if (isTwoStepOtherSeller) {
+      return {
+        skipped: true,
+        decision: null,
+        reason: 'Custom "Other" seller classification requires 2-step manual Admin approval.',
+      };
+    }
+
     if (!sp) {
       failures.push('Seller profile missing');
     } else {
@@ -181,7 +215,8 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
         checks.push(`District verified (${sp.district})`);
       }
 
-      if (sp.isGst === 'Yes' && sp.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(String(sp.gstin).trim())) {
+      const { isGst, gstin } = extractSellerComplianceFromDetails(sp.categoryDetails);
+      if (isGst && gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(gstin)) {
         failures.push('Invalid GSTIN format (must be 15 characters)');
       }
 
@@ -191,8 +226,7 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
         types.some(
           (t) =>
             String(t).toLowerCase() === String(c.id).toLowerCase() ||
-            String(t).toLowerCase() === String(c.name).toLowerCase() ||
-            String(t).toLowerCase() === String(c.code || '').toLowerCase()
+            String(t).toLowerCase() === String(c.name).toLowerCase()
         )
       );
 
@@ -257,8 +291,7 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
     const matchedCat = allBuyerCats.find(
       (c) =>
         c.id === bp.buyerCategoryId ||
-        String(c.name).toLowerCase() === String(bp.buyerType || '').toLowerCase() ||
-        String(c.code || '').toLowerCase() === String(bp.buyerType || '').toLowerCase()
+        String(c.name).toLowerCase() === String(bp.buyerType || '').toLowerCase()
     );
     if (matchedCat) {
       const reqDocs = Array.isArray(matchedCat.requiredDocuments) ? matchedCat.requiredDocuments : [];

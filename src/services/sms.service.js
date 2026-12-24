@@ -9,7 +9,7 @@
  * @returns {Promise<{ provider: string, sessionId: string }>}
  */
 export const sendOtpSms = async ({ phone10, otp }) => {
-  const smsText = `Your Ulavan Santhai mobile verification OTP is ${otp}. Valid for 10 minutes.`;
+  const smsText = `Your Ulavan Santhai mobile verification OTP is ${otp}. Valid for 15 minutes.`;
 
   // 1. Android SMS Gateway (https://sms-gate.app) - Cloud Mode (Free via your Android SIM)
   const smsGateUser = String(process.env.SMS_GATE_USER || '').trim();
@@ -23,7 +23,9 @@ export const sendOtpSms = async ({ phone10, otp }) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        message: smsText,
+        textMessage: {
+          text: smsText,
+        },
         phoneNumbers: [`+91${phone10}`],
       }),
     });

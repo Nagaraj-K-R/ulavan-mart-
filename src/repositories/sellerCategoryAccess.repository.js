@@ -17,7 +17,6 @@ export const findActiveBySellerId = async (sellerId) => {
       status: sellerCategoryAccess.status,
       unlockedAt: sellerCategoryAccess.unlockedAt,
       expiresAt: sellerCategoryAccess.expiresAt,
-      code: productCategories.code,
       name: productCategories.name,
       subcategories: productCategories.subcategories,
       formSchema: productCategories.formSchema,
@@ -47,7 +46,6 @@ export const findAllWithExpiryBySellerId = async (sellerId) => {
       status: sellerCategoryAccess.status,
       unlockedAt: sellerCategoryAccess.unlockedAt,
       expiresAt: sellerCategoryAccess.expiresAt,
-      code: productCategories.code,
       name: productCategories.name,
       planId: productCategories.planId,
       planName: membershipPlans.name,
@@ -81,7 +79,7 @@ export const findAllWithExpiryBySellerId = async (sellerId) => {
 export const hasCategoryAccess = async (sellerId, categoryId) => {
   const unlocked = await findActiveBySellerId(sellerId);
   return unlocked.some(
-    (row) => row.categoryId === categoryId || row.code === categoryId || row.name === categoryId
+    (row) => row.categoryId === categoryId || row.name === categoryId
   );
 };
 

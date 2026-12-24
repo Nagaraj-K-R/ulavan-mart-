@@ -1,4 +1,4 @@
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, lt } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import { otpVerifications } from '../models/schema.js';
 
@@ -61,6 +61,50 @@ export const findActiveByUserId = async (userId, otpType = 'EMAIL_VERIFICATION')
         eq(otpVerifications.userId, userId),
         eq(otpVerifications.otpType, otpType),
         eq(otpVerifications.status, 'PENDING')
+      )
+    )
+    .orderBy(desc(otpVerifications.createdAt))
+    .limit(1);
+
+  return record || null;
+};
+
+/**
+ * Find up to N recent active (PENDING) OTP records for a given user ID (newest first)
+ * @param {string} userId
+ * @param {string} [otpType='MOBILE_VERIFICATION']
+ * @param {number} [maxRows=5]
+ * @returns {Promise<Array<object>>}
+ */
+export const findAllPendingByUserId = async (userId, otpType = 'MOBILE_VERIFICATION', maxRows = 5) => {
+  return db
+    .select()
+    .from(otpVerifications)
+    .where(
+      and(
+        eq(otpVerifications.userId, userId),
+        eq(otpVerifications.otpType, otpType),
+        eq(otpVerifications.status, 'PENDING')
+      )
+    )
+    .orderBy(desc(otpVerifications.createdAt))
+    .limit(maxRows);
+};
+
+/**
+ * Find the most recent OTP record (any status) for a given user ID and OTP type
+ * @param {string} userId
+ * @param {string} [otpType='MOBILE_VERIFICATION']
+ * @returns {Promise<object|null>}
+ */
+export const findLatestByUserId = async (userId, otpType = 'MOBILE_VERIFICATION') => {
+  const [record] = await db
+    .select()
+    .from(otpVerifications)
+    .where(
+      and(
+        eq(otpVerifications.userId, userId),
+        eq(otpVerifications.otpType, otpType)
       )
     )
     .orderBy(desc(otpVerifications.createdAt))
@@ -171,6 +215,30 @@ export const markPreviousPendingAsExpired = async (userId, otpType = 'EMAIL_VERI
         eq(otpVerifications.userId, userId),
         eq(otpVerifications.otpType, otpType),
         eq(otpVerifications.status, 'PENDING')
+      )
+    );
+};
+
+/**
+ * Expire only pending OTP records whose expiresAt timestamp has already passed
+ * @param {string} userId
+ * @param {string} [otpType='MOBILE_VERIFICATION']
+ * @returns {Promise<void>}
+ */
+export const expireTimedOutPending = async (userId, otpType = 'MOBILE_VERIFICATION') => {
+  const now = new Date();
+  await db
+    .update(otpVerifications)
+    .set({
+      status: 'EXPIRED',
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(otpVerifications.userId, userId),
+        eq(otpVerifications.otpType, otpType),
+        eq(otpVerifications.status, 'PENDING'),
+        lt(otpVerifications.expiresAt, now)
       )
     );
 };

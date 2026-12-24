@@ -105,13 +105,12 @@ export const createProductService = async (sellerId, payload = {}) => {
   const allowedStatuses = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'PUBLISHED', 'REJECTED', 'INACTIVE'];
   const status = allowedStatuses.includes(rawStatus) ? rawStatus : 'DRAFT';
 
-  // Resolve authoritative category from product_categories by id, code, or name
+  // Resolve authoritative category from product_categories by id or name
   const allCategories = await categoryRepository.findAllActiveWithPlans();
   const normInput = cleanCategoryInput.toLowerCase();
   const matchedCategory = allCategories.find(
     (c) =>
       String(c.id).toLowerCase() === normInput ||
-      String(c.code || '').toLowerCase() === normInput ||
       String(c.name).toLowerCase() === normInput
   );
 

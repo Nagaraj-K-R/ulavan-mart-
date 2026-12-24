@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import * as adminRepository from '../repositories/admin.repository.js';
+import * as userRepository from '../repositories/user.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as paymentRepository from '../repositories/payment.repository.js';
@@ -9,6 +10,7 @@ import * as categoryRequestRepository from '../repositories/categoryRequest.repo
 import * as applicationRepository from '../repositories/application.repository.js';
 import * as planRepository from '../repositories/plan.repository.js';
 import * as categoryService from './category.service.js';
+import { extractSellerComplianceFromDetails } from '../utils/sellerCompliance.js';
 
 const buildInvoiceNumber = (paymentRow) => {
   if (!paymentRow?.id) return null;
@@ -345,6 +347,8 @@ export const getAllBuyersService = async () => {
       isGst: Boolean(bp.isGst),
       gstin: bp.gstin || bp.categoryDetails?.mfgGstin || bp.categoryDetails?.resellerGstin || '',
       fssaiNumber: bp.fssaiNumber || '',
+      aadhaarNumber: bp.aadhaarNumber || '',
+      state: bp.state || '',
       address: bp.address || '',
       sourceTable: 'buyer_profiles',
     });
@@ -364,6 +368,8 @@ export const getAllBuyersService = async () => {
             year: 'numeric',
           })
         : 'Active';
+
+      const spCompliance = extractSellerComplianceFromDetails(sp.categoryDetails);
 
       formattedBuyers.push({
         id: `BP_${sp.id.replace('SP_', '')}`,
@@ -390,9 +396,11 @@ export const getAllBuyersService = async () => {
         registeredDate,
         interestCommodities: sp.primaryProducts || 'Paddy, Organic Vegetables, Millets',
         procurementVolume: sp.capacity || 'Regular',
-        isGst: Boolean(sp.isGst),
-        gstin: sp.gstin || '',
-        fssaiNumber: sp.fssaiNumber || '',
+        isGst: spCompliance.isGst,
+        gstin: spCompliance.gstin,
+        fssaiNumber: spCompliance.fssaiNumber,
+        aadhaarNumber: sp.aadhaarNumber || '',
+        state: sp.state || '',
         address: sp.farmAddress || '',
         sourceTable: 'seller_profiles',
       });
@@ -475,6 +483,7 @@ const SELLER_CATEGORY_LABELS = {
 
 const APP_STATUS_TO_UI = {
   APPROVED: 'Approved',
+  DETAILS_REQUIRED: 'Details Required',
   REJECTED: 'Rejected',
   SUSPENDED: 'Suspended',
   PENDING_REVIEW: 'Pending Review',
@@ -530,6 +539,9 @@ const HIDDEN_SUBMITTED_KEYS = new Set([
   // Structured fields already displayed in dedicated Registration / Profile / Location sections
   'businessName',
   'otherSellerName',
+  'state',
+  'aadhaarNumber',
+  'aadhaar_number',
   'district',
   'village',
   'pinCode',
@@ -823,12 +835,19 @@ export const getAllSellersService = async () => {
   const categoryNameMap = new Map();
   for (const cat of allCategories) {
     categoryNameMap.set(cat.id, cat.name);
-    if (cat.code) categoryNameMap.set(cat.code, cat.name);
   }
 
   if (botEnabled && autoBotService) {
     for (const sp of sellers) {
       const details = sp.categoryDetails || {};
+      const isTwoStepOther =
+        Boolean(categoryRequestByUser[sp.userId]) ||
+        Boolean(details.resolvedCategoryMapping) ||
+        details.adminStatus === 'Details Required' ||
+        (Array.isArray(sp.sellerType) &&
+          sp.sellerType.some((t) => String(t).trim().toUpperCase() === 'OTHER'));
+      if (isTwoStepOther) continue;
+
       const app = latestAppByUser.get(sp.userId);
       const payInfo = resolveMemberPaymentDetails(allPayments, sp.userId, 'SELLER', sp.sellerPaid);
       const currStatus =
@@ -844,6 +863,7 @@ export const getAllSellersService = async () => {
   const formattedSellers = sellers.map((sp) => {
     sellerUserIds.add(sp.userId);
     const details = sp.categoryDetails || {};
+    const spCompliance = extractSellerComplianceFromDetails(details);
     const app = latestAppByUser.get(sp.userId);
     const payInfo = resolveMemberPaymentDetails(allPayments, sp.userId, 'SELLER', sp.sellerPaid);
     const paymentAttempts = allPayments
@@ -881,11 +901,18 @@ export const getAllSellersService = async () => {
           ]
         : ['Agricultural Products'];
 
+    const isTwoStepOther =
+      Boolean(categoryRequest) ||
+      Boolean(details.resolvedCategoryMapping) ||
+      details.adminStatus === 'Details Required' ||
+      (Array.isArray(sp.sellerType) &&
+        sp.sellerType.some((t) => String(t).trim().toUpperCase() === 'OTHER'));
+
     let uiStatus =
       details.adminStatus ||
       (app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]) ||
       (sp.sellerOnboarded || payInfo.isPaid ? 'Pending Review' : 'Payment Pending');
-    if (botEnabled && (uiStatus === 'Pending Review' || uiStatus === 'Payment Pending')) {
+    if (botEnabled && !isTwoStepOther && (uiStatus === 'Pending Review' || uiStatus === 'Payment Pending')) {
       uiStatus = 'Approved';
     }
 
@@ -899,7 +926,7 @@ export const getAllSellersService = async () => {
 
     const address =
       sp.farmAddress ||
-      [sp.village, sp.district, sp.pinCode].filter(Boolean).join(', ') ||
+      [sp.district, sp.pinCode].filter(Boolean).join(', ') ||
       'Tamil Nadu';
 
     const certifications = buildSellerCertifications({
@@ -907,8 +934,8 @@ export const getAllSellersService = async () => {
       profileId: sp.id,
       appDocuments: app?.documents,
       userDocs: docsByUser.get(sp.userId) || [],
-      gstin: sp.gstin,
-      fssaiNumber: sp.fssaiNumber,
+      gstin: spCompliance.gstin,
+      fssaiNumber: spCompliance.fssaiNumber,
       organicScopeNumber: details.organicScopeNumber,
       organicCertStatus: details.organicCertStatus,
       organicCertAgency: details.organicCertAgency,
@@ -930,8 +957,8 @@ export const getAllSellersService = async () => {
       certifications,
       sellerTypes,
       payInfo,
-      isGst: Boolean(sp.isGst),
-      fssaiNumber: sp.fssaiNumber,
+      isGst: spCompliance.isGst,
+      fssaiNumber: spCompliance.fssaiNumber,
     });
 
     return {
@@ -940,15 +967,17 @@ export const getAllSellersService = async () => {
       businessName: sp.businessName || sp.userName || 'Direct Farm Producer',
       sellerType: sellerTypes.join(', '),
       contactName: sp.userName || 'Primary Cultivator',
-      username: sp.userUsername || '',
+      username: sp.userName || '',
       phone: sp.userMobile || '',
       email: sp.userEmail || '',
       emailVerified: Boolean(sp.userIsVerified),
       accountCreatedAt: sp.userCreatedAt || sp.createdAt || null,
+      state: sp.state || '',
       district: sp.district || '',
-      village: sp.village || '',
+      village: '',
       pinCode: sp.pinCode || '',
       streetAddress: sp.farmAddress || '',
+      aadhaarNumber: sp.aadhaarNumber || '',
       subscription: sellerSubscriptionLabel,
       sellerPaid: payInfo.isPaid,
       isPaid: payInfo.isPaid,
@@ -964,9 +993,9 @@ export const getAllSellersService = async () => {
       productsOffered: extractSellerProducts(details),
       certifications,
       registeredDate,
-      isGst: Boolean(sp.isGst),
-      gstin: sp.gstin || '',
-      fssaiNumber: sp.fssaiNumber || '',
+      isGst: spCompliance.isGst,
+      gstin: spCompliance.gstin,
+      fssaiNumber: spCompliance.fssaiNumber,
       applicationId: app?.id || null,
       applicationSubmittedAt: app?.submittedAt || null,
       adminComments: app?.adminComments || '',
@@ -1021,14 +1050,16 @@ export const getAllSellersService = async () => {
         businessName: u.name || 'Registered Cultivator',
         sellerType: app?.subType || 'Farmer & Cultivators',
         contactName: u.name || 'Primary Cultivator',
-        username: u.username || '',
+        username: u.name || '',
         phone: u.mobile || '',
         email: u.email || '',
         emailVerified: Boolean(u.isVerified),
         accountCreatedAt: u.createdAt || null,
+        state: '',
         district: 'Tamil Nadu',
         village: '',
         pinCode: '',
+        aadhaarNumber: '',
         subscription: payInfo.isPaid
           ? payInfo.subscriptionLabel
           : fallbackStatus === 'Approved'
@@ -1294,7 +1325,7 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
       String(payload.comments || '').trim() ||
       `Custom classification "${catRequest.requestedName}" mapped to "${targetCategory.name}"${
         addSubcategoryName ? ` (Subcategory: ${addSubcategoryName})` : ''
-      }. Profile approved for payment.`;
+      }. Please complete the category compliance fields and required documents, then resubmit for final Admin approval.`;
 
     const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
       status: 'MAPPED_EXISTING',
@@ -1306,11 +1337,10 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
     });
 
     await syncSellerApplicationCategoryResolution(userId, targetCategory);
-    await applicationRepository.promotePendingApplication(userId, 'SELLER', 'APPROVED').catch(() => {});
-    await userRepository.update(userId, { sellerOnboarded: true, sellerStatus: 'Approved' }).catch(() => {});
+    await userRepository.update(userId, { sellerOnboarded: true, sellerStatus: 'Details Required' }).catch(() => {});
     const updatedSeller = await profileRepository.updateSellerById(existingSeller.id, {
       sellerType: mappedSellerTypes,
-      status: 'Approved',
+      status: 'Details Required',
       comments: approvalRemark,
       categoryDetails: {
         ...(existingSeller.categoryDetails || {}),
@@ -1320,12 +1350,10 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
           resolvedCategoryId: targetCategory.id,
           resolvedCategoryName: targetCategory.name,
           resolvedSubcategoryName: addSubcategoryName || null,
+          stage: 'AWAITING_SELLER_DETAILS',
         },
       },
     });
-
-    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
-    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
 
     return {
       action: 'MAP_EXISTING',
@@ -1372,11 +1400,17 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
             : catRequest.description || `Admin-approved seller classification: ${newName}`,
         planId: payload.planId || 'SELLER_ANNUAL',
         subcategories: parsedSubcategories,
-        requiredDocuments: Array.isArray(payload.requiredDocuments) && payload.requiredDocuments.length > 0
-          ? payload.requiredDocuments
-          : [],
+        requiredDocuments:
+          Array.isArray(payload.requiredDocuments) && payload.requiredDocuments.length > 0
+            ? payload.requiredDocuments
+            : [{ type: 'ID_PROOF', required: true }],
         formSchema: Array.isArray(payload.formSchema) ? payload.formSchema : [],
         onboardingSchema: Array.isArray(payload.onboardingSchema) ? payload.onboardingSchema : [],
+        imageUrl: payload.imageUrl ? String(payload.imageUrl).trim() : '',
+        showOnBuyerHome: payload.showOnBuyerHome !== undefined ? Boolean(payload.showOnBuyerHome) : true,
+        sortOrder: Number.isFinite(Number(payload.sortOrder))
+          ? Number(payload.sortOrder)
+          : existingSellerCats.length + 1,
         isActive: true,
       },
       'seller'
@@ -1391,7 +1425,7 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
 
     const approvalRemark =
       String(payload.comments || '').trim() ||
-      `New classification "${createdCategory.name}" approved and added to marketplace categories. Please complete activation payment.`;
+      `New classification "${createdCategory.name}" created. Please complete the category compliance fields and required documents, then resubmit for final Admin approval.`;
 
     const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
       status: 'APPROVED_NEW',
@@ -1402,11 +1436,10 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
     });
 
     await syncSellerApplicationCategoryResolution(userId, createdCategory);
-    await applicationRepository.promotePendingApplication(userId, 'SELLER', 'APPROVED').catch(() => {});
-    await userRepository.update(userId, { sellerOnboarded: true, sellerStatus: 'Approved' }).catch(() => {});
+    await userRepository.update(userId, { sellerOnboarded: true, sellerStatus: 'Details Required' }).catch(() => {});
     const updatedSeller = await profileRepository.updateSellerById(existingSeller.id, {
       sellerType: nextSellerTypes,
-      status: 'Approved',
+      status: 'Details Required',
       comments: approvalRemark,
       categoryDetails: {
         ...(existingSeller.categoryDetails || {}),
@@ -1415,12 +1448,10 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
           requestedName: catRequest.requestedName,
           resolvedCategoryId: createdCategory.id,
           resolvedCategoryName: createdCategory.name,
+          stage: 'AWAITING_SELLER_DETAILS',
         },
       },
     });
-
-    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
-    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
 
     return {
       action: 'CREATE_NEW',
@@ -1531,7 +1562,7 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
 
     const updatedBuyer = await profileRepository.updateBuyerById(existingBuyer.id, {
       buyerCategoryId: targetCategory.id,
-      buyerType: targetCategory.code || targetCategory.name,
+      buyerType: targetCategory.name,
       status: 'Approved',
       comments: approvalRemark,
       categoryDetails: {
@@ -1569,14 +1600,31 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
       role: 'buyer',
     });
 
+    const parsedBuyerSubcategories = Array.isArray(payload.subcategories)
+      ? payload.subcategories.map((s) => String(s).trim()).filter(Boolean)
+      : String(payload.subcategories || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+
     const createdCategory = existingDup
       ? existingDup
       : await categoryService.createCategoryService(
           {
+            role: 'buyer',
             name: newName,
-            code: newName,
-            description: String(payload.description || catRequest.description || '').trim(),
+            description: String(
+              payload.description !== undefined ? payload.description : catRequest.description || ''
+            ).trim(),
             planId: payload.planId || 'BUYER_ANNUAL',
+            subcategories: parsedBuyerSubcategories.length > 0 ? parsedBuyerSubcategories : [newName],
+            requiredDocuments: Array.isArray(payload.requiredDocuments) ? payload.requiredDocuments : [],
+            onboardingSchema: Array.isArray(payload.onboardingSchema) ? payload.onboardingSchema : [],
+            requiresBusinessName:
+              payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
+            ...(payload.maxKg !== undefined
+              ? { maxKg: Number(payload.maxKg) > 0 ? Math.round(Number(payload.maxKg)) : null }
+              : {}),
             isActive: true,
           },
           'buyer'
@@ -1598,7 +1646,7 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
 
     const updatedBuyer = await profileRepository.updateBuyerById(existingBuyer.id, {
       buyerCategoryId: createdCategory.id,
-      buyerType: createdCategory.code || createdCategory.name,
+      buyerType: createdCategory.name,
       status: 'Approved',
       comments: approvalRemark,
       categoryDetails: {

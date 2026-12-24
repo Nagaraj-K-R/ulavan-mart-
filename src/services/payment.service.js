@@ -114,8 +114,7 @@ const activateSellerPlanAccess = async (userId, paymentRecord, confirmedPaymentI
         .filter(
           (c) =>
             normSet.has(String(c.id || '').toLowerCase()) ||
-            normSet.has(String(c.name || '').toLowerCase()) ||
-            normSet.has(String(c.code || '').toLowerCase())
+            normSet.has(String(c.name || '').toLowerCase())
         )
         .map((c) => c.id);
     }
@@ -568,9 +567,8 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
 
   let matchedCategories = allActiveCategories.filter((cat) => {
     const idMatch = normalizedTargetSet.has(String(cat.id || '').trim().toLowerCase());
-    const codeMatch = normalizedTargetSet.has(String(cat.code || '').trim().toLowerCase());
     const nameMatch = normalizedTargetSet.has(String(cat.name || '').trim().toLowerCase());
-    return idMatch || codeMatch || nameMatch;
+    return idMatch || nameMatch;
   });
 
   // 3. Duplicate protection: filter out categories the seller has ALREADY unlocked
@@ -604,7 +602,7 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     totalAmountPaise = matchedCategories.reduce((sum, c) => {
       const price = Number(c.priceInPaise);
       if (isNaN(price) || price <= 0) {
-        throw new Error(`Invalid pricing configured in database for category: ${c.code || c.id}`);
+        throw new Error(`Invalid pricing configured in database for category: ${c.name || c.id}`);
       }
       return sum + price;
     }, 0);
@@ -614,7 +612,6 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     resolvedPlanId = matchedCategories.length === 1 ? matchedCategories[0].planId : 'SELLER_CUSTOM';
     breakdown = matchedCategories.map((c) => ({
       id: c.id,
-      code: c.code,
       name: c.name,
       planId: c.planId,
       priceInPaise: Number(c.priceInPaise),

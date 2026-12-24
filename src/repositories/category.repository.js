@@ -49,9 +49,9 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
   if (catCleanupDone) return;
   catCleanupDone = true;
   try {
-    // 1. Deduplicate buyer_categories by LOWER(TRIM(code)) and LOWER(TRIM(name)), keeping seeded/rich row
+    // 1. Deduplicate buyer_categories by LOWER(TRIM(name)), keeping seeded/rich row
     const bRows = await db.select().from(buyerCategories);
-    const keepByCode = new Map();
+    const keepByName = new Map();
     const sortedBuyer = [...bRows].sort((a, b) => {
       const aSeed = /_\d{3}$/.test(a.id) ? 1 : 0;
       const bSeed = /_\d{3}$/.test(b.id) ? 1 : 0;
@@ -61,33 +61,30 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
       return aDesc - bDesc;
     });
     for (const row of sortedBuyer) {
-      const cKey = String(row.code || '').trim().toLowerCase();
       const nKey = String(row.name || '').trim().toLowerCase();
-      const dupTarget = (cKey && keepByCode.get(`c:${cKey}`)) || (nKey && keepByCode.get(`n:${nKey}`));
+      const dupTarget = nKey ? keepByName.get(nKey) : null;
       if (dupTarget && dupTarget.id !== row.id) {
         await db
           .update(buyerProfiles)
           .set({ buyerCategoryId: dupTarget.id })
           .where(eq(buyerProfiles.buyerCategoryId, row.id));
         await db.delete(buyerCategories).where(eq(buyerCategories.id, row.id));
-      } else {
-        if (cKey) keepByCode.set(`c:${cKey}`, row);
-        if (nKey) keepByCode.set(`n:${nKey}`, row);
+      } else if (nKey) {
+        keepByName.set(nKey, row);
       }
     }
 
-    // 2. Deduplicate product_categories by LOWER(TRIM(code)) and LOWER(TRIM(name))
+    // 2. Deduplicate product_categories by LOWER(TRIM(name))
     const pRows = await db.select().from(productCategories);
-    const keepProdByCode = new Map();
+    const keepProdByName = new Map();
     const sortedProd = [...pRows].sort((a, b) => {
       const aSeed = /_\d{3}$/.test(a.id) ? 1 : 0;
       const bSeed = /_\d{3}$/.test(b.id) ? 1 : 0;
       return aSeed - bSeed;
     });
     for (const row of sortedProd) {
-      const cKey = String(row.code || '').trim().toLowerCase();
       const nKey = String(row.name || '').trim().toLowerCase();
-      const dupTarget = (cKey && keepProdByCode.get(`c:${cKey}`)) || (nKey && keepProdByCode.get(`n:${nKey}`));
+      const dupTarget = nKey ? keepProdByName.get(nKey) : null;
       if (dupTarget && dupTarget.id !== row.id) {
         await db
           .update(products)
@@ -95,20 +92,20 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
           .where(eq(products.categoryId, row.id));
         await db.delete(sellerCategoryAccess).where(eq(sellerCategoryAccess.categoryId, row.id));
         await db.delete(productCategories).where(eq(productCategories.id, row.id));
-      } else {
-        if (cKey) keepProdByCode.set(`c:${cKey}`, row);
-        if (nKey) keepProdByCode.set(`n:${nKey}`, row);
+      } else if (nKey) {
+        keepProdByName.set(nKey, row);
       }
     }
 
-    // 3. Normalize code to UPPER(TRIM(code)) and add case-insensitive unique indexes
+    // 3. Drop legacy code columns/indexes and keep case-insensitive unique indexes on name
     await db.execute(sql`
       DROP INDEX IF EXISTS uq_buyer_categories_code_ci;
+      DROP INDEX IF EXISTS uq_product_categories_code_ci;
+      DROP INDEX IF EXISTS idx_product_categories_code;
       ALTER TABLE public.buyer_categories DROP COLUMN IF EXISTS code;
-      UPDATE public.product_categories SET code = UPPER(TRIM(code)) WHERE code IS NOT NULL AND code <> UPPER(TRIM(code));
+      ALTER TABLE public.product_categories DROP COLUMN IF EXISTS code;
       CREATE UNIQUE INDEX IF NOT EXISTS uq_buyer_categories_name_ci ON public.buyer_categories (LOWER(TRIM(name)));
       CREATE UNIQUE INDEX IF NOT EXISTS uq_product_categories_name_ci ON public.product_categories (LOWER(TRIM(name)));
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_product_categories_code_ci ON public.product_categories (LOWER(TRIM(code))) WHERE code IS NOT NULL;
     `);
   } catch {
     // ignore if index creation not permitted
@@ -117,7 +114,6 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
 
 const buildPlanJoinSelect = (table, includeTimestamps = false) => ({
   id: table.id,
-  ...(table === productCategories ? { code: productCategories.code } : {}),
   name: table.name,
   description: table.description,
   planId: table.planId,
@@ -215,20 +211,17 @@ export const findBuyerByIdentifier = async (identifier) => {
 };
 
 /**
- * Case-insensitive duplicate check on category name or code
+ * Case-insensitive duplicate check on category name
  */
-export const findDuplicateCategory = async ({ name, code, excludeId = null, role = 'seller' }) => {
+export const findDuplicateCategory = async ({ name, excludeId = null, role = 'seller' }) => {
   const table = resolveCategoryTable(role);
   const cleanName = String(name || '').trim().toLowerCase();
-  const cleanCode = String(code || '').trim().toLowerCase();
-  const conditions = [];
-  if (cleanName) conditions.push(eq(sql`LOWER(TRIM(${table.name}))`, cleanName));
-  if (cleanCode && !isBuyerRole(role)) conditions.push(eq(sql`LOWER(TRIM(${table.code}))`, cleanCode));
-  if (conditions.length === 0) return null;
+  if (!cleanName) return null;
 
+  const nameMatch = eq(sql`LOWER(TRIM(${table.name}))`, cleanName);
   const whereClause = excludeId
-    ? and(or(...conditions), sql`${table.id} <> ${excludeId}`)
-    : or(...conditions);
+    ? and(nameMatch, sql`${table.id} <> ${excludeId}`)
+    : nameMatch;
 
   const rows = await db
     .select()
@@ -243,6 +236,7 @@ export const findDuplicateCategory = async ({ name, code, excludeId = null, role
  */
 export const createCategory = async (data, role = 'seller') => {
   if (isBuyerRole(role)) await ensureBuyerMaxKgColumn();
+  else await ensureBuyerHomeColumn();
   const table = resolveCategoryTable(role);
   const rows = await db
     .insert(table)
@@ -256,6 +250,7 @@ export const createCategory = async (data, role = 'seller') => {
  */
 export const updateCategory = async (id, data, role = 'seller') => {
   if (isBuyerRole(role)) await ensureBuyerMaxKgColumn();
+  else await ensureBuyerHomeColumn();
   const table = resolveCategoryTable(role);
   const rows = await db
     .update(table)

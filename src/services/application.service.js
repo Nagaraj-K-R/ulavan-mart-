@@ -66,21 +66,14 @@ export const resolveCategoryIds = async (input, cachedCategories = null) => {
     const clean = String(item).trim().toLowerCase();
     if (!clean) continue;
 
-    // 1. Direct match by id in seller_categories (e.g. 'CAT-SEL-01')
+    // 1. Direct match by id in product_categories (e.g. 'CAT-SEL-01', 'cat_...')
     const matchById = activeCategories.find((cat) => String(cat.id).trim().toLowerCase() === clean);
     if (matchById) {
       ids.push(matchById.id);
       continue;
     }
 
-    // 2. Match by code in seller_categories (e.g. 'Farmer', 'Agricultural Producer')
-    const matchByCode = activeCategories.find((cat) => String(cat.code).trim().toLowerCase() === clean);
-    if (matchByCode) {
-      ids.push(matchByCode.id);
-      continue;
-    }
-
-    // 3. Match by name in seller_categories (e.g. 'Farmer & Agricultural Cultivators')
+    // 2. Match by name in product_categories
     const matchByName = activeCategories.find((cat) => String(cat.name).trim().toLowerCase() === clean);
     if (matchByName) {
       ids.push(matchByName.id);
@@ -105,19 +98,24 @@ export const resolveCategoryIds = async (input, cachedCategories = null) => {
 };
 
 /**
- * Extracts form data for a specific category code from the submitted profile payload
- * @param {string} code
+ * Extracts form data for a specific category (by id or name) from the submitted profile payload
+ * @param {string} categoryIdentifierOrObj
  * @param {object} profile
  * @returns {object}
  */
-export const extractCategoryDataForCode = (code, profile = {}) => {
-  const norm = String(code || '').trim().toLowerCase();
+export const extractCategoryDataForCode = (categoryIdentifierOrObj, profile = {}) => {
+  const catObj =
+    categoryIdentifierOrObj && typeof categoryIdentifierOrObj === 'object'
+      ? categoryIdentifierOrObj
+      : null;
+  const normId = String(catObj ? catObj.id : categoryIdentifierOrObj || '').trim().toLowerCase();
+  const normName = String(catObj ? catObj.name : categoryIdentifierOrObj || '').trim().toLowerCase();
   const data = {};
 
-  if (norm === 'farmer') {
+  if (normId === 'cat-sel-01' || normName === 'farmer' || normName.includes('farmer & agricultural')) {
     const farmerFarmName = profile.farmerFarmName?.trim() || profile.farmName?.trim() || null;
     if (farmerFarmName) data.farmerFarmName = farmerFarmName;
-  } else if (norm === 'agricultural producer') {
+  } else if (normId === 'cat-sel-02' || normName === 'agricultural producer' || normName.startsWith('agricultural producer')) {
     const fpoName = profile.fpoName?.trim() || null;
     const fpoStructure = profile.fpoStructure || 'Farmer Producer Company (FPC)';
     const fpoIsRegistered = profile.fpoIsRegistered || 'No';
@@ -128,7 +126,7 @@ export const extractCategoryDataForCode = (code, profile = {}) => {
       data.fpoIsRegistered = fpoIsRegistered;
       if (fpoRegNumber) data.fpoRegNumber = fpoRegNumber;
     }
-  } else if (norm === 'organic producer') {
+  } else if (normId === 'cat-sel-03' || normId === 'cat_organic_products' || normName.includes('organic')) {
     const organicFarmName = profile.organicFarmName?.trim() || null;
     const organicCertStatus = profile.organicCertStatus || 'Certified Organic (NPOP)';
     const organicHasLicense = profile.organicHasLicense || 'No';
@@ -139,10 +137,10 @@ export const extractCategoryDataForCode = (code, profile = {}) => {
       data.organicHasLicense = organicHasLicense;
       if (organicScopeNumber) data.organicScopeNumber = organicScopeNumber;
     }
-  } else if (norm === 'raw-material provider') {
+  } else if (normId === 'cat-sel-04' || normId === 'cat_raw_materials' || normName.includes('raw-material') || normName.includes('raw material')) {
     const rawProviderName = profile.rawProviderName?.trim() || null;
     if (rawProviderName) data.rawProviderName = rawProviderName;
-  } else if (norm === 'ingredient producer') {
+  } else if (normId === 'cat-sel-05' || normId === 'cat_derived_ingredients' || normName.includes('ingredient')) {
     const ingProducerName = profile.ingProducerName?.trim() || null;
     const ingHasFssai = profile.ingHasFssai || 'No';
     const ingFssaiNumber = ingHasFssai === 'Yes' ? profile.ingFssaiNumber?.trim() || null : null;
@@ -151,7 +149,7 @@ export const extractCategoryDataForCode = (code, profile = {}) => {
       data.ingHasFssai = ingHasFssai;
       if (ingFssaiNumber) data.ingFssaiNumber = ingFssaiNumber;
     }
-  } else if (norm === 'manufacturer') {
+  } else if (normId === 'cat-sel-06' || normName === 'manufacturer') {
     const mfgSellerName = profile.mfgSellerName?.trim() || null;
     const mfgHasFssai = profile.mfgHasFssai || 'No';
     const mfgFssaiNumber = mfgHasFssai === 'Yes' ? profile.mfgFssaiNumber?.trim() || null : null;
@@ -164,7 +162,7 @@ export const extractCategoryDataForCode = (code, profile = {}) => {
       data.mfgIsGst = mfgIsGst;
       if (mfgGstin) data.mfgGstin = mfgGstin;
     }
-  } else if (norm === 'value-added manufacturer') {
+  } else if (normId === 'cat-sel-07' || normId === 'cat_value_added' || normName.includes('value-added') || normName.includes('value added')) {
     const vaBrandName = profile.vaBrandName?.trim() || null;
     const vaHasFssai = profile.vaHasFssai || 'No';
     const vaFssaiNumber = vaHasFssai === 'Yes' ? profile.vaFssaiNumber?.trim() || null : null;
@@ -173,7 +171,7 @@ export const extractCategoryDataForCode = (code, profile = {}) => {
       data.vaHasFssai = vaHasFssai;
       if (vaFssaiNumber) data.vaFssaiNumber = vaFssaiNumber;
     }
-  } else if (norm === 'other') {
+  } else if (normId === 'cat-sel-08' || normName === 'other') {
     const otherSellerName = profile.otherSellerName?.trim() || profile.businessName?.trim() || null;
     const otherActivity = profile.otherActivity?.trim() || null;
     const otherIsGst = profile.otherIsGst || 'No';
@@ -186,12 +184,14 @@ export const extractCategoryDataForCode = (code, profile = {}) => {
     }
   }
 
-  // Also support category details pre-keyed by code in profile payload
-  if (profile[code] && typeof profile[code] === 'object') {
-    Object.assign(data, profile[code]);
-  }
-  if (profile.categoryDetails?.[code] && typeof profile.categoryDetails[code] === 'object') {
-    Object.assign(data, profile.categoryDetails[code]);
+  // Also support category details pre-keyed by id or name in profile payload
+  for (const key of [catObj?.id, catObj?.name, !catObj ? categoryIdentifierOrObj : null].filter(Boolean)) {
+    if (profile[key] && typeof profile[key] === 'object') {
+      Object.assign(data, profile[key]);
+    }
+    if (profile.categoryDetails?.[key] && typeof profile.categoryDetails[key] === 'object') {
+      Object.assign(data, profile.categoryDetails[key]);
+    }
   }
 
   return data;
@@ -223,7 +223,6 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
   // Common location fields
   const state = profile.state ? String(profile.state).trim() : null;
   const district = profile.district ? String(profile.district).trim() : null;
-  const village = profile.village ? String(profile.village).trim() : null;
   const pinCode = profile.pinCode || profile.pincode ? String(profile.pinCode || profile.pincode).trim() : null;
   const farmAddress = profile.farmAddress || profile.address ? String(profile.farmAddress || profile.address).trim() : null;
 
@@ -239,7 +238,7 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
 
   for (const category of activeCategories) {
     if (!categoryIds.includes(category.id)) continue;
-    const catData = extractCategoryDataForCode(category.code, profile);
+    const catData = extractCategoryDataForCode(category, profile);
     categoryDetails[category.id] = {
       categoryId: category.id,
       categoryName: category.name,
@@ -292,55 +291,20 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
   }
   if (!businessName) businessName = 'Agri Enterprise';
 
-  // Derive compliance flags across dynamic onboardingDetails or legacy fields
-  let isGst =
-    onboardingDetails.isGstRegistered === 'Yes' ||
-    onboardingDetails.are_you_gst_registered === 'Yes' ||
-    profile.otherIsGst === 'Yes';
-  let gstin =
-    onboardingDetails.gstin ||
-    onboardingDetails.gstin_number ||
-    profile.gstin ||
-    profile.otherGstin ||
-    null;
-  let fssaiNumber =
-    onboardingDetails.fssaiNumber ||
-    onboardingDetails.fssai_license_number ||
-    profile.fssaiNumber ||
-    null;
-
-  for (const details of Object.values(categoryDetails)) {
-    if (!details || typeof details !== 'object') continue;
-    if (details.mfgIsGst === 'Yes' || details.otherIsGst === 'Yes') isGst = true;
-    if (details.mfgGstin && !gstin) gstin = details.mfgGstin;
-    if (details.otherGstin && !gstin) gstin = details.otherGstin;
-    if (details.ingFssaiNumber && !fssaiNumber) fssaiNumber = details.ingFssaiNumber;
-    if (details.mfgFssaiNumber && !fssaiNumber) fssaiNumber = details.mfgFssaiNumber;
-    if (details.vaFssaiNumber && !fssaiNumber) fssaiNumber = details.vaFssaiNumber;
-  }
-
   const aadhaarNumber =
     String(profile.aadhaarNumber || onboardingDetails.aadhaarNumber || '')
       .replace(/\D/g, '')
       .slice(0, 12) || null;
-  if (aadhaarNumber) {
-    categoryDetails.aadhaarNumber = aadhaarNumber;
-  }
-  if (state) {
-    categoryDetails.state = state;
-  }
+  delete categoryDetails.aadhaarNumber;
+  delete categoryDetails.state;
 
   return {
     sellerType: categoryIds,
     businessName,
     state,
     district: district || 'Not specified',
-    village,
     pinCode,
     farmAddress,
-    isGst,
-    gstin,
-    fssaiNumber,
     aadhaarNumber,
     categoryDetails,
   };
@@ -366,7 +330,6 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
   let matchedCategory = activeBuyerCategories.find(
     (c) =>
       String(c.id || '').toLowerCase() === lookupKey ||
-      String(c.code || '').toLowerCase() === lookupKey ||
       String(c.name || '').trim().toLowerCase() === rawType.toLowerCase()
   );
 
@@ -374,7 +337,7 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
     matchedCategory = await categoryRepository.findBuyerByIdentifier(profile.buyerCategoryId || rawType);
   }
 
-  const buyerType = matchedCategory?.code || matchedCategory?.name || rawType;
+  const buyerType = matchedCategory?.name || rawType;
   const buyerCategoryName = matchedCategory?.name || buyerType;
   const buyerCategoryId = matchedCategory?.id || null;
   const requiresBusinessName = matchedCategory
@@ -630,13 +593,9 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
     String(profile.aadhaarNumber || onboardingDetails.aadhaarNumber || '')
       .replace(/\D/g, '')
       .slice(0, 12) || null;
-  if (aadhaarNumber) {
-    categoryDetails.aadhaarNumber = aadhaarNumber;
-  }
   const stateVal = profile.state ? String(profile.state).trim() : null;
-  if (stateVal) {
-    categoryDetails.state = stateVal;
-  }
+  delete categoryDetails.aadhaarNumber;
+  delete categoryDetails.state;
 
   return {
     buyerCategoryId,
@@ -704,7 +663,7 @@ export const submitApplicationService = async ({
 
   const reusableAppId =
     existingRoleApp &&
-    (['PAYMENT_PENDING', 'PENDING_REVIEW', 'REJECTED'].includes(existingAppStatus) ||
+    (['PAYMENT_PENDING', 'PENDING_REVIEW', 'DETAILS_REQUIRED', 'REJECTED'].includes(existingAppStatus) ||
       isAlreadyApprovedSeller ||
       isAlreadyApprovedBuyer)
       ? existingRoleApp.id
@@ -770,13 +729,25 @@ export const submitApplicationService = async ({
     );
   } else {
     // SELLER
-    const sellerData = await extractSellerProfile(cleanSubType, profile);
+    const [existingSellerProfile, sellerData] = await Promise.all([
+      profileRepository.findSellerByUserId(userId),
+      extractSellerProfile(cleanSubType, profile),
+    ]);
     if (!sellerData.aadhaarNumber || !/^\d{12}$/.test(sellerData.aadhaarNumber)) {
       const error = new Error('Please enter a valid 12-digit Aadhaar number.');
       error.statusCode = 400;
       throw error;
     }
     sellerHasPendingOther = Array.isArray(sellerData.sellerType) && sellerData.sellerType.includes('OTHER');
+    if (existingSellerProfile?.categoryDetails?.resolvedCategoryMapping) {
+      sellerData.categoryDetails = {
+        ...sellerData.categoryDetails,
+        resolvedCategoryMapping: {
+          ...existingSellerProfile.categoryDetails.resolvedCategoryMapping,
+          ...(isResubmittingSeller ? { stage: 'STAGE_2_SUBMITTED' } : {}),
+        },
+      };
+    }
     if (isResubmittingSeller) {
       sellerData.categoryDetails = {
         ...(sellerData.categoryDetails || {}),
@@ -984,6 +955,7 @@ export const getApplicationStatusService = async ({ applicationId, user } = {}) 
         buyerPaid: Boolean(userRecord?.buyerPaid),
         payableAmount,
         categoryRequest: latestCategoryRequest || null,
+        resolvedCategoryMapping: sellerWithCategories?.categoryDetails?.resolvedCategoryMapping || null,
         connectedCategories: sellerWithCategories?.connectedCategories || [],
         documentStatus: (verifiedDocuments || []).length > 0 ? 'VERIFIED_UPLOAD' : 'PENDING_REVIEW',
         payload: {

@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { db } from '../config/db.js';
+import { products, buyerProfiles } from '../models/schema.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 
 const normalizeRequiredDocuments = (docs = []) => {
@@ -129,9 +132,8 @@ export const createCategoryService = async (payload = {}, roleInput) => {
 
   const prefix = role === 'buyer' ? 'cat_buyer_' : 'cat_';
   const id = `${prefix}${slug}_${crypto.randomInt(100, 999)}`;
-  const code = categoryRepository.isBuyerRole(role) ? '' : String(payload.code || slug.toUpperCase()).trim().toUpperCase();
 
-  const dup = await categoryRepository.findDuplicateCategory({ name, code, role });
+  const dup = await categoryRepository.findDuplicateCategory({ name, role });
   if (dup) {
     const error = new Error(
       `Category "${dup.name}" already exists (case-insensitive). Please edit the existing category instead of creating a duplicate.`
@@ -149,7 +151,6 @@ export const createCategoryService = async (payload = {}, roleInput) => {
   const onboardingSchema = normalizeFormSchema(payload.onboardingSchema);
   const insertData = {
     id,
-    code,
     name,
     description: payload.description ? String(payload.description).trim() : null,
     planId: payload.planId || (role === 'buyer' ? 'BUYER_ANNUAL' : 'SELLER_ANNUAL'),
@@ -189,17 +190,15 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
 
   const updates = {};
   if (payload.name !== undefined) updates.name = String(payload.name).trim();
-  if (payload.code !== undefined && !categoryRepository.isBuyerRole(role)) updates.code = String(payload.code).trim().toUpperCase();
-  if (updates.name || updates.code) {
+  if (updates.name) {
     const dup = await categoryRepository.findDuplicateCategory({
       name: updates.name,
-      code: updates.code,
       excludeId: id,
       role,
     });
     if (dup) {
       const error = new Error(
-        `Category "${dup.name}" already exists (case-insensitive). Duplicate names or codes are not allowed.`
+        `Category "${dup.name}" already exists (case-insensitive). Duplicate category names are not allowed.`
       );
       error.statusCode = 409;
       throw error;
@@ -235,7 +234,26 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
     updates.onboardingSchema = normalizeFormSchema(payload.onboardingSchema);
   }
 
-  return await categoryRepository.updateCategory(id, updates, role);
+  const updated = await categoryRepository.updateCategory(id, updates, role);
+
+  // Keep linked display snapshots synced when Admin renames a category
+  if (updated && updates.name && updates.name !== existing.name) {
+    if (role === 'seller') {
+      await db
+        .update(products)
+        .set({ category: updates.name, updatedAt: new Date() })
+        .where(eq(products.categoryId, id))
+        .catch(() => {});
+    } else if (role === 'buyer') {
+      await db
+        .update(buyerProfiles)
+        .set({ buyerType: updates.name, updatedAt: new Date() })
+        .where(eq(buyerProfiles.buyerCategoryId, id))
+        .catch(() => {});
+    }
+  }
+
+  return updated;
 };
 
 /**

@@ -6,7 +6,7 @@ import { supabase } from '../config/supabase.js';
 const BUCKET_NAME = 'user_documents';
 
 const sanitizeUserFolder = (user = {}, fallbackId = 'user') => {
-  const rawName = user.name || user.username || fallbackId;
+  const rawName = user.name || fallbackId;
   return String(rawName).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'user';
 };
 

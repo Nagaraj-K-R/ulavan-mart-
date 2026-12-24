@@ -7,6 +7,7 @@ import * as applicationRepository from '../repositories/application.repository.j
 import * as documentRepository from '../repositories/document.repository.js';
 import * as planRepository from '../repositories/plan.repository.js';
 import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
+import * as otpRepository from '../repositories/otp.repository.js';
 import * as paymentService from './payment.service.js';
 import {
   extractSellerProfile,
@@ -66,12 +67,12 @@ export const getUserStatusService = async (userId) => {
     id: user.id,
     userId: user.id,
     name: user.name,
-    username: user.username,
     email: user.email,
     mobile: user.mobile,
     role: user.role,
     activeRole: user.role?.toLowerCase() || 'seller',
     isVerified: Boolean(user.isVerified),
+    phoneVerified: Boolean(user.phoneVerified),
     isPaid: Boolean(user.sellerPaid || user.buyerPaid),
     onboarded: Boolean(user.sellerOnboarded || user.buyerOnboarded),
     sellerOnboarded: Boolean(user.sellerOnboarded),
@@ -197,6 +198,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
         selectedSellerTypes: sellerTypes,
         sellerData: mergedSellerData,
         categoryRequest: latestCategoryRequest || null,
+        resolvedCategoryMapping: sellerProfile?.categoryDetails?.resolvedCategoryMapping || null,
         documents: docsMap,
         payableAmount,
       },
@@ -710,7 +712,10 @@ export const getSellerProfileService = async (userId) => {
     throw error;
   }
 
-  const profile = await profileRepository.findSellerWithCategories(userId);
+  const [profile, user] = await Promise.all([
+    profileRepository.findSellerWithCategories(userId),
+    userRepository.findById(userId),
+  ]);
   if (!profile) {
     const error = new Error('Seller profile not found. Please complete seller onboarding first.');
     error.statusCode = 404;
@@ -718,11 +723,26 @@ export const getSellerProfileService = async (userId) => {
   }
 
   const { categoryDetails, connectedCategories, ...baseProfile } = profile;
-  const unpackedFields = flattenSellerCategoryDetails(categoryDetails);
+  const authoritativePhoneVerified = Boolean(user?.phoneVerified);
+  const syncedCategoryDetails =
+    categoryDetails && typeof categoryDetails === 'object'
+      ? { ...categoryDetails, phoneVerified: authoritativePhoneVerified }
+      : categoryDetails;
+  const unpackedFields = flattenSellerCategoryDetails(syncedCategoryDetails);
   const flattenedProfile = {
     ...baseProfile,
-    categoryDetails,
+    categoryDetails: syncedCategoryDetails,
     ...unpackedFields,
+    ...(user
+      ? {
+          name: user.name,
+          email: user.email,
+          mobile: user.mobile,
+          phoneVerified: authoritativePhoneVerified,
+        }
+      : {
+          phoneVerified: false,
+        }),
     connectedCategories: connectedCategories || [],
   };
 
@@ -735,6 +755,7 @@ export const getSellerProfileService = async (userId) => {
 /**
  * Service: Update Seller Profile Details
  * Validates, re-extracts, and updates seller profile in PostgreSQL.
+ * Also syncs account name and mobile number changes on public.users.
  * @param {string} userId
  * @param {object} updatedFields
  * @returns {Promise<object>}
@@ -746,11 +767,63 @@ export const updateSellerProfileService = async (userId, updatedFields = {}) => 
     throw error;
   }
 
-  const existing = await profileRepository.findSellerByUserId(userId);
+  const [existing, currentUser] = await Promise.all([
+    profileRepository.findSellerByUserId(userId),
+    userRepository.findById(userId),
+  ]);
   if (!existing) {
     const error = new Error('Seller profile not found. Please complete onboarding first.');
     error.statusCode = 404;
     throw error;
+  }
+
+  // Handle account-level updates (name / mobile) on public.users
+  const userUpdates = {};
+  let mobileChanged = false;
+
+  const incomingName = updatedFields.name ?? updatedFields.ownerName;
+  if (incomingName !== undefined && String(incomingName).trim()) {
+    const cleanName = String(incomingName).trim();
+    if (cleanName.length < 2) {
+      const error = new Error('Name must be at least 2 characters long.');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (currentUser && cleanName !== currentUser.name) {
+      userUpdates.name = cleanName;
+    }
+  }
+
+  const incomingPhoneRaw = updatedFields.mobile ?? updatedFields.phone;
+  if (incomingPhoneRaw !== undefined && String(incomingPhoneRaw).trim() !== '') {
+    const digits = String(incomingPhoneRaw).replace(/\D/g, '');
+    const cleanMobile = digits.length === 12 && digits.startsWith('91')
+      ? digits.slice(2)
+      : digits.slice(-10);
+
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      const error = new Error('Please enter a valid 10-digit mobile number.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const currentDigits = String(currentUser?.mobile || '').replace(/\D/g, '');
+    const currentMobile10 = currentDigits.length === 12 && currentDigits.startsWith('91')
+      ? currentDigits.slice(2)
+      : currentDigits.slice(-10);
+
+    if (cleanMobile !== currentMobile10) {
+      const existingOwner = await userRepository.findForLogin(cleanMobile);
+      if (existingOwner && existingOwner.id !== userId) {
+        const error = new Error('This mobile number is already registered with another account.');
+        error.statusCode = 409;
+        throw error;
+      }
+      userUpdates.mobile = cleanMobile;
+      userUpdates.phoneVerified = false;
+      mobileChanged = true;
+      await otpRepository.markPreviousPendingAsExpired(userId, 'MOBILE_VERIFICATION');
+    }
   }
 
   // Merge existing fields with updatedFields for safe partial updates
@@ -776,6 +849,13 @@ export const updateSellerProfileService = async (userId, updatedFields = {}) => 
   sellerPayload.categoryDetails = {
     ...prevCatDetails,
     ...nextCatDetails,
+    ...(mobileChanged
+      ? {
+          phoneVerified: false,
+          verifiedPhone: null,
+          phoneVerifiedAt: null,
+        }
+      : {}),
     ...(updatedFields.useAsBuyerToo !== undefined
       ? { useAsBuyerToo: Boolean(updatedFields.useAsBuyerToo) }
       : {}),
@@ -797,17 +877,37 @@ export const updateSellerProfileService = async (userId, updatedFields = {}) => 
       : {}),
   };
 
+  let updatedUser = currentUser;
+  if (Object.keys(userUpdates).length > 0) {
+    updatedUser = await userRepository.update(userId, userUpdates);
+  }
+
   const updatedProfile = await profileRepository.upsertSeller(userId, sellerPayload);
   const { categoryDetails, ...baseProfile } = updatedProfile;
-  const unpackedFields = flattenSellerCategoryDetails(categoryDetails);
+  const authoritativePhoneVerified = Boolean(updatedUser?.phoneVerified);
+  const syncedCategoryDetails =
+    categoryDetails && typeof categoryDetails === 'object'
+      ? { ...categoryDetails, phoneVerified: authoritativePhoneVerified }
+      : categoryDetails;
+  const unpackedFields = flattenSellerCategoryDetails(syncedCategoryDetails);
 
   return {
     success: true,
     message: 'Seller profile updated successfully.',
     profile: {
       ...baseProfile,
-      categoryDetails,
+      categoryDetails: syncedCategoryDetails,
       ...unpackedFields,
+      ...(updatedUser
+        ? {
+            name: updatedUser.name,
+            email: updatedUser.email,
+            mobile: updatedUser.mobile,
+            phoneVerified: authoritativePhoneVerified,
+          }
+        : {
+            phoneVerified: false,
+          }),
     },
   };
 };

@@ -11,11 +11,11 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /**
- * Custom Drizzle type for PostgreSQL varchar array: varchar(50)[]
+ * Custom Drizzle type for PostgreSQL varchar array: varchar(120)[]
  */
 export const varcharArray = customType({
   dataType() {
-    return 'varchar(50)[]';
+    return 'varchar(120)[]';
   },
 });
 
@@ -26,19 +26,20 @@ export const varcharArray = customType({
 export const users = pgTable('users', {
   id: varchar('id', { length: 64 }).primaryKey(),
   name: varchar('name', { length: 100 }).notNull(),
-  username: varchar('username', { length: 100 }).notNull(),
   email: varchar('email', { length: 255 }).notNull().unique(),
   mobile: varchar('mobile', { length: 15 }).notNull().unique(),
   password: varchar('password', { length: 255 }).notNull(),
   isVerified: boolean('is_verified').default(false).notNull(),
   role: varchar('role', { length: 30 }).default('USER').notNull(),
-  onboarded: boolean('onboarded').default(false).notNull(),
 
   // Independent Dual-Role Onboarding & Payment Flags
   sellerOnboarded: boolean('seller_onboarded').default(false).notNull(),
   buyerOnboarded: boolean('buyer_onboarded').default(false).notNull(),
   sellerPaid: boolean('seller_paid').default(false).notNull(),
   buyerPaid: boolean('buyer_paid').default(false).notNull(),
+
+  // Mobile OTP Verification Flag
+  phoneVerified: boolean('phone_verified').default(false).notNull(),
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -122,14 +123,10 @@ export const sellerProfiles = pgTable('seller_profiles', {
   // Common Operating Location
   state: varchar('state', { length: 100 }),
   district: varchar('district', { length: 100 }),
-  village: varchar('village', { length: 100 }),
   pinCode: varchar('pin_code', { length: 20 }),
   farmAddress: text('farm_address'),
 
-  // Compliance Flags & Registration Numbers
-  isGst: boolean('is_gst').default(false).notNull(),
-  gstin: varchar('gstin', { length: 50 }),
-  fssaiNumber: varchar('fssai_number', { length: 50 }),
+  // Compliance & Identity
   aadhaarNumber: varchar('aadhaar_number', { length: 20 }),
 
   // Dynamic Full-Fidelity Category Attributes
@@ -225,8 +222,6 @@ export const membershipPlans = pgTable('membership_plans', {
  */
 export const productCategories = pgTable('product_categories', {
   id: varchar('id', { length: 64 }).primaryKey(),
-  // Unique short code used for URLs/slugs and backward compatibility
-  code: varchar('code', { length: 64 }).unique(),
   name: varchar('name', { length: 100 }).notNull().unique(),
   description: text('description'),
   // Links this category to a membership_plans row for Razorpay pricing

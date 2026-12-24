@@ -77,7 +77,7 @@ export const generateAuthToken = (user) => {
         isVerified: Boolean(user.isVerified),
         sellerOnboarded: Boolean(user.sellerOnboarded),
         buyerOnboarded: Boolean(user.buyerOnboarded),
-        onboarded: Boolean(user.onboarded),
+        onboarded: Boolean(user.sellerOnboarded || user.buyerOnboarded),
       };
 
   return jwt.sign(payload, JWT_SECRET, {
@@ -89,7 +89,7 @@ export const generateAuthToken = (user) => {
  * Service: Register User & Dispatch Verification OTP
  * Creates user in database with isVerified = false, and creates persistent OTP record.
  * @param {object} input
- * @param {string} input.name
+ * @param {string} [input.name]
  * @param {string} [input.username]
  * @param {string} input.email
  * @param {string} input.mobile
@@ -97,14 +97,14 @@ export const generateAuthToken = (user) => {
  * @returns {Promise<{ success: boolean, message: string, email: string }>}
  */
 export const registerUserService = async ({ name, username, email, mobile, password } = {}) => {
-  if (!name || !email || !mobile || !password) {
+  const resolvedName = name || username;
+  if (!resolvedName || !email || !mobile || !password) {
     const error = new Error('name, email, mobile, and password are required fields.');
     error.statusCode = 400;
     throw error;
   }
 
-  const cleanName = String(name).trim();
-  const cleanUsername = String(username || name).trim();
+  const cleanName = String(resolvedName).trim();
   const cleanEmail = normalizeEmail(email);
   const cleanMobile = normalizeMobile(mobile);
   const rawPassword = String(password);
@@ -221,7 +221,6 @@ export const registerUserService = async ({ name, username, email, mobile, passw
     // Update unverified user record with new password/name
     await userRepository.update(targetUserId, {
       name: cleanName,
-      username: cleanUsername,
       mobile: cleanMobile,
       password: passwordHash,
       updatedAt: now,
@@ -232,13 +231,11 @@ export const registerUserService = async ({ name, username, email, mobile, passw
     const newUser = await userRepository.create({
       id: targetUserId,
       name: cleanName,
-      username: cleanUsername,
       email: cleanEmail,
       mobile: cleanMobile,
       password: passwordHash,
       isVerified: false,
       role: 'USER',
-      onboarded: false,
       sellerOnboarded: false,
       buyerOnboarded: false,
       createdAt: now,
@@ -401,7 +398,6 @@ export const verifyEmailOtpService = async ({ email, otp, code } = {}) => {
     user: {
       id: updatedUser.id,
       name: updatedUser.name,
-      username: updatedUser.username,
       email: updatedUser.email,
       mobile: updatedUser.mobile,
       sellerOnboarded: Boolean(updatedUser.sellerOnboarded),
@@ -410,7 +406,8 @@ export const verifyEmailOtpService = async ({ email, otp, code } = {}) => {
       buyerPaid: Boolean(updatedUser.buyerPaid),
       role: updatedUser.role,
       isVerified: true,
-      onboarded: Boolean(updatedUser.onboarded),
+      phoneVerified: Boolean(updatedUser.phoneVerified),
+      onboarded: Boolean(updatedUser.sellerOnboarded || updatedUser.buyerOnboarded),
     },
   };
 };
@@ -585,7 +582,6 @@ export const loginUserService = async ({ email, identifier, password } = {}) => 
     user: {
       id: user.id,
       name: user.name,
-      username: user.username,
       email: user.email,
       mobile: user.mobile,
       sellerOnboarded: Boolean(user.sellerOnboarded),
@@ -596,7 +592,8 @@ export const loginUserService = async ({ email, identifier, password } = {}) => 
       buyerPaid: Boolean(user.buyerPaid),
       role: user.role,
       isVerified: Boolean(user.isVerified),
-      onboarded: Boolean(user.onboarded),
+      phoneVerified: Boolean(user.phoneVerified),
+      onboarded: Boolean(user.sellerOnboarded || user.buyerOnboarded),
     },
   };
 };

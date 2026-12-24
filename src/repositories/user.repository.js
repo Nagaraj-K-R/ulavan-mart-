@@ -50,7 +50,6 @@ export const findByEmailOrMobile = async (email, mobile) => {
       mobile: users.mobile,
       isVerified: users.isVerified,
       role: users.role,
-      onboarded: users.onboarded,
       sellerOnboarded: users.sellerOnboarded,
       buyerOnboarded: users.buyerOnboarded,
     })
@@ -61,7 +60,7 @@ export const findByEmailOrMobile = async (email, mobile) => {
 };
 
 /**
- * Find user by login identifier (email, mobile, or username) with password hash for authentication
+ * Find user by login identifier (email, mobile, or name) with password hash for authentication
  * @param {string} identifier
  * @returns {Promise<object|null>}
  */
@@ -78,7 +77,7 @@ export const findForLogin = async (identifier) => {
         eq(users.email, clean.toLowerCase()),
         eq(users.mobile, clean),
         eq(users.mobile, tenDigitMobile),
-        eq(users.username, clean)
+        eq(users.name, clean)
       )
     )
     .limit(1);
@@ -132,7 +131,6 @@ export const updateSellerOnboarding = async (userId) => {
     .update(users)
     .set({
       sellerOnboarded: true,
-      onboarded: true,
       updatedAt: new Date(),
     })
     .where(eq(users.id, userId))
@@ -150,7 +148,6 @@ export const updateBuyerOnboarding = async (userId) => {
     .update(users)
     .set({
       buyerOnboarded: true,
-      onboarded: true,
       updatedAt: new Date(),
     })
     .where(eq(users.id, userId))

@@ -5,6 +5,7 @@ import { enquiries, products, payments, users } from '../models/schema.js';
 import * as onboardingService from '../services/onboarding.service.js';
 import * as profileRepository from '../repositories/profile.repository.js';
 import * as otpRepository from '../repositories/otp.repository.js';
+import * as userRepository from '../repositories/user.repository.js';
 import { sendOtpSms } from '../services/sms.service.js';
 import { assertAuthenticated, assertAuthorized } from '../utils/authGuard.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
@@ -272,14 +273,25 @@ const normalizePhone10 = (raw) => {
 const hashMobileOtp = (phone10, otp) =>
   crypto.createHash('sha256').update(`${phone10}:${String(otp).trim()}`).digest('hex');
 
+const MAX_MOBILE_RESEND_ATTEMPTS = 5;
+const MOBILE_RESEND_LOCKOUT_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Controller: Send 6-digit SMS OTP to Seller Mobile Number via 2Factor.in
+ * Controller: Send 6-digit SMS OTP to Seller Mobile Number
  * @route POST /api/v1/seller/mobile/send-otp
  */
 export const sendSellerPhoneOtp = async (req, res) => {
   try {
     const authUser = assertAuthenticated(req);
-    const phone10 = normalizePhone10(req.body?.phone || authUser.mobile);
+    const liveUser = await userRepository.findById(authUser.id);
+    if (!liveUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      });
+    }
+
+    const phone10 = normalizePhone10(req.body?.phone || liveUser.mobile || authUser.mobile);
     if (!/^[6-9]\d{9}$/.test(phone10)) {
       return res.status(400).json({
         success: false,
@@ -287,40 +299,89 @@ export const sendSellerPhoneOtp = async (req, res) => {
       });
     }
 
-    const active = await otpRepository.findActiveByUserId(authUser.id, 'MOBILE_VERIFICATION');
+    const [conflict] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.mobile, phone10), ne(users.id, authUser.id)))
+      .limit(1);
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        message: 'This mobile number is already registered with another account.',
+      });
+    }
+
+    const [active, latestMobileOtp] = await Promise.all([
+      otpRepository.findActiveByUserId(authUser.id, 'MOBILE_VERIFICATION'),
+      otpRepository.findLatestByUserId(authUser.id, 'MOBILE_VERIFICATION'),
+    ]);
+
+    const nowMs = Date.now();
+    const unverifiedLatest =
+      latestMobileOtp && latestMobileOtp.status !== 'VERIFIED' ? latestMobileOtp : null;
+    const lastResentMs = unverifiedLatest
+      ? new Date(unverifiedLatest.lastResentAt || unverifiedLatest.createdAt).getTime()
+      : 0;
+    const timeSinceLastMs = lastResentMs ? nowMs - lastResentMs : Infinity;
+
+    if (
+      unverifiedLatest &&
+      Number(unverifiedLatest.resendAttempts || 0) >= MAX_MOBILE_RESEND_ATTEMPTS &&
+      timeSinceLastMs < MOBILE_RESEND_LOCKOUT_MS
+    ) {
+      const remainingMinutes = Math.ceil((MOBILE_RESEND_LOCKOUT_MS - timeSinceLastMs) / (60 * 1000));
+      const remainingHours = Math.ceil(remainingMinutes / 60);
+      const timeText =
+        remainingMinutes > 60 ? `${remainingHours} hour(s)` : `${remainingMinutes} minute(s)`;
+      return res.status(429).json({
+        success: false,
+        message: `Maximum mobile OTP resend attempts (${MAX_MOBILE_RESEND_ATTEMPTS}) reached. Please wait ${timeText} before trying again.`,
+      });
+    }
+
     if (active?.lastResentAt) {
-      const elapsedSec = Math.floor((Date.now() - new Date(active.lastResentAt).getTime()) / 1000);
-      if (elapsedSec < 30) {
+      const elapsedSec = Math.floor((nowMs - new Date(active.lastResentAt).getTime()) / 1000);
+      if (elapsedSec < 15) {
         return res.status(429).json({
           success: false,
-          message: `Please wait ${30 - elapsedSec}s before requesting another OTP.`,
+          message: `Please wait ${15 - elapsedSec}s before requesting another OTP.`,
         });
       }
     }
 
+    const nextResendAttempts =
+      !unverifiedLatest || timeSinceLastMs >= MOBILE_RESEND_LOCKOUT_MS
+        ? 0
+        : Number(unverifiedLatest.resendAttempts || 0) + 1;
+
     const otp = String(crypto.randomInt(100000, 1000000));
     const otpHash = hashMobileOtp(phone10, otp);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-    await otpRepository.markPreviousPendingAsExpired(authUser.id, 'MOBILE_VERIFICATION');
+    // Send SMS first so failed delivery never writes stale pending OTP records
+    const smsResult = await sendOtpSms({ phone10, otp });
+
+    // Only expire genuinely timed-out OTP rows so slightly delayed SMSes from recent clicks remain valid
+    await otpRepository.expireTimedOutPending(authUser.id, 'MOBILE_VERIFICATION');
+    const otpId = `otp_${crypto.randomUUID().slice(0, 16)}`;
     await otpRepository.create({
-      id: `otp_${crypto.randomUUID().slice(0, 16)}`,
+      id: otpId,
       userId: authUser.id,
-      email: authUser.email || `${authUser.id}@mobile.local`,
+      email: liveUser.email || authUser.email || `${authUser.id}@mobile.local`,
       otpHash,
       otpType: 'MOBILE_VERIFICATION',
-      resendAttempts: active ? Number(active.resendAttempts || 0) + 1 : 0,
+      resendAttempts: nextResendAttempts,
       lastResentAt: new Date(),
       status: 'PENDING',
       expiresAt,
     });
 
-    await sendOtpSms({ phone10, otp });
-
     return res.status(200).json({
       success: true,
-      message: `OTP sent to +91 ${phone10}. Enter the 6-digit code to verify.`,
+      message: `OTP sent to +91 ${phone10} via ${smsResult?.provider || 'SMS'}. Enter the 6-digit code to verify.`,
       phone: phone10,
+      resendAttempts: nextResendAttempts,
+      maxResendAttempts: MAX_MOBILE_RESEND_ATTEMPTS,
     });
   } catch (err) {
     return res.status(err.statusCode || 500).json({
@@ -337,7 +398,15 @@ export const sendSellerPhoneOtp = async (req, res) => {
 export const verifySellerPhoneOtp = async (req, res) => {
   try {
     const authUser = assertAuthenticated(req);
-    const phone10 = normalizePhone10(req.body?.phone || authUser.mobile);
+    const liveUser = await userRepository.findById(authUser.id);
+    if (!liveUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      });
+    }
+
+    const phone10 = normalizePhone10(req.body?.phone || liveUser.mobile || authUser.mobile);
     const code = String(req.body?.otp || req.body?.code || '').replace(/\D/g, '').trim();
 
     if (!/^[6-9]\d{9}$/.test(phone10)) {
@@ -353,15 +422,36 @@ export const verifySellerPhoneOtp = async (req, res) => {
       });
     }
 
-    const record = await otpRepository.findActiveByUserId(authUser.id, 'MOBILE_VERIFICATION');
-    if (!record) {
+    const [conflict] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.mobile, phone10), ne(users.id, authUser.id)))
+      .limit(1);
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        message: 'This mobile number is already registered with another account.',
+      });
+    }
+
+    const nowMs = Date.now();
+    const pendingRecords = await otpRepository.findAllPendingByUserId(
+      authUser.id,
+      'MOBILE_VERIFICATION',
+      5
+    );
+    const unexpiredRecords = pendingRecords.filter(
+      (r) => r?.expiresAt && new Date(r.expiresAt).getTime() >= nowMs
+    );
+
+    if (pendingRecords.length === 0) {
       return res.status(400).json({
         success: false,
         message: 'No active OTP found. Please request a new OTP.',
       });
     }
 
-    if (new Date(record.expiresAt).getTime() < Date.now()) {
+    if (unexpiredRecords.length === 0) {
       await otpRepository.markPreviousPendingAsExpired(authUser.id, 'MOBILE_VERIFICATION');
       return res.status(400).json({
         success: false,
@@ -369,7 +459,8 @@ export const verifySellerPhoneOtp = async (req, res) => {
       });
     }
 
-    const attempts = Number(record.verificationAttempts || 0);
+    const latestRecord = unexpiredRecords[0];
+    const attempts = Number(latestRecord?.verificationAttempts || 0);
     if (attempts >= 5) {
       await otpRepository.markPreviousPendingAsExpired(authUser.id, 'MOBILE_VERIFICATION');
       return res.status(429).json({
@@ -379,30 +470,39 @@ export const verifySellerPhoneOtp = async (req, res) => {
     }
 
     const expectedHash = hashMobileOtp(phone10, code);
-    if (expectedHash !== record.otpHash) {
-      await otpRepository.updateVerificationAttempt(record.id, attempts + 1);
+    const matchedRecord = unexpiredRecords.find((r) => r.otpHash === expectedHash) || null;
+
+    if (!matchedRecord) {
+      await otpRepository.updateVerificationAttempt(latestRecord.id, attempts + 1);
       return res.status(400).json({
         success: false,
         message: 'Invalid OTP. Please check the SMS and try again.',
       });
     }
 
-    await otpRepository.markAsVerified(record.id);
+    await otpRepository.markAsVerified(matchedRecord.id);
+    // Consume all other pending mobile OTPs for this user so no OTP can ever be reused
+    await otpRepository.markPreviousPendingAsExpired(authUser.id, 'MOBILE_VERIFICATION');
 
-    // Update user mobile if changed and not already claimed by another user
-    const currentUserMobile10 = normalizePhone10(authUser.mobile);
-    if (phone10 !== currentUserMobile10) {
-      const [conflict] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.mobile, phone10), ne(users.id, authUser.id)))
-        .limit(1);
-      if (!conflict) {
-        await db
-          .update(users)
-          .set({ mobile: phone10, updatedAt: new Date() })
-          .where(eq(users.id, authUser.id));
-      }
+    const [updatedUserRow] = await db
+      .update(users)
+      .set({
+        mobile: phone10,
+        phoneVerified: true,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, authUser.id))
+      .returning({
+        id: users.id,
+        mobile: users.mobile,
+        phoneVerified: users.phoneVerified,
+      });
+
+    if (!updatedUserRow) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      });
     }
 
     const sellerProfile = await profileRepository.findSellerByUserId(authUser.id);
@@ -424,8 +524,8 @@ export const verifySellerPhoneOtp = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'Mobile number verified successfully.',
-      phone: phone10,
-      phoneVerified: true,
+      phone: updatedUserRow.mobile || phone10,
+      phoneVerified: Boolean(updatedUserRow.phoneVerified),
     });
   } catch (err) {
     return res.status(err.statusCode || 500).json({

@@ -8,14 +8,12 @@ export const initAllTables = async () => {
       CREATE TABLE IF NOT EXISTS public.users (
         id VARCHAR(64) PRIMARY KEY,
         name VARCHAR(100) NOT NULL,
-        username VARCHAR(100) NOT NULL,
         email VARCHAR(255) NOT NULL UNIQUE,
         mobile VARCHAR(15) NOT NULL UNIQUE,
         password VARCHAR(255) NOT NULL,
         is_verified BOOLEAN NOT NULL DEFAULT FALSE,
         role VARCHAR(30) NOT NULL DEFAULT 'unassigned',
         sub_type VARCHAR(50),
-        onboarded BOOLEAN NOT NULL DEFAULT FALSE,
         application_id VARCHAR(64),
         seller_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
         buyer_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
@@ -25,14 +23,16 @@ export const initAllTables = async () => {
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
       );
 
-      -- Ensure new columns are added if users table already exists
+      -- Ensure new columns are added and duplicate/unused columns are removed if users table already exists
       ALTER TABLE public.users 
       ADD COLUMN IF NOT EXISTS username VARCHAR(100),
       ADD COLUMN IF NOT EXISTS onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS seller_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS buyer_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS seller_paid BOOLEAN NOT NULL DEFAULT FALSE,
-      ADD COLUMN IF NOT EXISTS buyer_paid BOOLEAN NOT NULL DEFAULT FALSE;
+      ADD COLUMN IF NOT EXISTS buyer_paid BOOLEAN NOT NULL DEFAULT FALSE,
+      DROP COLUMN IF EXISTS username,
+      DROP COLUMN IF EXISTS onboarded;
 
       UPDATE public.users
       SET username = COALESCE(NULLIF(username, ''), NULLIF(name, ''), split_part(email, '@', 1))
@@ -125,21 +125,17 @@ export const initAllTables = async () => {
       CREATE TABLE IF NOT EXISTS public.seller_profiles (
         id VARCHAR(64) PRIMARY KEY,
         user_id VARCHAR(64) NOT NULL UNIQUE REFERENCES public.users(id) ON DELETE CASCADE,
-        seller_type VARCHAR(50)[] NOT NULL DEFAULT '{}',
+        seller_type VARCHAR(120)[] NOT NULL DEFAULT '{}',
         business_name VARCHAR(150) NOT NULL,
 
         -- Common Location
+        state VARCHAR(100),
         district VARCHAR(100),
-        village VARCHAR(100),
         pin_code VARCHAR(20),
         farm_address TEXT,
+        aadhaar_number VARCHAR(20),
 
-        -- Compliance Flags
-        is_gst BOOLEAN NOT NULL DEFAULT FALSE,
-        gstin VARCHAR(50),
-        fssai_number VARCHAR(50),
-
-        -- Dynamic Full-Fidelity Category Attributes
+        -- Dynamic Full-Fidelity Category Attributes (includes compliance answers)
         category_details JSONB NOT NULL DEFAULT '{}',
 
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
@@ -149,14 +145,42 @@ export const initAllTables = async () => {
       -- Ensure clean core columns and category_details exist
       ALTER TABLE public.seller_profiles
         ADD COLUMN IF NOT EXISTS business_name VARCHAR(150),
+        ADD COLUMN IF NOT EXISTS state VARCHAR(100),
         ADD COLUMN IF NOT EXISTS district VARCHAR(100),
-        ADD COLUMN IF NOT EXISTS village VARCHAR(100),
         ADD COLUMN IF NOT EXISTS pin_code VARCHAR(20),
         ADD COLUMN IF NOT EXISTS farm_address TEXT,
-        ADD COLUMN IF NOT EXISTS is_gst BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS gstin VARCHAR(50),
-        ADD COLUMN IF NOT EXISTS fssai_number VARCHAR(50),
+        ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20),
         ADD COLUMN IF NOT EXISTS category_details JSONB NOT NULL DEFAULT '{}';
+
+      -- Preserve any legacy seller gstin / fssai_number into category_details, then drop redundant columns
+      DO $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'seller_profiles' AND column_name = 'gstin') THEN
+          UPDATE public.seller_profiles
+          SET category_details = jsonb_strip_nulls(
+            COALESCE(category_details, '{}'::jsonb) ||
+            jsonb_build_object(
+              'gstin', CASE WHEN NULLIF(TRIM(gstin), '') IS NOT NULL AND (category_details->>'gstin') IS NULL THEN TRIM(gstin) ELSE NULL END,
+              'fssaiNumber', CASE WHEN NULLIF(TRIM(fssai_number), '') IS NOT NULL AND (category_details->>'fssaiNumber') IS NULL THEN TRIM(fssai_number) ELSE NULL END
+            )
+          )
+          WHERE NULLIF(TRIM(gstin), '') IS NOT NULL OR NULLIF(TRIM(fssai_number), '') IS NOT NULL;
+        END IF;
+      END $$;
+
+      -- Backfill aadhaar_number & state columns from category_details if needed, then strip duplicates from JSONB
+      UPDATE public.seller_profiles
+      SET
+        aadhaar_number = COALESCE(NULLIF(TRIM(aadhaar_number), ''), NULLIF(TRIM(category_details->>'aadhaarNumber'), '')),
+        state = COALESCE(NULLIF(TRIM(state), ''), NULLIF(TRIM(category_details->>'state'), '')),
+        category_details = COALESCE(category_details, '{}'::jsonb) - 'aadhaarNumber' - 'state'
+      WHERE category_details ? 'aadhaarNumber' OR category_details ? 'state';
+
+      ALTER TABLE public.seller_profiles
+        DROP COLUMN IF EXISTS is_gst,
+        DROP COLUMN IF EXISTS gstin,
+        DROP COLUMN IF EXISTS fssai_number,
+        DROP COLUMN IF EXISTS village;
 
       -- Auto-backfill existing sparse columns into category_details and drop unwanted columns
       DO $$
@@ -233,14 +257,14 @@ export const initAllTables = async () => {
 
       -- Support multi-category array column in seller_profiles and wider payment plans
       ALTER TABLE public.seller_profiles 
-        ALTER COLUMN seller_type TYPE VARCHAR(50)[] 
+        ALTER COLUMN seller_type TYPE VARCHAR(120)[] 
         USING CASE 
-          WHEN seller_type IS NULL THEN '{}'::VARCHAR(50)[]
-          WHEN seller_type::text LIKE '{%}' THEN seller_type::VARCHAR(50)[]
-          ELSE string_to_array(seller_type::text, ', ')::VARCHAR(50)[]
+          WHEN seller_type IS NULL THEN '{}'::VARCHAR(120)[]
+          WHEN seller_type::text LIKE '{%}' THEN seller_type::VARCHAR(120)[]
+          ELSE string_to_array(seller_type::text, ', ')::VARCHAR(120)[]
         END;
       ALTER TABLE public.seller_profiles 
-        ALTER COLUMN seller_type SET DEFAULT '{}'::VARCHAR(50)[];
+        ALTER COLUMN seller_type SET DEFAULT '{}'::VARCHAR(120)[];
       ALTER TABLE public.applications ALTER COLUMN sub_type TYPE VARCHAR(255);
       ALTER TABLE public.buyer_profiles ALTER COLUMN buyer_type TYPE VARCHAR(255);
       ALTER TABLE public.payments ALTER COLUMN plan TYPE VARCHAR(255);
@@ -457,7 +481,6 @@ export const initAllTables = async () => {
       -- edit start here 
             -- 1. Upgrade product_categories into the single master table for Onboarding, Add Product & Admin
       ALTER TABLE public.product_categories
-        ADD COLUMN IF NOT EXISTS code VARCHAR(64),
         ADD COLUMN IF NOT EXISTS plan_id VARCHAR(50) NOT NULL DEFAULT 'SELLER_ANNUAL',
         ADD COLUMN IF NOT EXISTS subcategories JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS required_documents JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -466,16 +489,14 @@ export const initAllTables = async () => {
         ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL;
 
-      -- Ensure code is unique when populated
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_product_categories_code ON public.product_categories(code);
+      ALTER TABLE public.product_categories DROP COLUMN IF EXISTS code;
 
       -- 2. Seed/Update the 5 core BRD categories with default subcategories, docs, and dynamic form fields
       INSERT INTO public.product_categories (
-        id, code, name, description, plan_id, subcategories, required_documents, form_schema, sort_order, is_active
+        id, name, description, plan_id, subcategories, required_documents, form_schema, sort_order, is_active
       ) VALUES
         (
           'cat_agricultural_products',
-          'AGRICULTURAL_PRODUCTS',
           'Agricultural Products',
           'Primary agricultural produce obtained directly from farming and cultivation.',
           'SELLER_ANNUAL',
@@ -491,7 +512,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_organic_products',
-          'ORGANIC_PRODUCTS',
           'Organic Products',
           'Certified organic agricultural and food products.',
           'SELLER_ANNUAL',
@@ -508,7 +528,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_raw_materials',
-          'AGRICULTURAL_RAW_MATERIALS',
           'Agricultural Raw Materials',
           'Agricultural products sourced as inputs for processing or manufacturing.',
           'SELLER_ANNUAL',
@@ -525,7 +544,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_derived_ingredients',
-          'AGRICULTURE_DERIVED_INGREDIENTS',
           'Agriculture-Derived Ingredients',
           'Flours, starches, natural colours, spices, and ingredients derived from agri produce.',
           'SELLER_ANNUAL',
@@ -541,7 +559,6 @@ export const initAllTables = async () => {
         ),
         (
           'cat_value_added',
-          'VALUE_ADDED_PRODUCTS',
           'Value-Added Products',
           'Finished, processed, or packaged food and value-added agricultural products.',
           'SELLER_ANNUAL',
@@ -557,7 +574,6 @@ export const initAllTables = async () => {
           TRUE
         )
       ON CONFLICT (id) DO UPDATE SET
-        code = EXCLUDED.code,
         name = EXCLUDED.name,
         description = EXCLUDED.description,
         plan_id = EXCLUDED.plan_id,
@@ -903,7 +919,7 @@ export const initAllTables = async () => {
       SET buyer_category_id = bc.id
       FROM public.buyer_categories bc
       WHERE bp.buyer_category_id IS NULL
-        AND (LOWER(TRIM(bp.buyer_type)) = LOWER(TRIM(bc.code)) OR LOWER(TRIM(bp.buyer_type)) = LOWER(TRIM(bc.name)));
+        AND LOWER(TRIM(bp.buyer_type)) = LOWER(TRIM(bc.name));
 
       CREATE INDEX IF NOT EXISTS idx_buyer_profiles_category_id ON public.buyer_profiles(buyer_category_id);
 
