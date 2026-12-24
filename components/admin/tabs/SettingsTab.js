@@ -1,9 +1,43 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Settings, Bot, CheckCircle2, XCircle, AlertCircle, Check } from "lucide-react";
+import { Settings, Bot, CheckCircle2, XCircle, AlertCircle, Check, User, Lock, ShieldCheck, Eye, EyeOff } from "lucide-react";
 
 export default function SettingsTab({ onNotify, onBotStatusChanged }) {
+  const [adminAccount] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const rawUser =
+          sessionStorage.getItem("ulavan_admin_user") ||
+          localStorage.getItem("ulavan_admin_user");
+        if (rawUser) {
+          const parsed = JSON.parse(rawUser);
+          if (parsed?.email || parsed?.role) {
+            return {
+              email: parsed.email || "admin@ulavansanthai.in",
+              role: String(parsed.role || "ADMIN").toUpperCase(),
+            };
+          }
+        }
+      } catch {
+        // ignore storage parse error
+      }
+    }
+    return {
+      email: "admin@ulavansanthai.in",
+      role: "ADMIN",
+    };
+  });
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+
   const [settings, setSettings] = useState({
     platformName: "Ulavan Santhai Direct Agricultural Marketplace",
     supportEmail: "support@ulavansanthai.in",
@@ -35,6 +69,68 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
       cancelled = true;
     };
   }, []);
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+
+    if (!currentPassword) {
+      setPasswordError("Please enter your current password.");
+      return;
+    }
+    if (!newPassword || newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New password and confirm password do not match.");
+      return;
+    }
+    if (currentPassword === newPassword) {
+      setPasswordError("New password must be different from current password.");
+      return;
+    }
+
+    setUpdatingPassword(true);
+    try {
+      const token =
+        typeof window !== "undefined"
+          ? sessionStorage.getItem("ulavan_admin_token") ||
+            localStorage.getItem("ulavan_admin_token") ||
+            ""
+          : "";
+
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch("/api/v1/admin/change-password", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          email: adminAccount.email,
+          currentPassword,
+          newPassword,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.message || json?.error || "Failed to update password");
+      }
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordSuccess(json?.message || "Admin password updated successfully.");
+      onNotify?.("Admin password updated successfully.");
+    } catch (err) {
+      const msg = err.message || "Failed to update password";
+      setPasswordError(msg);
+      onNotify?.(msg, "error");
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -108,6 +204,117 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
             </p>
           </div>
         </div>
+      </div>
+
+      {/* Admin Account & Change Password */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <User className="w-5 h-5 text-[#174B35]" />
+            <h4 className="text-sm sm:text-base font-black text-gray-900">Admin Account</h4>
+          </div>
+
+          <div className="space-y-3 pt-1 text-xs sm:text-sm">
+            <div className="flex items-center justify-between gap-4 py-2 border-b border-gray-100">
+              <span className="font-medium text-gray-500">Email</span>
+              <span className="font-bold text-gray-900 truncate">{adminAccount.email}</span>
+            </div>
+            <div className="flex items-center justify-between gap-4 py-2">
+              <span className="font-medium text-gray-500">Role</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#174B35] text-xs font-extrabold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{adminAccount.role}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <form onSubmit={handleChangePassword} className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <Lock className="w-5 h-5 text-[#174B35]" />
+            <h4 className="text-sm sm:text-base font-black text-gray-900">Change Password</h4>
+          </div>
+
+          {passwordError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+              {passwordError}
+            </div>
+          )}
+
+          {passwordSuccess && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
+              {passwordSuccess}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <div className="relative">
+              <input
+                type={showCurrentPassword ? "text" : "password"}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Current password"
+                aria-label="Current password"
+                className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-gray-50 border border-gray-200 text-xs sm:text-sm font-medium text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrentPassword((prev) => !prev)}
+                className="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-[#174B35] cursor-pointer"
+                aria-label={showCurrentPassword ? "Hide current password" : "Show current password"}
+              >
+                {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <div className="relative">
+              <input
+                type={showNewPassword ? "text" : "password"}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="New password (min 8 chars)"
+                aria-label="New password"
+                className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-gray-50 border border-gray-200 text-xs sm:text-sm font-medium text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((prev) => !prev)}
+                className="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-[#174B35] cursor-pointer"
+                aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+              >
+                {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <div className="relative">
+              <input
+                type={showConfirmPassword ? "text" : "password"}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm new password"
+                aria-label="Confirm new password"
+                className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-gray-50 border border-gray-200 text-xs sm:text-sm font-medium text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                className="absolute inset-y-0 right-0 px-3 flex items-center text-gray-400 hover:text-[#174B35] cursor-pointer"
+                aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+              >
+                {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={updatingPassword}
+            className="w-full py-2.5 px-4 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs sm:text-sm font-bold shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            <Lock className="w-4 h-4" />
+            <span>{updatingPassword ? "Updating..." : "Update Password"}</span>
+          </button>
+        </form>
       </div>
 
       {/* Unattended Auto-Approval Bot Card */}
