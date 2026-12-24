@@ -153,14 +153,10 @@ export const extractCategoryDataForCode = (categoryIdentifierOrObj, profile = {}
     const mfgSellerName = profile.mfgSellerName?.trim() || null;
     const mfgHasFssai = profile.mfgHasFssai || 'No';
     const mfgFssaiNumber = mfgHasFssai === 'Yes' ? profile.mfgFssaiNumber?.trim() || null : null;
-    const mfgIsGst = profile.mfgIsGst || 'No';
-    const mfgGstin = mfgIsGst === 'Yes' ? profile.mfgGstin?.trim() || null : null;
     if (mfgSellerName) {
       data.mfgSellerName = mfgSellerName;
       data.mfgHasFssai = mfgHasFssai;
       if (mfgFssaiNumber) data.mfgFssaiNumber = mfgFssaiNumber;
-      data.mfgIsGst = mfgIsGst;
-      if (mfgGstin) data.mfgGstin = mfgGstin;
     }
   } else if (normId === 'cat-sel-07' || normId === 'cat_value_added' || normName.includes('value-added') || normName.includes('value added')) {
     const vaBrandName = profile.vaBrandName?.trim() || null;
@@ -174,13 +170,9 @@ export const extractCategoryDataForCode = (categoryIdentifierOrObj, profile = {}
   } else if (normId === 'cat-sel-08' || normName === 'other') {
     const otherSellerName = profile.otherSellerName?.trim() || profile.businessName?.trim() || null;
     const otherActivity = profile.otherActivity?.trim() || null;
-    const otherIsGst = profile.otherIsGst || 'No';
-    const otherGstin = otherIsGst === 'Yes' ? profile.otherGstin?.trim() || null : null;
     if (otherSellerName || otherActivity) {
       if (otherSellerName) data.otherSellerName = otherSellerName;
       if (otherActivity) data.otherActivity = otherActivity;
-      data.otherIsGst = otherIsGst;
-      if (otherGstin) data.otherGstin = otherGstin;
     }
   }
 
@@ -260,8 +252,6 @@ export const extractSellerProfile = async (subType, profile = {}, cachedCategori
     categoryDetails.otherCategoryRequest = {
       requestedName: requestedName || 'Custom Classification',
       description,
-      isGst: profile.otherIsGst || 'No',
-      gstin: profile.otherIsGst === 'Yes' ? profile.otherGstin?.trim() || null : null,
     };
   }
 
@@ -708,8 +698,6 @@ export const submitApplicationService = async ({
             profile.otherCategoryDescription?.trim() ||
             profile.otherPurpose?.trim() ||
             '',
-          isGst: profile.otherIsGst || 'No',
-          gstin: profile.otherIsGst === 'Yes' ? profile.otherGstin?.trim() || null : null,
         },
       };
     }
@@ -814,8 +802,6 @@ export const submitApplicationService = async ({
         role: 'SELLER',
         businessName: savedSellerProfile?.businessName || profile.businessName || null,
         district: savedSellerProfile?.district || profile.district || null,
-        isGst: otherMeta.isGst || profile.otherIsGst || 'No',
-        gstin: otherMeta.gstin || profile.otherGstin || null,
         selectedCategories: profile.selectedCategories || profile.selectedSellerTypes || cleanSubType,
       },
     });
@@ -841,8 +827,6 @@ export const submitApplicationService = async ({
         buyerProfileId: savedBuyerProfile?.id || null,
         businessName: savedBuyerProfile?.businessName || profile.businessName || profile.otherOrgName || null,
         district: savedBuyerProfile?.district || profile.district || null,
-        isGst: otherMeta.isGst || profile.otherIsGst || 'No',
-        gstin: otherMeta.gstin || profile.otherGstin || null,
         selectedCategories: cleanSubType,
       },
     });

@@ -14,7 +14,6 @@ import {
 } from '../models/schema.js';
 import * as adminService from './admin.service.js';
 import * as productService from './product.service.js';
-import { extractSellerComplianceFromDetails } from '../utils/sellerCompliance.js';
 
 let tablesReady = false;
 
@@ -215,10 +214,7 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
         checks.push(`District verified (${sp.district})`);
       }
 
-      const { isGst, gstin } = extractSellerComplianceFromDetails(sp.categoryDetails);
-      if (isGst && gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(gstin)) {
-        failures.push('Invalid GSTIN format (must be 15 characters)');
-      }
+      // GST onboarding check removed per onboarding flow simplifications
 
       // Check required documents configured on seller categories
       const allCats = await db.select().from(productCategories).where(eq(productCategories.isActive, true));

@@ -820,7 +820,7 @@ export const initAllTables = async () => {
           'BUYER_ANNUAL',
           '["Mandi Wholesale Commission Agent", "Commercial Grain Merchant", "Vegetable & Fruit Wholesaler", "Commodity Exporter", "Food Distribution Network"]'::jsonb,
           '[]'::jsonb,
-          '[{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb,
+          '[]'::jsonb,
           TRUE,
           2,
           TRUE
@@ -832,7 +832,7 @@ export const initAllTables = async () => {
           'BUYER_ANNUAL',
           '["Food & Beverage", "Textiles & Cotton", "Animal & Cattle Feed", "Herbal & Ayurvedic Extracts", "Starch & Derivatives", "Bio-Energy"]'::jsonb,
           '[]'::jsonb,
-          '[{"key":"manufacturing_category","label":"Manufacturing Category","type":"select","required":false,"options":["Food & Beverage","Textiles & Cotton","Animal & Cattle Feed","Herbal & Ayurvedic Extracts","Starch & Derivatives","Bio-Energy"]},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"company_gstin","followUpLabel":"Company GSTIN (15 Digits)"}]'::jsonb,
+          '[{"key":"manufacturing_category","label":"Manufacturing Category","type":"select","required":false,"options":["Food & Beverage","Textiles & Cotton","Animal & Cattle Feed","Herbal & Ayurvedic Extracts","Starch & Derivatives","Bio-Energy"]}]'::jsonb,
           TRUE,
           3,
           TRUE
@@ -844,7 +844,7 @@ export const initAllTables = async () => {
           'BUYER_ANNUAL',
           '["Hotels, Restaurants & Catering (HoReCa)", "Cloud Kitchen", "Rice & Oil Milling Units", "Pickle & Food Processing Unit"]'::jsonb,
           '[]'::jsonb,
-          '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb,
+          '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false}]'::jsonb,
           TRUE,
           4,
           TRUE
@@ -856,7 +856,7 @@ export const initAllTables = async () => {
           'BUYER_ANNUAL',
           '["Commercial Bakery", "Millet & Organic Snacks", "Confectionery & Sweets", "Ready-to-Eat Food Makers"]'::jsonb,
           '[]'::jsonb,
-          '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb,
+          '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false}]'::jsonb,
           TRUE,
           5,
           TRUE
@@ -903,10 +903,10 @@ export const initAllTables = async () => {
           )
           AND jsonb_array_length(onboarding_schema) > 0
         ) THEN
-          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"business_enterprise_name","label":"Business / Enterprise Name","type":"text","required":true},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_business';
-          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"legal_company_name","label":"Legal Company Name","type":"text","required":true},{"key":"manufacturing_category","label":"Manufacturing Category","type":"select","required":false,"options":["Food & Beverage","Textiles & Cotton","Animal & Cattle Feed","Herbal & Ayurvedic Extracts","Starch & Derivatives","Bio-Energy"]},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"company_gstin","followUpLabel":"Company GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_manufacturer';
-          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"processing_unit_business_name","label":"Processing Unit / Business Name","type":"text","required":true},{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_food_processor';
-          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"bakery_food_business_name","label":"Bakery / Food Business Name","type":"text","required":true},{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false},{"key":"are_you_gst_registered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin_number","followUpLabel":"GSTIN (15 Digits)"}]'::jsonb WHERE id = 'cat_buyer_bakery';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"business_enterprise_name","label":"Business / Enterprise Name","type":"text","required":true}]'::jsonb WHERE id = 'cat_buyer_business';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"legal_company_name","label":"Legal Company Name","type":"text","required":true},{"key":"manufacturing_category","label":"Manufacturing Category","type":"select","required":false,"options":["Food & Beverage","Textiles & Cotton","Animal & Cattle Feed","Herbal & Ayurvedic Extracts","Starch & Derivatives","Bio-Energy"]}]'::jsonb WHERE id = 'cat_buyer_manufacturer';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"processing_unit_business_name","label":"Processing Unit / Business Name","type":"text","required":true},{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false}]'::jsonb WHERE id = 'cat_buyer_food_processor';
+          UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"bakery_food_business_name","label":"Bakery / Food Business Name","type":"text","required":true},{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false}]'::jsonb WHERE id = 'cat_buyer_bakery';
           UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"shop_mandi_stall_name","label":"Shop / Mandi Stall Name","type":"text","required":true},{"key":"reseller_type","label":"Reseller Type","type":"select","required":false,"options":["Mandi Wholesale Commission Agent","Retail Grocery / Supermarket","Vegetable Vendor Group","Mobile Delivery Van"]}]'::jsonb WHERE id = 'cat_buyer_reseller';
           UPDATE public.buyer_categories SET onboarding_schema = '[{"key":"organization_applicant_name","label":"Organization / Applicant Name","type":"text","required":true},{"key":"applicant_category_sector","label":"Applicant Category / Sector","type":"text","required":false},{"key":"purpose_of_agricultural_purchase","label":"Purpose of Agricultural Purchase","type":"text","required":false}]'::jsonb WHERE id = 'cat_buyer_other';
         END IF;

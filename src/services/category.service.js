@@ -35,12 +35,13 @@ const normalizeRequiredDocuments = (docs = []) => {
 };
 
 /**
- * Normalizes dynamic form_schema array submitted by Admin
+ * Normalizes dynamic form_schema or onboarding_schema array submitted by Admin
  * Ensures every field has a safe snake/camel key, label, valid input type, and boolean required flag
  */
 const normalizeFormSchema = (schema = []) => {
   if (!Array.isArray(schema)) return [];
   const allowedTypes = new Set(['text', 'number', 'select', 'textarea', 'date', 'yesno']);
+  const usedKeys = new Set();
 
   return schema
     .filter((f) => f && String(f.label || f.key || '').trim())
@@ -51,12 +52,20 @@ const normalizeFormSchema = (schema = []) => {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_+|_+$/g, '');
+      const baseKey = rawKey || `field_${crypto.randomInt(100, 999)}`;
+      let uniqueKey = baseKey;
+      let suffix = 2;
+      while (usedKeys.has(uniqueKey)) {
+        uniqueKey = `${baseKey}_${suffix}`;
+        suffix += 1;
+      }
+      usedKeys.add(uniqueKey);
       const type = allowedTypes.has(String(f.type).toLowerCase())
         ? String(f.type).toLowerCase()
         : 'text';
 
       return {
-        key: rawKey || `field_${crypto.randomInt(100, 999)}`,
+        key: uniqueKey,
         label,
         type,
         required: Boolean(f.required),
