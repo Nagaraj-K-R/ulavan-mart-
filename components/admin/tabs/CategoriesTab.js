@@ -595,7 +595,7 @@ export default function CategoriesTab({ onNotify }) {
                   setNewCatRole(activeRole);
                   if (activeRole === "buyer") {
                     setNewCatOnboardingFields([]);
-                    setNewCatDocs(newCatRole === "seller" ? [{ type: "ID_PROOF", required: true }] : []);
+                    setNewCatDocs([]);
                     setNewCatRequiresBusinessName(true);
                   } else {
                     setNewCatDocs((prev) => ensureSellerAadhaarDoc(prev, "seller"));

@@ -390,6 +390,7 @@ export function OnboardingSchemaBuilder({ role = "seller", fields = [], setField
                   <option value="select">Dropdown</option>
                   <option value="number">Number</option>
                   <option value="date">Date</option>
+                  <option value="textarea">Long Text</option>
                 </select>
                 <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
                   <input

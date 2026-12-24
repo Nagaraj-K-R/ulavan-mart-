@@ -113,8 +113,6 @@ const createInitialBuyerData = () => ({
   businessName: "",
   businessConstitution: "Proprietorship",
   businessDesignation: "",
-  businessIsGst: "No",
-  businessGstin: "",
   businessCommodities: [],
   businessVolume: "",
   businessPaymentTerms: "",
@@ -126,8 +124,6 @@ const createInitialBuyerData = () => ({
   mfgCategory: "",
   mfgRawMaterials: "",
   mfgVolume: "",
-  mfgIsGst: "No",
-  mfgGstin: "",
   mfgPaymentTerms: "",
 
   // 4. Food Processor
@@ -136,8 +132,6 @@ const createInitialBuyerData = () => ({
   procRawCommodities: "",
   procCapacity: "",
   procFssaiNumber: "",
-  procIsGst: "No",
-  procGstin: "",
   procPaymentTerms: "",
 
   // 5. Bakery or Food Business
@@ -147,16 +141,12 @@ const createInitialBuyerData = () => ({
   bakeryIngredients: "",
   bakeryFrequency: "",
   bakeryFssaiNumber: "",
-  bakeryIsGst: "No",
-  bakeryGstin: "",
 
   // 6. Reseller
   resellerShopName: "",
   resellerType: "",
   resellerCategories: [],
   resellerDailyVolume: "",
-  resellerIsGst: "No",
-  resellerGstin: "",
   resellerPaymentPreference: "",
 
   // 7. Other
@@ -166,8 +156,6 @@ const createInitialBuyerData = () => ({
   otherCategoryDescription: "",
   otherPurpose: "",
   otherItemsNeeded: "",
-  otherIsGst: "No",
-  otherGstin: "",
 
   // Admin-configured dynamic buyer compliance fields (onboarding_schema)
   onboardingDetails: {},
@@ -208,8 +196,6 @@ const createInitialSellerData = () => ({
   mfgSellerName: "",
   mfgHasFssai: "No",
   mfgFssaiNumber: "",
-  mfgIsGst: "No",
-  mfgGstin: "",
 
   // 7. Value-Added Manufacturer
   vaBrandName: "",
@@ -221,8 +207,9 @@ const createInitialSellerData = () => ({
   otherCategoryName: "",
   otherCategoryDescription: "",
   otherActivity: "",
-  otherIsGst: "No",
-  otherGstin: "",
+
+  // Admin-configured dynamic seller compliance fields (onboarding_schema)
+  onboardingDetails: {},
 });
 
 /**
@@ -278,8 +265,6 @@ export const getSanitizedSellerProfile = (sellerType, sellerData) => {
         mfgSellerName: sellerData?.mfgSellerName?.trim() || "",
         mfgHasFssai: sellerData?.mfgHasFssai || "No",
         ...(sellerData?.mfgHasFssai === "Yes" ? { mfgFssaiNumber: sellerData?.mfgFssaiNumber?.trim() || "" } : {}),
-        mfgIsGst: sellerData?.mfgIsGst || "No",
-        ...(sellerData?.mfgIsGst === "Yes" ? { mfgGstin: sellerData?.mfgGstin?.trim() || "" } : {}),
       };
     case "Value-Added Manufacturer":
       return {
@@ -295,8 +280,6 @@ export const getSanitizedSellerProfile = (sellerType, sellerData) => {
         otherCategoryName: sellerData?.otherCategoryName?.trim() || "",
         otherCategoryDescription: sellerData?.otherCategoryDescription?.trim() || "",
         otherActivity: sellerData?.otherActivity?.trim() || "",
-        otherIsGst: sellerData?.otherIsGst || "No",
-        ...(sellerData?.otherIsGst === "Yes" ? { otherGstin: sellerData?.otherGstin?.trim() || "" } : {}),
       };
     default:
       return commonLocation;
@@ -1081,14 +1064,32 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       setFormError(`"${type}" is already active on your account. Select a new classification to unlock.`);
       return;
     }
-    const isAlreadySelected = selectedSellerTypes.includes(type);
-    const nextSelected = isAlreadySelected
-      ? selectedSellerTypes.filter((t) => t !== type)
-      : [...selectedSellerTypes, type];
+    const isOtherOption = String(type || "").trim().toLowerCase() === "other";
+    const isOtherSelected = selectedSellerTypes.some(
+      (t) => String(t || "").trim().toLowerCase() === "other"
+    );
 
+    if (isOtherSelected && !isOtherOption) {
+      setFormError('"Other" cannot be combined with listed categories. Uncheck "Other" first to choose other categories.');
+      return;
+    }
+
+    const isAlreadySelected = selectedSellerTypes.includes(type);
+    let nextSelected;
+    if (isOtherOption) {
+      nextSelected = isAlreadySelected ? [] : [type];
+    } else {
+      nextSelected = isAlreadySelected
+        ? selectedSellerTypes.filter((t) => t !== type)
+        : [...selectedSellerTypes, type];
+    }
+
+    const nextHasOther = nextSelected.some(
+      (t) => String(t || "").trim().toLowerCase() === "other"
+    );
     setSelectedSellerTypes(nextSelected);
-    setSellerType(isAlreadySelected ? (nextSelected[0] || "") : type);
-    setShowMultiRoleModal(nextSelected.length > 0);
+    setSellerType(nextSelected[0] || "");
+    setShowMultiRoleModal(nextSelected.length > 0 && !nextHasOther);
     setUploadedDocs({});
     setFormError("");
   };
@@ -1131,7 +1132,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     }
 
     const selectedSet = new Set(selectedSellerTypes.map((s) => String(s).toLowerCase()));
-    for (const cat of dynamicSellerCats) {
+    const sellerCatSources = [
+      ...(Array.isArray(sellerApprovalInfo.connectedCategories)
+        ? sellerApprovalInfo.connectedCategories
+        : []),
+      ...dynamicSellerCats,
+    ];
+    for (const cat of sellerCatSources) {
       const matches =
         selectedSet.has(String(cat.name || "").toLowerCase()) ||
         selectedSet.has(String(cat.id || "").toLowerCase());
@@ -1147,7 +1154,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       map.set("ID_PROOF", true);
     }
     return map;
-  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, selectedSellerTypes]);
+  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, sellerApprovalInfo.connectedCategories, selectedSellerTypes]);
 
   const needLandProof = activeDocRulesMap.has("LAND_PROOF");
   const needFpoCert = activeDocRulesMap.has("FPO_CERTIFICATE");
@@ -1210,9 +1217,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   // Deduplicated compliance questions from all selected PostgreSQL categories (Seller)
   const dynamicOnboardingFields = useMemo(() => {
     const selectedSet = new Set(selectedSellerTypes.map((s) => String(s).toLowerCase()));
+    const sellerCatSources = [
+      ...(Array.isArray(sellerApprovalInfo.connectedCategories)
+        ? sellerApprovalInfo.connectedCategories
+        : []),
+      ...dynamicSellerCats,
+    ];
     const seenKeys = new Set();
     const fields = [];
-    for (const cat of dynamicSellerCats) {
+    for (const cat of sellerCatSources) {
       const matches =
         selectedSet.has(String(cat.name || "").toLowerCase()) ||
         selectedSet.has(String(cat.id || "").toLowerCase());
@@ -1226,7 +1239,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       }
     }
     return fields;
-  }, [dynamicSellerCats, selectedSellerTypes]);
+  }, [dynamicSellerCats, sellerApprovalInfo.connectedCategories, selectedSellerTypes]);
 
   // Stage 4: Razorpay Payment States
   const [addonBlocks] = useState(0);
@@ -1352,21 +1365,13 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       }
       for (const field of dynamicBuyerOnboardingFields) {
         const val = buyerData.onboardingDetails?.[field.key];
-        const isGstinFollowUp =
-          String(field.followUpKey || "").toLowerCase().includes("gst") ||
-          String(field.followUpLabel || "").toLowerCase().includes("gst");
         if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
           setFormError(`Please fill in required field: ${field.label}.`);
           return;
         }
         if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
           const fVal = String(buyerData.onboardingDetails?.[field.followUpKey] || "").trim();
-          if (isGstinFollowUp) {
-            if (!/^[A-Z0-9]{15}$/i.test(fVal)) {
-              setFormError("Please enter a valid 15-character GSTIN.");
-              return;
-            }
-          } else if (field?.required && !fVal) {
+          if (field?.required && !fVal) {
             setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
             return;
           }
@@ -1425,10 +1430,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         setFormError("Please enter your 14-digit FSSAI Food License Number.");
         return;
       }
-      if (hasSellerRole("Manufacturer") && sellerData.mfgIsGst === "Yes" && !sellerData.mfgGstin?.trim()) {
-        setFormError("Please enter your 15-digit GSTIN.");
-        return;
-      }
       if (hasSellerRole("Value-Added Manufacturer") && !sellerData.vaBrandName?.trim()) {
         setFormError("Please enter your Brand / Enterprise Name.");
         return;
@@ -1447,10 +1448,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       }
       if (hasSellerRole("Other") && !sellerData.otherCategoryDescription?.trim()) {
         setFormError("Please describe your products or agricultural activity for Admin verification.");
-        return;
-      }
-      if (hasSellerRole("Other") && sellerData.otherIsGst === "Yes" && !sellerData.otherGstin?.trim()) {
-        setFormError("Please enter your 15-digit GSTIN.");
         return;
       }
       if (selectedCustomSellerTypes.length > 0 && !sellerData.otherSellerName?.trim() && !sellerData.farmerFarmName?.trim()) {
@@ -2045,7 +2042,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {fields.map((field) => {
-            const val = dataObj.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "");
+            const val =
+              dataObj.onboardingDetails?.[field.key] ??
+              dataObj?.[field.key] ??
+              (field.type === "yesno" ? "No" : "");
             const setFieldVal = (nextVal) =>
               setDataFn((p) => ({
                 ...p,
@@ -2054,7 +2054,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
             if (field.type === "yesno") {
               const followUpVal = field.followUpKey
-                ? dataObj.onboardingDetails?.[field.followUpKey] ?? ""
+                ? dataObj.onboardingDetails?.[field.followUpKey] ??
+                  dataObj?.[field.followUpKey] ??
+                  ""
                 : "";
               return (
                 <div key={field.key} className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
@@ -2121,6 +2123,24 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                   onChange={(e) => setFieldVal(e.target.value)}
                   options={(field.options || []).map((o) => ({ value: o, label: o }))}
                 />
+              );
+            }
+
+            if (field.type === "textarea") {
+              return (
+                <div key={field.key} className="sm:col-span-2">
+                  <label className="block text-sm font-bold text-gray-800 mb-1.5">
+                    {field.label}
+                    {field.required && <span className="text-rose-500 ml-0.5">*</span>}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={val}
+                    onChange={(e) => setFieldVal(e.target.value)}
+                    placeholder={`Enter ${field.label}`}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                  />
+                </div>
               );
             }
 
@@ -3080,27 +3100,42 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                           className="w-full px-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-[#174B35]"
                         />
                         <div className="max-h-56 overflow-y-auto divide-y divide-gray-100">
+                          {hasSellerRole("Other") && (
+                            <div className="px-3 py-2 mb-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                              &ldquo;Other&rdquo; is selected — uncheck &ldquo;Other&rdquo; to select other classifications.
+                            </div>
+                          )}
                           {finalSellerTypes
                             .filter((t) => t.toLowerCase().includes(sellerCatSearch.trim().toLowerCase()))
                             .map((type) => {
                               const isAlreadyPurchased = isUnlockMode && existingPurchasedRoles.includes(type);
+                              const isOtherOption = String(type || "").trim().toLowerCase() === "other";
+                              const isLockedByOther = hasSellerRole("Other") && !isOtherOption;
                               const isSelected = selectedSellerTypes.includes(type);
+                              const isRowDisabled = isAlreadyPurchased || isLockedByOther;
                               return (
                                 <label
                                   key={type}
-                                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${isAlreadyPurchased
+                                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm text-left transition-colors ${
+                                    isAlreadyPurchased
                                       ? "opacity-75 cursor-default bg-emerald-50/50"
-                                      : "hover:bg-emerald-50/60 cursor-pointer"
-                                    }`}
+                                      : isLockedByOther
+                                        ? "opacity-45 cursor-not-allowed bg-gray-50/70"
+                                        : "hover:bg-emerald-50/60 cursor-pointer"
+                                  }`}
                                 >
                                   <div className="flex items-center gap-3 flex-1 min-w-0">
                                     <input
                                       type="checkbox"
                                       checked={isSelected}
-                                      disabled={isAlreadyPurchased}
-                                      onChange={() => handleSellerTypeToggle(type)}
+                                      disabled={isRowDisabled}
+                                      onChange={() => {
+                                        if (!isRowDisabled) handleSellerTypeToggle(type);
+                                      }}
                                       style={{ width: 16, height: 16, minWidth: 16, flexShrink: 0, margin: 0 }}
-                                      className="w-4 h-4 shrink-0 accent-[#174B35] rounded cursor-pointer"
+                                      className={`w-4 h-4 shrink-0 accent-[#174B35] rounded ${
+                                        isRowDisabled ? "cursor-not-allowed" : "cursor-pointer"
+                                      }`}
                                     />
                                     <span className="font-semibold text-gray-800 text-left flex-1 leading-snug">{type}</span>
                                   </div>
@@ -3412,49 +3447,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                           />
                         )}
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Are you GST Registered?
-                          </label>
-                          <div className="flex items-center gap-6 h-11">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="mfgIsGst"
-                                value="Yes"
-                                checked={sellerData.mfgIsGst === "Yes"}
-                                onChange={() => setSellerData((p) => ({ ...p, mfgIsGst: "Yes" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">Yes</span>
-                            </label>
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="mfgIsGst"
-                                value="No"
-                                checked={sellerData.mfgIsGst === "No"}
-                                onChange={() => setSellerData((p) => ({ ...p, mfgIsGst: "No", mfgGstin: "" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">No</span>
-                            </label>
-                          </div>
-                        </div>
-
-                        {sellerData.mfgIsGst === "Yes" && (
-                          <FormInput
-                            label="GSTIN (15 Digits)"
-                            required
-                            maxLength={15}
-                            placeholder="e.g. 33AAAAA0000A1Z5"
-                            value={sellerData.mfgGstin}
-                            onChange={(e) => setSellerData((p) => ({ ...p, mfgGstin: e.target.value.toUpperCase() }))}
-                          />
-                        )}
-                      </div>
                     </div>
                   )}
 
@@ -3555,49 +3547,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                             }))
                           }
                         />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                        <div>
-                          <label className="block text-sm font-bold text-gray-800 mb-2">
-                            Are you GST Registered?
-                          </label>
-                          <div className="flex items-center gap-6 h-11">
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="otherIsGst"
-                                value="Yes"
-                                checked={sellerData.otherIsGst === "Yes"}
-                                onChange={() => setSellerData((p) => ({ ...p, otherIsGst: "Yes" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">Yes</span>
-                            </label>
-                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                              <input
-                                type="radio"
-                                name="otherIsGst"
-                                value="No"
-                                checked={sellerData.otherIsGst === "No"}
-                                onChange={() => setSellerData((p) => ({ ...p, otherIsGst: "No", otherGstin: "" }))}
-                                className="w-4 h-4 text-[#174B35] focus:ring-[#174B35] accent-[#174B35] cursor-pointer"
-                              />
-                              <span className="text-sm font-semibold text-gray-800">No</span>
-                            </label>
-                          </div>
-                        </div>
-
-                        {sellerData.otherIsGst === "Yes" && (
-                          <FormInput
-                            label="GSTIN (15 Digits)"
-                            required
-                            maxLength={15}
-                            placeholder="e.g. 33AAAAA0000A1Z5"
-                            value={sellerData.otherGstin}
-                            onChange={(e) => setSellerData((p) => ({ ...p, otherGstin: e.target.value.toUpperCase() }))}
-                          />
-                        )}
                       </div>
                     </div>
                   )}
@@ -4257,8 +4206,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
                       {/* Dynamic Compliance & License Details */}
                       {dynamicOnboardingFields.map((field) => {
-                        const ans = sellerData.onboardingDetails?.[field.key] ?? (field.type === "yesno" ? "No" : "—");
-                        const followUpVal = field.followUpKey ? sellerData.onboardingDetails?.[field.followUpKey] : "";
+                        const ans =
+                          sellerData.onboardingDetails?.[field.key] ??
+                          sellerData?.[field.key] ??
+                          (field.type === "yesno" ? "No" : "—");
+                        const followUpVal = field.followUpKey
+                          ? sellerData.onboardingDetails?.[field.followUpKey] ??
+                            sellerData?.[field.followUpKey] ??
+                            ""
+                          : "";
                         return (
                           <div
                             key={field.key}
