@@ -1753,3 +1753,88 @@ export const updateAdminPlanService = async (planId, payload = {}) => {
   const updated = await planRepository.updateById(normalizedId, updates);
   return formatAdminPlan(updated);
 };
+
+const ADMIN_BCRYPT_ROUNDS = 10;
+
+/**
+ * Service: Change Password for Authenticated Administrator
+ * @param {object} input
+ * @param {object|null} [input.authUser] - Decoded JWT payload if present
+ * @param {string} [input.email]
+ * @param {string} input.currentPassword
+ * @param {string} input.newPassword
+ * @returns {Promise<{ success: boolean, message: string }>}
+ */
+export const adminChangePasswordService = async ({
+  authUser,
+  email,
+  currentPassword,
+  newPassword,
+} = {}) => {
+  const cur = String(currentPassword || '');
+  const next = String(newPassword || '');
+
+  if (!cur || !next) {
+    const error = new Error('Current password and new password are required.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (next.length < 8) {
+    const error = new Error('New password must be at least 8 characters.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const cleanEmail = String(email || authUser?.email || '').trim().toLowerCase();
+  let admin = null;
+
+  if (
+    authUser?.id &&
+    (authUser?.isAdmin ||
+      ALLOWED_ADMIN_ROLES.some((r) => r.toUpperCase() === String(authUser?.role || '').toUpperCase()))
+  ) {
+    admin = await adminRepository.findById(authUser.id);
+  } else if (cleanEmail) {
+    admin = await adminRepository.findByEmail(cleanEmail);
+  } else {
+    const error = new Error('Authentication or admin email is required.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  if (!admin) {
+    const error = new Error('Admin account not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (!admin.isActive) {
+    const error = new Error('Access denied. Administrator account is deactivated.');
+    error.statusCode = 403;
+    throw error;
+  }
+
+  const isMatch = await bcrypt.compare(cur, admin.password);
+  if (!isMatch) {
+    const error = new Error('Current password is incorrect.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  if (cur === next) {
+    const error = new Error('New password must be different from your current password.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const hashedPassword = await bcrypt.hash(next, ADMIN_BCRYPT_ROUNDS);
+  await adminRepository.update(admin.id, { password: hashedPassword });
+
+  console.log(`[ADMIN AUTH] Password changed for ${admin.email}`);
+
+  return {
+    success: true,
+    message: 'Admin password updated successfully.',
+  };
+};

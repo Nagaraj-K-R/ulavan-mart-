@@ -5,7 +5,8 @@ const formatAuthErrorMessage = (err, fallback) => {
   const isInternalDbOr500 =
     !err?.statusCode || err.statusCode >= 500 || /^Failed query:/i.test(raw);
   if (isInternalDbOr500) {
-    console.error('[AUTH DB/SERVER ERROR]', raw);
+    const causeDetail = err?.cause?.message || err?.cause || '';
+    console.error('[AUTH DB/SERVER ERROR]', raw, causeDetail ? `| Cause: ${causeDetail}` : '');
     return 'Temporary database connection issue. Please try again.';
   }
   return raw || fallback;

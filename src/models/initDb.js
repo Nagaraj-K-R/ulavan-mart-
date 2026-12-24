@@ -27,10 +27,16 @@ export const initAllTables = async () => {
 
       -- Ensure new columns are added if users table already exists
       ALTER TABLE public.users 
+      ADD COLUMN IF NOT EXISTS username VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS seller_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS buyer_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS seller_paid BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS buyer_paid BOOLEAN NOT NULL DEFAULT FALSE;
+
+      UPDATE public.users
+      SET username = COALESCE(NULLIF(username, ''), NULLIF(name, ''), split_part(email, '@', 1))
+      WHERE username IS NULL OR username = '';
 
       CREATE TABLE IF NOT EXISTS public.documents (
         id VARCHAR(64) PRIMARY KEY,

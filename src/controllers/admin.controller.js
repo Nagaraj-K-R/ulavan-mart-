@@ -256,3 +256,24 @@ export const updateAdminPlan = async (req, res) => {
     });
   }
 };
+
+/**
+ * Controller: Change Password for Authenticated Administrator
+ * @route PUT /api/v1/admin/change-password
+ */
+export const adminChangePassword = async (req, res) => {
+  try {
+    const result = await adminService.adminChangePasswordService({
+      authUser: req.user || null,
+      email: req.body?.email,
+      currentPassword: req.body?.currentPassword,
+      newPassword: req.body?.newPassword,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to update admin password.',
+    });
+  }
+};

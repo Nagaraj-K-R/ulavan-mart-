@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   adminLogin,
+  adminChangePassword,
   getAllBuyers,
   updateBuyer,
   getAllSellers,
@@ -16,6 +17,7 @@ import {
 } from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
+import { optionalVerifyToken } from '../middleware/auth.middleware.js';
 import { upload } from '../middleware/upload.middleware.js';
 // Add to imports at top of src/routes/admin.routes.js
 import {
@@ -34,6 +36,11 @@ const router = Router();
 // Rate Limited: 5 attempts per 15 minutes per IP
 // Endpoints: POST /api/v1/admin/login & POST /api/admin/login
 router.post('/login', adminLoginRateLimiter, adminLogin);
+
+// Route: Administrator Change Password
+// Endpoints: PUT /api/v1/admin/change-password & PUT /api/admin/change-password
+router.put('/change-password', optionalVerifyToken, adminChangePassword);
+router.post('/change-password', optionalVerifyToken, adminChangePassword);
 
 // Route: Get All Buyers for Admin Portal
 // Endpoints: GET /api/v1/admin/buyers & GET /api/admin/buyers
