@@ -1182,9 +1182,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         });
       }
       const isOnlyOtherBuyer = normalizedBuyerTypeKey === "other";
-      if (!isOnlyOtherBuyer && !isOtherStage2Flow) {
-        // Aadhaar / Identity Proof upload is mandatory for normal (non-Other) Buyer onboarding;
-        // Stage 2 "Other" uses ONLY documents configured by Admin.
+      const hasExplicitBuyerDocs =
+        Array.isArray(selectedBuyerCategoryObj?.requiredDocuments) &&
+        selectedBuyerCategoryObj.requiredDocuments.length > 0;
+      if (!isOnlyOtherBuyer && !isOtherStage2Flow && !hasExplicitBuyerDocs) {
+        // Fallback: Aadhaar / Identity Proof upload is mandatory when no explicit documents are configured on normal Buyer categories
         map.set("ID_PROOF", true);
       }
       return map;
@@ -1419,26 +1421,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         return;
       }
       if (normalizedBuyerTypeKey !== "other") {
-        for (const field of dynamicBuyerOnboardingFields) {
-          const val = buyerData.onboardingDetails?.[field.key];
-          const isGstinFollowUp =
-            String(field.followUpKey || "").toLowerCase().includes("gst") ||
-            String(field.followUpLabel || "").toLowerCase().includes("gst");
-          if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
-            setFormError(`Please fill in required field: ${field.label}.`);
-            return;
-          }
-          if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
-            const fVal = String(buyerData.onboardingDetails?.[field.followUpKey] || "").trim();
-            if (isGstinFollowUp && !/^[A-Z0-9]{15}$/i.test(fVal)) {
-              setFormError("Please enter a valid 15-character GSTIN.");
-              return;
-            }
-            if (field?.required && !fVal) {
-              setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
-              return;
-            }
-          }
+        const dynErr = validateDynamicComplianceFields(dynamicBuyerOnboardingFields, buyerData);
+        if (dynErr) {
+          showFormError(dynErr);
+          return;
         }
       }
     } else {
@@ -1571,26 +1557,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     }
 
     if (role === "buyer" && isOtherStage2Flow && dynamicBuyerOnboardingFields.length > 0) {
-      for (const field of dynamicBuyerOnboardingFields) {
-        const val = buyerData.onboardingDetails?.[field.key];
-        const isGstinFollowUp =
-          String(field.followUpKey || "").toLowerCase().includes("gst") ||
-          String(field.followUpLabel || "").toLowerCase().includes("gst");
-        if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
-          setFormError(`Please fill in required field: ${field.label}.`);
-          return;
-        }
-        if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
-          const fVal = String(buyerData.onboardingDetails?.[field.followUpKey] || "").trim();
-          if (isGstinFollowUp && !/^[A-Z0-9]{15}$/i.test(fVal)) {
-            setFormError("Please enter a valid 15-character GSTIN.");
-            return;
-          }
-          if (field?.required && !fVal) {
-            setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
-            return;
-          }
-        }
+      const dynErr = validateDynamicComplianceFields(dynamicBuyerOnboardingFields, buyerData);
+      if (dynErr) {
+        showFormError(dynErr);
+        return;
       }
     }
 
@@ -2140,6 +2110,112 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     }
   };
 
+  const getComplianceFieldRule = (field) => {
+    if (!field || (field.type !== "text" && field.type !== "number")) return null;
+    const hint = `${field.key || ""} ${field.label || ""}`.toLowerCase();
+    const explicitLen = Number(field.exactLength || 0);
+
+    if (hint.includes("gst")) {
+      const len = explicitLen > 0 ? explicitLen : 15;
+      return {
+        length: len,
+        uppercase: true,
+        digitsOnly: false,
+        pattern: new RegExp(`^[A-Z0-9]{${len}}$`, "i"),
+        errorMsg: `Please enter a valid ${len}-character GST / GSTIN number for ${field.label}.`,
+        unit: "characters",
+      };
+    }
+    if (hint.includes("fssai")) {
+      const len = explicitLen > 0 ? explicitLen : 14;
+      return {
+        length: len,
+        uppercase: false,
+        digitsOnly: true,
+        pattern: new RegExp(`^\\d{${len}}$`),
+        errorMsg: `Please enter a valid ${len}-digit FSSAI number for ${field.label}.`,
+        unit: "digits",
+      };
+    }
+    if (/\bpan\b/.test(hint)) {
+      const len = explicitLen > 0 ? explicitLen : 10;
+      return {
+        length: len,
+        uppercase: true,
+        digitsOnly: false,
+        pattern: new RegExp(`^[A-Z0-9]{${len}}$`, "i"),
+        errorMsg: `Please enter a valid ${len}-character PAN for ${field.label}.`,
+        unit: "characters",
+      };
+    }
+    if (hint.includes("aadhaar")) {
+      const len = explicitLen > 0 ? explicitLen : 12;
+      return {
+        length: len,
+        uppercase: false,
+        digitsOnly: true,
+        pattern: new RegExp(`^\\d{${len}}$`),
+        errorMsg: `Please enter a valid ${len}-digit Aadhaar number for ${field.label}.`,
+        unit: "digits",
+      };
+    }
+    if (hint.includes("ifsc")) {
+      const len = explicitLen > 0 ? explicitLen : 11;
+      return {
+        length: len,
+        uppercase: true,
+        digitsOnly: false,
+        pattern: new RegExp(`^[A-Z0-9]{${len}}$`, "i"),
+        errorMsg: `Please enter a valid ${len}-character IFSC code for ${field.label}.`,
+        unit: "characters",
+      };
+    }
+    if (explicitLen > 0) {
+      const digitsOnly = field.type === "number";
+      return {
+        length: explicitLen,
+        uppercase: false,
+        digitsOnly,
+        pattern: digitsOnly
+          ? new RegExp(`^\\d{${explicitLen}}$`)
+          : new RegExp(`^.{${explicitLen}}$`),
+        errorMsg: `Please enter ${explicitLen} ${digitsOnly ? "digits" : "characters"} for ${field.label}.`,
+        unit: digitsOnly ? "digits" : "characters",
+      };
+    }
+    return null;
+  };
+
+  const validateDynamicComplianceFields = (fields, dataObj) => {
+    for (const field of fields || []) {
+      const val = dataObj.onboardingDetails?.[field.key];
+      const strVal = typeof val === "string" ? val.trim() : "";
+      if (field?.required && (!val || (typeof val === "string" && !strVal))) {
+        return `Please fill in required field: ${field.label}.`;
+      }
+      if (strVal) {
+        const rule = getComplianceFieldRule(field);
+        if (rule && !rule.pattern.test(strVal)) {
+          return rule.errorMsg;
+        }
+      }
+      if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
+        const fVal = String(dataObj.onboardingDetails?.[field.followUpKey] || "").trim();
+        const fHint = `${field.followUpKey || ""} ${field.followUpLabel || ""}`.toLowerCase();
+        if (fHint.includes("gst") && !/^[A-Z0-9]{15}$/i.test(fVal)) {
+          return "Please enter a valid 15-character GSTIN.";
+        }
+        if (fHint.includes("fssai") && !/^\d{14}$/.test(fVal)) {
+          return "Please enter a valid 14-digit FSSAI License Number.";
+        }
+        if (field?.required && !fVal) {
+          return `Please provide ${field.followUpLabel || "the follow-up detail"}.`;
+        }
+      }
+    }
+    return null;
+  };
+
   const renderDynamicComplianceSection = (fields, dataObj, setDataFn, prefix, heading) => {
     if (!Array.isArray(fields) || fields.length === 0) return null;
     return (
@@ -2257,14 +2333,37 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               );
             }
 
+            const fieldRule = getComplianceFieldRule(field);
             return (
               <FormInput
                 key={field.key}
-                type={field.type || "text"}
-                label={field.label}
+                type={fieldRule ? "text" : field.type || "text"}
+                inputMode={fieldRule?.digitsOnly || field.type === "number" ? "numeric" : undefined}
+                maxLength={fieldRule?.length}
+                label={fieldRule ? `${field.label} (${fieldRule.length} ${fieldRule.unit})` : field.label}
                 required={field.required}
                 value={val}
-                onChange={(e) => setFieldVal(e.target.value)}
+                placeholder={
+                  fieldRule
+                    ? `Enter ${fieldRule.length}-${fieldRule.digitsOnly ? "digit" : "char"} ${field.label}`
+                    : `Enter ${field.label}`
+                }
+                helperText={
+                  fieldRule ? `${String(val || "").length}/${fieldRule.length} ${fieldRule.unit}` : undefined
+                }
+                onChange={(e) => {
+                  let nextVal = e.target.value;
+                  if (fieldRule) {
+                    if (fieldRule.digitsOnly) {
+                      nextVal = nextVal.replace(/\D/g, "").slice(0, fieldRule.length);
+                    } else if (fieldRule.uppercase) {
+                      nextVal = nextVal.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, fieldRule.length);
+                    } else {
+                      nextVal = nextVal.slice(0, fieldRule.length);
+                    }
+                  }
+                  setFieldVal(nextVal);
+                }}
               />
             );
           })}

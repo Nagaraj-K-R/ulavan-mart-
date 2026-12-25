@@ -49,31 +49,37 @@ export const ensureSellerAadhaarDoc = (docs = [], role = "seller") => {
 export const normalizeOnboardingFieldsPayload = (fields = []) =>
   (Array.isArray(fields) ? fields : [])
     .filter((f) => f && String(f.label || "").trim())
-    .map((f) => ({
-      ...(f.key ? { key: String(f.key).trim() } : {}),
-      label: String(f.label).trim(),
-      type: f.type || "text",
-      required: Boolean(f.required),
-      ...(f.type === "select"
-        ? {
-            options: String(f.optionsStr ?? (Array.isArray(f.options) ? f.options.join(", ") : ""))
-              .split(",")
-              .map((o) => o.trim())
-              .filter(Boolean),
-          }
-        : {}),
-      ...(f.type === "yesno" && String(f.followUpLabel || "").trim()
-        ? {
-            followUpKey:
-              f.followUpKey ||
-              String(f.followUpLabel)
-                .trim()
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, "_"),
-            followUpLabel: String(f.followUpLabel).trim(),
-          }
-        : {}),
-    }));
+    .map((f) => {
+      const parsedLen = Number(f.exactLength ?? f.maxLength);
+      return {
+        ...(f.key ? { key: String(f.key).trim() } : {}),
+        label: String(f.label).trim(),
+        type: f.type || "text",
+        required: Boolean(f.required),
+        ...(Number.isFinite(parsedLen) && parsedLen > 0
+          ? { exactLength: Math.round(parsedLen) }
+          : {}),
+        ...(f.type === "select"
+          ? {
+              options: String(f.optionsStr ?? (Array.isArray(f.options) ? f.options.join(", ") : ""))
+                .split(",")
+                .map((o) => o.trim())
+                .filter(Boolean),
+            }
+          : {}),
+        ...(f.type === "yesno" && String(f.followUpLabel || "").trim()
+          ? {
+              followUpKey:
+                f.followUpKey ||
+                String(f.followUpLabel)
+                  .trim()
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "_"),
+              followUpLabel: String(f.followUpLabel).trim(),
+            }
+          : {}),
+      };
+    });
 
 export const normalizeFormFieldsPayload = (fields = []) =>
   (Array.isArray(fields) ? fields : [])
@@ -98,6 +104,7 @@ export const toEditableOnboardingField = (f = {}) => ({
   label: f.label || "",
   type: f.type || "text",
   required: Boolean(f.required),
+  exactLength: f.exactLength ? String(f.exactLength) : "",
   optionsStr: Array.isArray(f.options) ? f.options.join(", ") : f.optionsStr || "",
   followUpKey: f.followUpKey || "",
   followUpLabel: f.followUpLabel || "",
@@ -413,6 +420,28 @@ export function OnboardingSchemaBuilder({ role = "seller", fields = [], setField
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              {(field.type === "text" || field.type === "number") && (
+                <div className="flex items-center gap-2">
+                  <label className="text-[11px] font-semibold text-gray-600 shrink-0">
+                    Exact / Max Length:
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    placeholder="Auto (GST=15, FSSAI=14, PAN=10) or enter digits"
+                    value={field.exactLength || ""}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, "");
+                      setFields((prev) =>
+                        prev.map((f, i) => (i === idx ? { ...f, exactLength: val } : f))
+                      );
+                    }}
+                    className="w-full px-2.5 py-1 text-xs bg-white border border-gray-300 rounded-lg"
+                  />
+                </div>
+              )}
 
               {field.type === "yesno" && (
                 <input
