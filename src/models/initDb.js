@@ -25,18 +25,12 @@ export const initAllTables = async () => {
 
       -- Ensure new columns are added and duplicate/unused columns are removed if users table already exists
       ALTER TABLE public.users 
-      ADD COLUMN IF NOT EXISTS username VARCHAR(100),
-      ADD COLUMN IF NOT EXISTS onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS seller_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS buyer_onboarded BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS seller_paid BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS buyer_paid BOOLEAN NOT NULL DEFAULT FALSE,
       DROP COLUMN IF EXISTS username,
       DROP COLUMN IF EXISTS onboarded;
-
-      UPDATE public.users
-      SET username = COALESCE(NULLIF(username, ''), NULLIF(name, ''), split_part(email, '@', 1))
-      WHERE username IS NULL OR username = '';
 
       CREATE TABLE IF NOT EXISTS public.documents (
         id VARCHAR(64) PRIMARY KEY,
@@ -75,15 +69,11 @@ export const initAllTables = async () => {
         user_id VARCHAR(64) NOT NULL UNIQUE REFERENCES public.users(id) ON DELETE CASCADE,
         buyer_type VARCHAR(50) NOT NULL,
         business_name VARCHAR(150),
+        state VARCHAR(100),
         district VARCHAR(100),
-        city VARCHAR(100),
         pin_code VARCHAR(20),
         address TEXT,
-        is_gst BOOLEAN NOT NULL DEFAULT FALSE,
-        gstin VARCHAR(50),
-        fssai_number VARCHAR(50),
-        target_commodities TEXT,
-        procurement_volume VARCHAR(100),
+        aadhaar_number VARCHAR(20),
         category_details JSONB NOT NULL DEFAULT '{}',
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
@@ -92,9 +82,47 @@ export const initAllTables = async () => {
       -- Ensure new clean columns are added if buyer_profiles already existed
       ALTER TABLE public.buyer_profiles
       ADD COLUMN IF NOT EXISTS business_name VARCHAR(150),
-      ADD COLUMN IF NOT EXISTS target_commodities TEXT,
-      ADD COLUMN IF NOT EXISTS procurement_volume VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS state VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20),
       ADD COLUMN IF NOT EXISTS category_details JSONB NOT NULL DEFAULT '{}';
+
+      -- Preserve any legacy buyer columns into category_details, then drop redundant columns
+      DO $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'buyer_profiles' AND column_name = 'gstin') THEN
+          UPDATE public.buyer_profiles
+          SET category_details = jsonb_strip_nulls(
+            COALESCE(category_details, '{}'::jsonb) || jsonb_build_object(
+              'isGst', CASE WHEN COALESCE(is_gst, FALSE) THEN TRUE ELSE NULL END,
+              'gstin', CASE WHEN NULLIF(TRIM(gstin), '') IS NOT NULL AND (category_details->>'gstin') IS NULL THEN TRIM(gstin) ELSE NULL END,
+              'fssaiNumber', CASE WHEN NULLIF(TRIM(fssai_number), '') IS NOT NULL AND (category_details->>'fssaiNumber') IS NULL THEN TRIM(fssai_number) ELSE NULL END
+            )
+          )
+          WHERE COALESCE(is_gst, FALSE) = TRUE
+             OR NULLIF(TRIM(gstin), '') IS NOT NULL
+             OR NULLIF(TRIM(fssai_number), '') IS NOT NULL;
+        END IF;
+
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'buyer_profiles' AND column_name = 'target_commodities') THEN
+          UPDATE public.buyer_profiles
+          SET category_details = jsonb_strip_nulls(
+            COALESCE(category_details, '{}'::jsonb) || jsonb_build_object(
+              'targetCommodities', CASE WHEN NULLIF(TRIM(target_commodities), '') IS NOT NULL AND (category_details->>'targetCommodities') IS NULL THEN TRIM(target_commodities) ELSE NULL END,
+              'procurementVolume', CASE WHEN NULLIF(TRIM(procurement_volume), '') IS NOT NULL AND (category_details->>'procurementVolume') IS NULL THEN TRIM(procurement_volume) ELSE NULL END
+            )
+          )
+          WHERE NULLIF(TRIM(target_commodities), '') IS NOT NULL
+             OR NULLIF(TRIM(procurement_volume), '') IS NOT NULL;
+        END IF;
+
+        ALTER TABLE public.buyer_profiles
+        DROP COLUMN IF EXISTS city,
+        DROP COLUMN IF EXISTS is_gst,
+        DROP COLUMN IF EXISTS gstin,
+        DROP COLUMN IF EXISTS fssai_number,
+        DROP COLUMN IF EXISTS target_commodities,
+        DROP COLUMN IF EXISTS procurement_volume;
+      END $$;
 
       -- Auto-backfill existing legacy buyer rows
       DO $$
@@ -141,6 +169,16 @@ export const initAllTables = async () => {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
       );
+
+      ALTER TABLE public.documents
+        ADD COLUMN IF NOT EXISTS seller_profile_id VARCHAR(64) REFERENCES public.seller_profiles(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_documents_seller_profile_id ON public.documents(seller_profile_id);
+      UPDATE public.documents d
+      SET seller_profile_id = sp.id
+      FROM public.seller_profiles sp
+      WHERE d.user_id = sp.user_id
+        AND d.seller_profile_id IS NULL;
 
       -- Ensure clean core columns and category_details exist
       ALTER TABLE public.seller_profiles
@@ -602,10 +640,10 @@ export const initAllTables = async () => {
         {"key":"isGstRegistered","label":"Are you GST Registered?","type":"yesno","required":false,"followUpKey":"gstin","followUpLabel":"GSTIN Number"}
       ]'::jsonb WHERE id IN ('cat_derived_ingredients', 'cat_value_added') AND onboarding_schema = '[]'::jsonb;
 
-      -- 3. Create seller_category_access to track paid/unlocked categories per seller
+      -- 3. Create seller_category_access to track paid/unlocked categories per user
       CREATE TABLE IF NOT EXISTS public.seller_category_access (
         id VARCHAR(64) PRIMARY KEY,
-        seller_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        user_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
         category_id VARCHAR(64) NOT NULL REFERENCES public.product_categories(id) ON DELETE RESTRICT,
         payment_id VARCHAR(64),
         status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
@@ -613,10 +651,24 @@ export const initAllTables = async () => {
         expires_at TIMESTAMP WITH TIME ZONE,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-        UNIQUE (seller_id, category_id)
+        UNIQUE (user_id, category_id)
       );
 
-      CREATE INDEX IF NOT EXISTS idx_seller_cat_access_seller ON public.seller_category_access(seller_id);
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'seller_category_access' AND column_name = 'seller_id'
+        ) AND NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'seller_category_access' AND column_name = 'user_id'
+        ) THEN
+          ALTER TABLE public.seller_category_access RENAME COLUMN seller_id TO user_id;
+        END IF;
+      END $$;
+
+      DROP INDEX IF EXISTS idx_seller_cat_access_seller;
+      CREATE INDEX IF NOT EXISTS idx_seller_cat_access_user ON public.seller_category_access(user_id);
       CREATE INDEX IF NOT EXISTS idx_seller_cat_access_category ON public.seller_category_access(category_id);
 
       -- 4. Link products to product_categories.id, add subcategory and dynamic_fields JSONB storage
@@ -644,7 +696,7 @@ export const initAllTables = async () => {
       CREATE INDEX IF NOT EXISTS idx_documents_type ON public.documents(document_type);
       CREATE INDEX IF NOT EXISTS idx_payments_user_id ON public.payments(user_id);
       CREATE INDEX IF NOT EXISTS idx_payments_status ON public.payments(status);
-      CREATE INDEX IF NOT EXISTS idx_seller_cat_access_seller_status ON public.seller_category_access(seller_id, status);
+      CREATE INDEX IF NOT EXISTS idx_seller_cat_access_seller_status ON public.seller_category_access(user_id, status);
 
       -- Enforce Foreign Key: product_categories.plan_id -> membership_plans.id
       DO $$

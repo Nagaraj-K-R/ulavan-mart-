@@ -113,7 +113,7 @@ export const getUnlockedCategories = async (req, res) => {
       ).filter((v) => v.startsWith('cat_'));
       if (candidateIds.length > 0) {
         await sellerCategoryAccessRepo.grantCategoryAccess({
-          sellerId: authUser.id,
+          userId: authUser.id,
           categoryIds: candidateIds,
           durationDays: 365,
         }).catch(() => {});

@@ -122,7 +122,7 @@ const activateSellerPlanAccess = async (userId, paymentRecord, confirmedPaymentI
 
   if (paidCategoryIds.length > 0) {
     await sellerCategoryAccessRepo.grantCategoryAccess({
-      sellerId: userId,
+      userId,
       categoryIds: paidCategoryIds,
       paymentId: confirmedPaymentId,
       durationDays: 365,

@@ -274,6 +274,35 @@ export const evaluateAndProcessApplication = async (userId, role = 'SELLER') => 
 
   // BUYER evaluation
   const [bp] = await db.select().from(buyerProfiles).where(eq(buyerProfiles.userId, userId)).limit(1);
+  const [buyerCatReq] = await db
+    .select({
+      id: categoryRequests.id,
+      status: categoryRequests.status,
+      businessContext: categoryRequests.businessContext,
+    })
+    .from(categoryRequests)
+    .where(eq(categoryRequests.userId, userId))
+    .orderBy(desc(categoryRequests.createdAt))
+    .limit(1);
+
+  const hasBuyerCatReq = Boolean(
+    buyerCatReq &&
+      String(buyerCatReq.businessContext?.role || '').toUpperCase() === 'BUYER'
+  );
+  const isTwoStepOtherBuyer =
+    hasBuyerCatReq ||
+    Boolean(bp?.categoryDetails?.resolvedCategoryMapping) ||
+    bp?.categoryDetails?.adminStatus === 'Details Required' ||
+    String(bp?.buyerType || '').trim().toUpperCase() === 'OTHER';
+
+  if (isTwoStepOtherBuyer) {
+    return {
+      skipped: true,
+      decision: null,
+      reason: 'Custom "Other" buyer classification requires 2-step manual Admin approval.',
+    };
+  }
+
   if (!bp) {
     failures.push('Buyer profile missing');
   } else {

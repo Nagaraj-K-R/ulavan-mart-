@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import * as documentRepository from '../repositories/document.repository.js';
 import * as userRepository from '../repositories/user.repository.js';
+import * as profileRepository from '../repositories/profile.repository.js';
 import { supabase } from '../config/supabase.js';
 
 const BUCKET_NAME = 'user_documents';
@@ -78,13 +79,15 @@ export const uploadDocumentService = async ({ file, documentType, user } = {}) =
 
   const fileUrl = publicUrlData.publicUrl;
 
-  // 4. Save metadata record into database via documentRepository
+  // 4. Save metadata record into database via documentRepository & link seller_profile_id if available
   const documentId = `DOC_${crypto.randomInt(100000, 999999)}`;
   const now = new Date();
+  const sellerProfile = await profileRepository.findSellerByUserId(user.id).catch(() => null);
 
   const docRecord = await documentRepository.create({
     id: documentId,
     userId: user.id,
+    sellerProfileId: sellerProfile?.id || null,
     documentType: cleanDocType,
     fileName: file.originalname,
     fileUrl: fileUrl,
@@ -106,6 +109,7 @@ export const uploadDocumentService = async ({ file, documentType, user } = {}) =
     documentType: docRecord.documentType,
     data: {
       documentId: docRecord.id,
+      sellerProfileId: docRecord.sellerProfileId || null,
       url: docRecord.fileUrl,
       fileName: docRecord.fileName,
       documentType: docRecord.documentType,
@@ -132,10 +136,14 @@ export const getUserDocumentsService = async (userId) => {
     throw error;
   }
 
-  const [dbDocs, user] = await Promise.all([
-    documentRepository.findByUserId(cleanUserId),
+  const [user, sellerProfile] = await Promise.all([
     userRepository.findById(cleanUserId),
+    profileRepository.findSellerByUserId(cleanUserId).catch(() => null),
   ]);
+  const dbDocs = await documentRepository.findBySellerProfileOrUserId(
+    sellerProfile?.id || null,
+    cleanUserId
+  );
 
   const seenPaths = new Set();
   const resolvedDocs = [];
@@ -158,6 +166,7 @@ export const getUserDocumentsService = async (userId) => {
       id: doc.id,
       documentId: doc.id,
       userId: doc.userId,
+      sellerProfileId: doc.sellerProfileId || sellerProfile?.id || null,
       documentType: doc.documentType,
       name: doc.documentType,
       number: doc.id,

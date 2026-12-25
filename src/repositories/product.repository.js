@@ -509,13 +509,13 @@ export const upsertProductReview = async ({ productId, buyerId, rating, comment,
     .limit(1);
 
   const [buyerProf] = await db
-    .select({ businessName: buyerProfiles.businessName, city: buyerProfiles.city, district: buyerProfiles.district })
+    .select({ businessName: buyerProfiles.businessName, district: buyerProfiles.district })
     .from(buyerProfiles)
     .where(eq(buyerProfiles.userId, buyerId))
     .limit(1);
 
   const buyerName = buyerProf?.businessName?.trim() || buyerUser?.name?.trim() || 'Verified Buyer';
-  const buyerLocation = [buyerProf?.city, buyerProf?.district].filter(Boolean).join(', ') || 'India';
+  const buyerLocation = buyerProf?.district || 'India';
   const cleanRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 5)));
   const cleanComment = String(comment || '').trim();
   const now = new Date();

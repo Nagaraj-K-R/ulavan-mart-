@@ -52,6 +52,7 @@ export const users = pgTable('users', {
 export const documents = pgTable('documents', {
   id: varchar('id', { length: 64 }).primaryKey(),
   userId: varchar('user_id', { length: 64 }).references(() => users.id).notNull(),
+  sellerProfileId: varchar('seller_profile_id', { length: 64 }).references(() => sellerProfiles.id, { onDelete: 'set null' }),
   documentType: varchar('document_type', { length: 50 }).notNull(),
   fileName: varchar('file_name', { length: 255 }).notNull(),
   fileUrl: text('file_url').notNull(),
@@ -80,19 +81,11 @@ export const buyerProfiles = pgTable('buyer_profiles', {
   // Geographic Location
   state: varchar('state', { length: 100 }),
   district: varchar('district', { length: 100 }).notNull(),
-  city: varchar('city', { length: 100 }),
   pinCode: varchar('pin_code', { length: 20 }),
   address: text('address'),
 
   // Compliance
-  isGst: boolean('is_gst').default(false).notNull(),
-  gstin: varchar('gstin', { length: 50 }),
-  fssaiNumber: varchar('fssai_number', { length: 50 }),
   aadhaarNumber: varchar('aadhaar_number', { length: 20 }),
-
-  // Unified Discovery & Sourcing
-  targetCommodities: text('target_commodities'),
-  procurementVolume: varchar('procurement_volume', { length: 100 }),
 
   // Dynamic Full-Fidelity Category Attributes
   categoryDetails: jsonb('category_details').default({}).notNull(),
@@ -277,7 +270,7 @@ export const buyerCategories = pgTable('buyer_categories', {
  */
 export const sellerCategoryAccess = pgTable('seller_category_access', {
   id: varchar('id', { length: 64 }).primaryKey(),
-  sellerId: varchar('seller_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  userId: varchar('user_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
   categoryId: varchar('category_id', { length: 64 }).references(() => productCategories.id, { onDelete: 'restrict' }).notNull(),
   // Links back to the payment record that unlocked this category
   paymentId: varchar('payment_id', { length: 64 }).references(() => payments.id, { onDelete: 'set null' }),

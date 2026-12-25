@@ -335,7 +335,6 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
     : buyerType !== BUYER_TYPES.INDIVIDUAL;
 
   const district = profile.district || null;
-  const city = profile.city || null;
   const pinCode = profile.pinCode || profile.pincode || null;
   const address = profile.address || null;
 
@@ -346,11 +345,6 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
   const registeredUserName = profile.userName?.trim() || profile.name?.trim() || null;
 
   let businessName = '';
-  let targetCommodities = '';
-  let procurementVolume = '';
-  let isGst = false;
-  let gstin = null;
-  let fssaiNumber = null;
   const categoryDetails = {
     ...onboardingDetails,
     ...(buyerCategoryId ? { buyerCategoryId, buyerCategoryName } : {}),
@@ -362,11 +356,6 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
       const comms = Array.isArray(profile.individualCommodities)
         ? profile.individualCommodities
         : (profile.commodities || []);
-      targetCommodities = comms.join(', ');
-      procurementVolume = profile.individualVolume || profile.volume || null;
-      isGst = false;
-      gstin = null;
-      fssaiNumber = null;
 
       categoryDetails.individualCommodities = comms;
       categoryDetails.individualVolume = profile.individualVolume || null;
@@ -380,11 +369,6 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
       const comms = Array.isArray(profile.businessCommodities)
         ? profile.businessCommodities
         : (profile.commodities || []);
-      targetCommodities = comms.join(', ');
-      procurementVolume = profile.businessVolume || profile.volume || null;
-      isGst = profile.businessIsGst === 'Yes' || Boolean(profile.isGst);
-      gstin = profile.businessGstin || profile.gstin || null;
-      fssaiNumber = null;
 
       categoryDetails.businessName = profile.businessName || null;
       categoryDetails.businessConstitution = profile.businessConstitution || profile.constitution || null;
@@ -392,18 +376,13 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
       categoryDetails.businessCommodities = comms;
       categoryDetails.businessVolume = profile.businessVolume || null;
       categoryDetails.businessPaymentTerms = profile.businessPaymentTerms || profile.paymentTerms || null;
-      categoryDetails.businessIsGst = profile.businessIsGst || (isGst ? 'Yes' : 'No');
-      categoryDetails.businessGstin = gstin;
+      if (profile.businessIsGst !== undefined) categoryDetails.businessIsGst = profile.businessIsGst;
+      if (profile.businessGstin) categoryDetails.businessGstin = profile.businessGstin;
       break;
     }
 
     case BUYER_TYPES.MANUFACTURER: {
       businessName = profile.mfgCompanyName || profile.companyName || profile.businessName || 'Industrial Agro Manufacturer';
-      targetCommodities = profile.mfgRawMaterials || profile.rawMaterials || '';
-      procurementVolume = profile.mfgVolume || profile.volume || null;
-      isGst = profile.mfgIsGst === 'Yes' || Boolean(profile.isGst);
-      gstin = profile.mfgGstin || profile.gstin || null;
-      fssaiNumber = null;
 
       categoryDetails.mfgCompanyName = profile.mfgCompanyName || null;
       categoryDetails.mfgConstitution = profile.mfgConstitution || profile.constitution || null;
@@ -412,46 +391,40 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
       categoryDetails.mfgRawMaterials = profile.mfgRawMaterials || null;
       categoryDetails.mfgVolume = profile.mfgVolume || null;
       categoryDetails.mfgPaymentTerms = profile.mfgPaymentTerms || profile.paymentTerms || null;
-      categoryDetails.mfgIsGst = profile.mfgIsGst || (isGst ? 'Yes' : 'No');
-      categoryDetails.mfgGstin = gstin;
+      if (profile.mfgIsGst !== undefined) categoryDetails.mfgIsGst = profile.mfgIsGst;
+      if (profile.mfgGstin) categoryDetails.mfgGstin = profile.mfgGstin;
       break;
     }
 
     case BUYER_TYPES.FOOD_PROCESSOR: {
       businessName = profile.procBusinessName || profile.businessName || 'Agro Food Processor';
-      targetCommodities = profile.procRawCommodities || profile.rawMaterials || '';
-      procurementVolume = profile.procCapacity || profile.capacity || null;
-      isGst = profile.procIsGst === 'Yes' || Boolean(profile.isGst);
-      gstin = profile.procGstin || profile.gstin || null;
-      fssaiNumber = profile.procFssaiNumber || profile.fssaiNumber || null;
 
       categoryDetails.procBusinessName = profile.procBusinessName || null;
       categoryDetails.procActivity = profile.procActivity || profile.activity || null;
       categoryDetails.procRawCommodities = profile.procRawCommodities || null;
       categoryDetails.procCapacity = profile.procCapacity || null;
-      categoryDetails.procFssaiNumber = fssaiNumber;
+      if (profile.procFssaiNumber || profile.fssaiNumber) {
+        categoryDetails.procFssaiNumber = profile.procFssaiNumber || profile.fssaiNumber;
+      }
       categoryDetails.procPaymentTerms = profile.procPaymentTerms || profile.paymentTerms || null;
-      categoryDetails.procIsGst = profile.procIsGst || (isGst ? 'Yes' : 'No');
-      categoryDetails.procGstin = gstin;
+      if (profile.procIsGst !== undefined) categoryDetails.procIsGst = profile.procIsGst;
+      if (profile.procGstin) categoryDetails.procGstin = profile.procGstin;
       break;
     }
 
     case BUYER_TYPES.BAKERY_OR_FOOD_BUSINESS: {
       businessName = profile.bakeryName || profile.businessName || 'Commercial Bakery & Food Business';
-      targetCommodities = profile.bakeryIngredients || '';
-      procurementVolume = profile.bakeryFrequency || null;
-      isGst = profile.bakeryIsGst === 'Yes' || Boolean(profile.isGst);
-      gstin = profile.bakeryGstin || profile.gstin || null;
-      fssaiNumber = profile.bakeryFssaiNumber || profile.fssaiNumber || null;
 
       categoryDetails.bakeryName = profile.bakeryName || null;
       categoryDetails.bakeryType = profile.bakeryType || null;
       categoryDetails.bakeryDesignation = profile.bakeryDesignation || null;
       categoryDetails.bakeryIngredients = profile.bakeryIngredients || null;
       categoryDetails.bakeryFrequency = profile.bakeryFrequency || null;
-      categoryDetails.bakeryFssaiNumber = fssaiNumber;
-      categoryDetails.bakeryIsGst = profile.bakeryIsGst || (isGst ? 'Yes' : 'No');
-      categoryDetails.bakeryGstin = gstin;
+      if (profile.bakeryFssaiNumber || profile.fssaiNumber) {
+        categoryDetails.bakeryFssaiNumber = profile.bakeryFssaiNumber || profile.fssaiNumber;
+      }
+      if (profile.bakeryIsGst !== undefined) categoryDetails.bakeryIsGst = profile.bakeryIsGst;
+      if (profile.bakeryGstin) categoryDetails.bakeryGstin = profile.bakeryGstin;
       break;
     }
 
@@ -460,19 +433,14 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
       const comms = Array.isArray(profile.resellerCategories)
         ? profile.resellerCategories
         : (profile.commodities || []);
-      targetCommodities = comms.join(', ');
-      procurementVolume = profile.resellerDailyVolume || profile.volume || null;
-      isGst = profile.resellerIsGst === 'Yes' || Boolean(profile.isGst);
-      gstin = profile.resellerGstin || profile.gstin || null;
-      fssaiNumber = null;
 
       categoryDetails.resellerShopName = profile.resellerShopName || null;
       categoryDetails.resellerType = profile.resellerType || null;
       categoryDetails.resellerCategories = comms;
       categoryDetails.resellerDailyVolume = profile.resellerDailyVolume || null;
       categoryDetails.resellerPaymentPreference = profile.resellerPaymentPreference || null;
-      categoryDetails.resellerIsGst = profile.resellerIsGst || (isGst ? 'Yes' : 'No');
-      categoryDetails.resellerGstin = gstin;
+      if (profile.resellerIsGst !== undefined) categoryDetails.resellerIsGst = profile.resellerIsGst;
+      if (profile.resellerGstin) categoryDetails.resellerGstin = profile.resellerGstin;
       break;
     }
 
@@ -483,7 +451,6 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
         : Array.isArray(profile.commodities)
           ? profile.commodities
           : [];
-      const fallbackCommsText = fallbackComms.join(', ');
 
       businessName =
         profile.otherOrgName ||
@@ -492,22 +459,13 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
         profile.shopName ||
         profile.userName ||
         (buyerType === BUYER_TYPES.OTHER ? 'Institutional Food Buyer' : `${buyerType} Buyer`);
-      targetCommodities =
-        profile.otherItemsNeeded || profile.targetCommodities || fallbackCommsText || '';
-      procurementVolume = profile.procurementVolume || profile.businessVolume || profile.volume || null;
-      isGst =
-        profile.otherIsGst === 'Yes' ||
-        profile.businessIsGst === 'Yes' ||
-        Boolean(profile.isGst);
-      gstin = profile.otherGstin || profile.businessGstin || profile.gstin || null;
-      fssaiNumber = profile.fssaiNumber || null;
 
       categoryDetails.otherOrgName = profile.otherOrgName || null;
       categoryDetails.otherCategory = profile.otherCategory || null;
       categoryDetails.otherPurpose = profile.otherPurpose || null;
       categoryDetails.otherItemsNeeded = profile.otherItemsNeeded || null;
-      categoryDetails.otherIsGst = profile.otherIsGst || (isGst ? 'Yes' : 'No');
-      categoryDetails.otherGstin = gstin;
+      if (profile.otherIsGst !== undefined) categoryDetails.otherIsGst = profile.otherIsGst;
+      if (profile.otherGstin) categoryDetails.otherGstin = profile.otherGstin;
 
       if (profile.businessName !== undefined) categoryDetails.businessName = profile.businessName || null;
       if (profile.businessConstitution !== undefined) {
@@ -522,44 +480,20 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
         categoryDetails.businessPaymentTerms = profile.businessPaymentTerms || null;
       }
       if (profile.businessIsGst !== undefined) {
-        categoryDetails.businessIsGst = profile.businessIsGst || (isGst ? 'Yes' : 'No');
+        categoryDetails.businessIsGst = profile.businessIsGst;
       }
-      if (profile.businessGstin !== undefined) categoryDetails.businessGstin = profile.businessGstin || gstin;
+      if (profile.businessGstin) categoryDetails.businessGstin = profile.businessGstin;
       break;
     }
   }
 
-  if (!isGst) {
-    isGst =
-      onboardingDetails.isGstRegistered === 'Yes' ||
-      onboardingDetails.are_you_gst_registered === 'Yes' ||
-      Object.entries(onboardingDetails).some(([k, v]) => /gst/i.test(k) && v === 'Yes') ||
-      profile.businessIsGst === 'Yes' ||
-      Boolean(profile.isGst);
+  // Persist explicit or dynamic GST / FSSAI fields cleanly inside category_details JSONB
+  if (profile.gstin && !categoryDetails.gstin) {
+    categoryDetails.gstin = String(profile.gstin).trim();
+    if (categoryDetails.isGst === undefined) categoryDetails.isGst = true;
   }
-  if (!gstin) {
-    const dynamicGstinEntry = Object.entries(onboardingDetails).find(
-      ([k, v]) => /gstin|gst_number|gst_no/i.test(k) && typeof v === 'string' && v.trim()
-    );
-    gstin =
-      onboardingDetails.gstin ||
-      onboardingDetails.gstin_number ||
-      onboardingDetails.company_gstin ||
-      dynamicGstinEntry?.[1]?.trim() ||
-      profile.businessGstin ||
-      profile.gstin ||
-      null;
-  }
-  if (!fssaiNumber) {
-    const dynamicFssaiEntry = Object.entries(onboardingDetails).find(
-      ([k, v]) => /fssai/i.test(k) && typeof v === 'string' && v.trim() && v !== 'Yes' && v !== 'No'
-    );
-    fssaiNumber =
-      onboardingDetails.fssaiNumber ||
-      onboardingDetails.fssai_license_number ||
-      dynamicFssaiEntry?.[1]?.trim() ||
-      profile.fssaiNumber ||
-      null;
+  if (profile.fssaiNumber && !categoryDetails.fssaiNumber) {
+    categoryDetails.fssaiNumber = String(profile.fssaiNumber).trim();
   }
 
   const explicitBusinessName =
@@ -593,15 +527,9 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
     businessName: resolvedBusinessName,
     state: stateVal,
     district: district || 'Not specified',
-    city,
     pinCode,
     address,
-    isGst,
-    gstin,
-    fssaiNumber,
     aadhaarNumber,
-    targetCommodities: targetCommodities || null,
-    procurementVolume: procurementVolume || null,
     categoryDetails,
   };
 };
@@ -664,26 +592,86 @@ export const submitApplicationService = async ({
   const now = new Date();
 
   // 1. Persist Profile snapshot (verification-first: submitting Step 3 marks onboarded=true)
+  const pickNonEmptyValues = (obj) => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    return Object.fromEntries(
+      Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+  };
   let savedSellerProfile = null;
   let savedBuyerProfile = null;
   let sellerHasPendingOther = false;
   let buyerHasPendingOther = false;
+  let mergedProfileSnapshot = profile;
   if (normalizedRole === 'BUYER') {
-    const buyerUserRecord = user?.name ? user : await userRepository.findById(userId);
+    const [buyerUserRecord, existingBuyerProfile] = await Promise.all([
+      user?.name ? Promise.resolve(user) : userRepository.findById(userId),
+      profileRepository.findBuyerByUserId(userId),
+    ]);
+    const cleanExistingBuyerDistrict =
+      existingBuyerProfile?.district && existingBuyerProfile.district !== 'Not specified'
+        ? existingBuyerProfile.district
+        : '';
     const buyerProfileInput = {
-      ...profile,
-      userName: profile.userName || profile.name || buyerUserRecord?.name || account?.name || null,
+      ...pickNonEmptyValues(existingRoleApp?.profilePayload),
+      ...(existingBuyerProfile
+        ? {
+            ...(existingBuyerProfile.businessName ? { businessName: existingBuyerProfile.businessName } : {}),
+            ...(existingBuyerProfile.state ? { state: existingBuyerProfile.state } : {}),
+            ...(cleanExistingBuyerDistrict ? { district: cleanExistingBuyerDistrict } : {}),
+            ...(existingBuyerProfile.pinCode ? { pinCode: existingBuyerProfile.pinCode } : {}),
+            ...(existingBuyerProfile.address ? { address: existingBuyerProfile.address } : {}),
+            ...(existingBuyerProfile.aadhaarNumber ? { aadhaarNumber: existingBuyerProfile.aadhaarNumber } : {}),
+          }
+        : {}),
+      ...pickNonEmptyValues(profile),
+      userName:
+        profile.userName ||
+        profile.name ||
+        buyerUserRecord?.name ||
+        account?.name ||
+        null,
     };
+    mergedProfileSnapshot = buyerProfileInput;
     const buyerData = await extractBuyerProfile(cleanSubType, buyerProfileInput);
-    if (!buyerData.aadhaarNumber || !/^\d{12}$/.test(buyerData.aadhaarNumber)) {
+    const preservedBuyerAadhaar =
+      String(buyerData.aadhaarNumber || existingBuyerProfile?.aadhaarNumber || '')
+        .replace(/\D/g, '')
+        .slice(0, 12) || null;
+    if (preservedBuyerAadhaar) {
+      buyerData.aadhaarNumber = preservedBuyerAadhaar;
+    }
+    const isStage2BuyerResubmit = Boolean(
+      existingBuyerProfile &&
+        (existingAppStatus === 'DETAILS_REQUIRED' ||
+          existingBuyerProfile?.categoryDetails?.adminStatus === 'Details Required' ||
+          ['AWAITING_BUYER_DETAILS', 'STAGE_2_SUBMITTED'].includes(
+            String(
+              existingBuyerProfile?.categoryDetails?.resolvedCategoryMapping?.stage || ''
+            ).toUpperCase()
+          ))
+    );
+    const hasExplicitBuyerAadhaar =
+      profile.aadhaarNumber !== undefined &&
+      String(profile.aadhaarNumber || '').trim() !== '';
+    if (
+      (!isStage2BuyerResubmit || hasExplicitBuyerAadhaar) &&
+      (!buyerData.aadhaarNumber || !/^\d{12}$/.test(buyerData.aadhaarNumber))
+    ) {
       const error = new Error('Please enter a valid 12-digit Aadhaar number.');
       error.statusCode = 400;
       throw error;
     }
+    const hasResolvedOtherCategory = Boolean(
+      (existingBuyerProfile?.categoryDetails?.resolvedCategoryMapping || isStage2BuyerResubmit) &&
+        cleanSubType.toLowerCase() !== 'other' &&
+        String(profile.buyerCategoryId || '').trim().toUpperCase() !== 'OTHER'
+    );
     buyerHasPendingOther =
-      cleanSubType.toLowerCase() === 'other' ||
-      String(profile.buyerCategoryId || '').trim().toUpperCase() === 'OTHER' ||
-      Boolean(profile.otherCategoryName?.trim());
+      !hasResolvedOtherCategory &&
+      (cleanSubType.toLowerCase() === 'other' ||
+        String(profile.buyerCategoryId || '').trim().toUpperCase() === 'OTHER' ||
+        Boolean(profile.otherCategoryName?.trim()));
 
     if (buyerHasPendingOther) {
       buyerData.categoryDetails = {
@@ -698,6 +686,16 @@ export const submitApplicationService = async ({
             profile.otherCategoryDescription?.trim() ||
             profile.otherPurpose?.trim() ||
             '',
+        },
+      };
+    }
+
+    if (existingBuyerProfile?.categoryDetails?.resolvedCategoryMapping) {
+      buyerData.categoryDetails = {
+        ...buyerData.categoryDetails,
+        resolvedCategoryMapping: {
+          ...existingBuyerProfile.categoryDetails.resolvedCategoryMapping,
+          ...(isResubmittingBuyer ? { stage: 'STAGE_2_SUBMITTED' } : {}),
         },
       };
     }
@@ -717,11 +715,51 @@ export const submitApplicationService = async ({
     );
   } else {
     // SELLER
-    const [existingSellerProfile, sellerData] = await Promise.all([
-      profileRepository.findSellerByUserId(userId),
-      extractSellerProfile(cleanSubType, profile),
-    ]);
-    if (!sellerData.aadhaarNumber || !/^\d{12}$/.test(sellerData.aadhaarNumber)) {
+    const existingSellerProfile = await profileRepository.findSellerByUserId(userId);
+    const cleanExistingSellerDistrict =
+      existingSellerProfile?.district && existingSellerProfile.district !== 'Not specified'
+        ? existingSellerProfile.district
+        : '';
+    const sellerProfileInput = {
+      ...pickNonEmptyValues(existingRoleApp?.profilePayload),
+      ...(existingSellerProfile
+        ? {
+            ...(existingSellerProfile.businessName ? { businessName: existingSellerProfile.businessName } : {}),
+            ...(existingSellerProfile.state ? { state: existingSellerProfile.state } : {}),
+            ...(cleanExistingSellerDistrict ? { district: cleanExistingSellerDistrict } : {}),
+            ...(existingSellerProfile.pinCode ? { pinCode: existingSellerProfile.pinCode } : {}),
+            ...(existingSellerProfile.farmAddress ? { farmAddress: existingSellerProfile.farmAddress } : {}),
+            ...(existingSellerProfile.aadhaarNumber ? { aadhaarNumber: existingSellerProfile.aadhaarNumber } : {}),
+          }
+        : {}),
+      ...pickNonEmptyValues(profile),
+    };
+    mergedProfileSnapshot = sellerProfileInput;
+    const sellerData = await extractSellerProfile(cleanSubType, sellerProfileInput);
+    const preservedSellerAadhaar =
+      String(sellerData.aadhaarNumber || existingSellerProfile?.aadhaarNumber || '')
+        .replace(/\D/g, '')
+        .slice(0, 12) || null;
+    if (preservedSellerAadhaar) {
+      sellerData.aadhaarNumber = preservedSellerAadhaar;
+    }
+    const isStage2SellerResubmit = Boolean(
+      existingSellerProfile &&
+        (existingAppStatus === 'DETAILS_REQUIRED' ||
+          existingSellerProfile?.categoryDetails?.adminStatus === 'Details Required' ||
+          ['AWAITING_SELLER_DETAILS', 'STAGE_2_SUBMITTED'].includes(
+            String(
+              existingSellerProfile?.categoryDetails?.resolvedCategoryMapping?.stage || ''
+            ).toUpperCase()
+          ))
+    );
+    const hasExplicitSellerAadhaar =
+      profile.aadhaarNumber !== undefined &&
+      String(profile.aadhaarNumber || '').trim() !== '';
+    if (
+      (!isStage2SellerResubmit || hasExplicitSellerAadhaar) &&
+      (!sellerData.aadhaarNumber || !/^\d{12}$/.test(sellerData.aadhaarNumber))
+    ) {
       const error = new Error('Please enter a valid 12-digit Aadhaar number.');
       error.statusCode = 400;
       throw error;
@@ -743,6 +781,9 @@ export const submitApplicationService = async ({
       };
     }
     savedSellerProfile = await profileRepository.upsertSeller(userId, sellerData);
+    if (savedSellerProfile?.id) {
+      await documentRepository.linkToSellerProfile(userId, savedSellerProfile.id).catch(() => null);
+    }
     if (!isPaymentPending) {
       await userRepository.updateSellerOnboarding(userId);
     }
@@ -758,6 +799,12 @@ export const submitApplicationService = async ({
       ? 'APPROVED'
       : 'PENDING_REVIEW';
 
+  const isStage2CompletedSubmission =
+    (normalizedRole === 'BUYER' &&
+      Boolean(savedBuyerProfile?.categoryDetails?.resolvedCategoryMapping?.stage === 'STAGE_2_SUBMITTED')) ||
+    (normalizedRole === 'SELLER' &&
+      Boolean(savedSellerProfile?.categoryDetails?.resolvedCategoryMapping?.stage === 'STAGE_2_SUBMITTED'));
+
   const resolvedAdminComments = isPaymentPending
     ? 'Onboarding details saved. Awaiting submission.'
     : resolvedOverallStatus === 'APPROVED'
@@ -766,14 +813,16 @@ export const submitApplicationService = async ({
         : 'Seller profile verified by Admin.'
       : sellerHasPendingOther || buyerHasPendingOther
         ? 'Custom classification request submitted. Waiting for Admin review before payment request.'
-        : 'Application submitted. Waiting for Admin verification before payment request.';
+        : isStage2CompletedSubmission
+          ? 'Category compliance details and documents submitted. Waiting for final Admin approval before payment.'
+          : 'Application submitted. Waiting for Admin verification before payment request.';
 
-  // 2. Persist Application Record with Full Profile Payload Snapshot
+  // 2. Persist Application Record with Full Profile Audit Snapshot (never overwrites non-empty fields with blanks)
   const savedApp = await applicationRepository.upsert(finalAppId, {
     userId,
     role: normalizedRole,
     subType: cleanSubType,
-    profilePayload: profile,
+    profilePayload: mergedProfileSnapshot,
     documents,
     overallStatus: resolvedOverallStatus,
     adminComments: resolvedAdminComments,
@@ -891,12 +940,26 @@ export const getApplicationStatusService = async ({ applicationId, user } = {}) 
       }
     }
 
-    const [verifiedDocuments, userRecord, sellerWithCategories, latestCategoryRequest] = await Promise.all([
-      documentRepository.findByUserId(app.userId),
+    const [userRecord, sellerWithCategories, buyerProfileRecord, allBuyerCats, latestCategoryRequest] = await Promise.all([
       userRepository.findById(app.userId),
       app.role === 'SELLER' ? profileRepository.findSellerWithCategories(app.userId) : Promise.resolve(null),
+      app.role === 'BUYER' ? profileRepository.findBuyerByUserId(app.userId) : Promise.resolve(null),
+      app.role === 'BUYER' ? categoryRepository.findAllActiveWithPlans('buyer').catch(() => []) : Promise.resolve([]),
       categoryRequestRepository.findLatestByUserId(app.userId),
     ]);
+    const matchedBuyerCategory =
+      app.role === 'BUYER' && buyerProfileRecord
+        ? allBuyerCats.find(
+            (c) =>
+              (buyerProfileRecord.buyerCategoryId && c.id === buyerProfileRecord.buyerCategoryId) ||
+              String(c.name || '').trim().toLowerCase() ===
+                String(buyerProfileRecord.buyerType || '').trim().toLowerCase()
+          ) || null
+        : null;
+    const verifiedDocuments =
+      app.role === 'SELLER'
+        ? await documentRepository.findBySellerProfileOrUserId(sellerWithCategories?.id || null, app.userId)
+        : await documentRepository.findByUserId(app.userId);
 
     const sellerState =
       app.role === 'SELLER'
@@ -937,10 +1000,20 @@ export const getApplicationStatusService = async ({ applicationId, user } = {}) 
         buyerStatus: buyerState?.buyerStatus || app.overallStatus,
         buyerApproved: Boolean(buyerState?.buyerApproved),
         buyerPaid: Boolean(userRecord?.buyerPaid),
+        buyerType: buyerProfileRecord?.buyerType || app.subType,
+        buyerCategoryId: buyerProfileRecord?.buyerCategoryId || null,
         payableAmount,
         categoryRequest: latestCategoryRequest || null,
-        resolvedCategoryMapping: sellerWithCategories?.categoryDetails?.resolvedCategoryMapping || null,
-        connectedCategories: sellerWithCategories?.connectedCategories || [],
+        resolvedCategoryMapping:
+          app.role === 'SELLER'
+            ? sellerWithCategories?.categoryDetails?.resolvedCategoryMapping || null
+            : buyerProfileRecord?.categoryDetails?.resolvedCategoryMapping || null,
+        connectedCategories:
+          app.role === 'SELLER'
+            ? sellerWithCategories?.connectedCategories || []
+            : matchedBuyerCategory
+              ? [matchedBuyerCategory]
+              : [],
         documentStatus: (verifiedDocuments || []).length > 0 ? 'VERIFIED_UPLOAD' : 'PENDING_REVIEW',
         payload: {
           role: app.role,

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { eq, desc, and, or, inArray, sql } from 'drizzle-orm';
+import { eq, desc, and, or, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import {
   buyerProfiles,
@@ -27,6 +27,7 @@ const ensureAadhaarColumns = async () => {
       ALTER TABLE public.seller_profiles ADD COLUMN IF NOT EXISTS aadhaar_number VARCHAR(20);
       ALTER TABLE public.buyer_profiles ADD COLUMN IF NOT EXISTS state VARCHAR(100);
       ALTER TABLE public.seller_profiles ADD COLUMN IF NOT EXISTS state VARCHAR(100);
+      ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS seller_profile_id VARCHAR(64) REFERENCES public.seller_profiles(id) ON DELETE SET NULL;
     `);
     aadhaarColsEnsured = true;
   } catch {
@@ -66,9 +67,40 @@ const stripCoreProfileDuplicates = (categoryDetails) => {
 export const upsertBuyer = async (userId, buyerData) => {
   const existing = await findBuyerByUserId(userId);
   const now = new Date();
-  const sanitizedBuyerData = buyerData?.categoryDetails
-    ? { ...buyerData, categoryDetails: stripCoreProfileDuplicates(buyerData.categoryDetails) }
-    : buyerData;
+  const {
+    city,
+    isGst,
+    gstin,
+    fssaiNumber,
+    targetCommodities,
+    procurementVolume,
+    ...rest
+  } = buyerData || {};
+  const complianceUpdates = {};
+  if (gstin !== undefined && String(gstin || '').trim()) {
+    complianceUpdates.gstin = String(gstin).trim();
+    complianceUpdates.isGst = true;
+  } else if (isGst === true) {
+    complianceUpdates.isGst = true;
+  }
+  if (fssaiNumber !== undefined && String(fssaiNumber || '').trim()) {
+    complianceUpdates.fssaiNumber = String(fssaiNumber).trim();
+  }
+  if (targetCommodities !== undefined && String(targetCommodities || '').trim()) {
+    complianceUpdates.targetCommodities = String(targetCommodities).trim();
+  }
+  if (procurementVolume !== undefined && String(procurementVolume || '').trim()) {
+    complianceUpdates.procurementVolume = String(procurementVolume).trim();
+  }
+  const mergedCategoryDetails = stripCoreProfileDuplicates({
+    ...(existing?.categoryDetails || {}),
+    ...(rest.categoryDetails || {}),
+    ...complianceUpdates,
+  });
+  const sanitizedBuyerData = {
+    ...rest,
+    categoryDetails: mergedCategoryDetails,
+  };
 
   if (existing) {
     const [updated] = await db
@@ -170,7 +202,7 @@ export const findSellerWithCategories = async (userId) => {
     .from(sellerCategoryAccess)
     .innerJoin(productCategories, eq(sellerCategoryAccess.categoryId, productCategories.id))
     .leftJoin(membershipPlans, eq(productCategories.planId, membershipPlans.id))
-    .where(and(eq(sellerCategoryAccess.sellerId, userId), eq(sellerCategoryAccess.status, 'ACTIVE')));
+    .where(and(eq(sellerCategoryAccess.userId, userId), eq(sellerCategoryAccess.status, 'ACTIVE')));
 
   // Fallback: resolve from profile.sellerType if payment hasn't created access rows yet
   if (connectedCategories.length === 0) {
@@ -243,6 +275,7 @@ export const upsertSeller = async (userId, sellerData) => {
     }),
   };
 
+  let savedProfile;
   if (existing) {
     const [updated] = await db
       .update(sellerProfiles)
@@ -252,21 +285,36 @@ export const upsertSeller = async (userId, sellerData) => {
       })
       .where(eq(sellerProfiles.userId, userId))
       .returning();
-    return updated;
+    savedProfile = updated;
+  } else {
+    const profileId = sanitizedData.id || `SP_${crypto.randomInt(100000, 999999)}`;
+    const [created] = await db
+      .insert(sellerProfiles)
+      .values({
+        id: profileId,
+        userId,
+        ...sanitizedData,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    savedProfile = created;
   }
 
-  const profileId = sanitizedData.id || `SP_${crypto.randomInt(100000, 999999)}`;
-  const [created] = await db
-    .insert(sellerProfiles)
-    .values({
-      id: profileId,
-      userId,
-      ...sanitizedData,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-  return created;
+  if (savedProfile?.id) {
+    await db
+      .update(documents)
+      .set({ sellerProfileId: savedProfile.id, updatedAt: now })
+      .where(
+        and(
+          eq(documents.userId, userId),
+          or(isNull(documents.sellerProfileId), ne(documents.sellerProfileId, savedProfile.id))
+        )
+      )
+      .catch(() => null);
+  }
+
+  return savedProfile;
 };
 
 /**
@@ -283,15 +331,9 @@ export const findAllBuyersWithUserDetails = async () => {
       businessName: buyerProfiles.businessName,
       state: buyerProfiles.state,
       district: buyerProfiles.district,
-      city: buyerProfiles.city,
       pinCode: buyerProfiles.pinCode,
       address: buyerProfiles.address,
-      isGst: buyerProfiles.isGst,
-      gstin: buyerProfiles.gstin,
-      fssaiNumber: buyerProfiles.fssaiNumber,
       aadhaarNumber: buyerProfiles.aadhaarNumber,
-      targetCommodities: buyerProfiles.targetCommodities,
-      procurementVolume: buyerProfiles.procurementVolume,
       categoryDetails: buyerProfiles.categoryDetails,
       sellerSlotsLimit: buyerProfiles.sellerSlotsLimit,
       planExpiresAt: buyerProfiles.planExpiresAt,
@@ -301,6 +343,8 @@ export const findAllBuyersWithUserDetails = async () => {
       userEmail: users.email,
       userMobile: users.mobile,
       userRole: users.role,
+      userIsVerified: users.isVerified,
+      userCreatedAt: users.createdAt,
       buyerOnboarded: users.buyerOnboarded,
       buyerPaid: users.buyerPaid,
     })
@@ -356,7 +400,42 @@ export const findAllBuyersWithUserDetails = async () => {
     .from(buyerSellerAccess)
     .catch(() => []);
 
-  return { buyers, sellers, onboardedBuyerUsers, buyerAccessRows };
+  const buyerApps = await db
+    .select({
+      id: applications.id,
+      userId: applications.userId,
+      subType: applications.subType,
+      profilePayload: applications.profilePayload,
+      adminComments: applications.adminComments,
+      overallStatus: applications.overallStatus,
+      documents: applications.documents,
+      submittedAt: applications.submittedAt,
+      updatedAt: applications.updatedAt,
+    })
+    .from(applications)
+    .where(eq(applications.role, 'BUYER'))
+    .orderBy(desc(applications.submittedAt))
+    .catch(() => []);
+
+  const uploadedDocs = await db
+    .select({
+      id: documents.id,
+      userId: documents.userId,
+      sellerProfileId: documents.sellerProfileId,
+      documentType: documents.documentType,
+      fileName: documents.fileName,
+      fileUrl: documents.fileUrl,
+      storagePath: documents.storagePath,
+      mimeType: documents.mimeType,
+      fileSize: documents.fileSize,
+      status: documents.status,
+      createdAt: documents.createdAt,
+    })
+    .from(documents)
+    .orderBy(desc(documents.createdAt))
+    .catch(() => []);
+
+  return { buyers, sellers, onboardedBuyerUsers, buyerAccessRows, buyerApps, uploadedDocs };
 };
 
 /**
@@ -411,7 +490,7 @@ export const updateBuyerById = async (id, updateData = {}) => {
     ...(profileFields.buyerCategoryId !== undefined ? { buyerCategoryId: profileFields.buyerCategoryId } : {}),
     ...(profileFields.businessName !== undefined ? { businessName: profileFields.businessName } : {}),
     ...(profileFields.district !== undefined ? { district: profileFields.district } : {}),
-    ...(profileFields.city !== undefined ? { city: profileFields.city } : {}),
+    ...(profileFields.state !== undefined ? { state: profileFields.state } : {}),
     ...(profileFields.pinCode !== undefined ? { pinCode: profileFields.pinCode } : {}),
     ...(profileFields.address !== undefined ? { address: profileFields.address } : {}),
     categoryDetails: nextDetails,
@@ -550,6 +629,7 @@ export const findAllSellersWithUserDetails = async () => {
     .select({
       id: documents.id,
       userId: documents.userId,
+      sellerProfileId: documents.sellerProfileId,
       documentType: documents.documentType,
       fileName: documents.fileName,
       fileUrl: documents.fileUrl,
@@ -776,6 +856,7 @@ export const getSellerApprovalState = async (userId, userRecord = null) => {
   if (!hasSellerProfile) {
     return {
       hasSellerProfile: false,
+      sellerProfileId: null,
       sellerApproved: false,
       sellerStatus: null,
     };
@@ -805,6 +886,7 @@ export const getSellerApprovalState = async (userId, userRecord = null) => {
 
   return {
     hasSellerProfile: true,
+    sellerProfileId: sellerProfile?.id || null,
     sellerApproved: sellerStatus === 'Approved',
     sellerStatus,
   };
@@ -845,8 +927,12 @@ export const getBuyerApprovalState = async (userId, userRecord = null) => {
   if (!hasBuyerProfile) {
     return {
       hasBuyerProfile: false,
+      buyerProfileId: null,
       buyerApproved: false,
       buyerStatus: null,
+      buyerType: null,
+      buyerCategoryId: null,
+      resolvedCategoryMapping: null,
     };
   }
 
@@ -860,6 +946,8 @@ export const getBuyerApprovalState = async (userId, userRecord = null) => {
     buyerStatus = adminStatusRaw;
   } else if (appStatusRaw === 'APPROVED') {
     buyerStatus = 'Approved';
+  } else if (appStatusRaw === 'DETAILS_REQUIRED') {
+    buyerStatus = 'Details Required';
   } else if (appStatusRaw === 'REJECTED') {
     buyerStatus = 'Rejected';
   } else if (appStatusRaw === 'SUSPENDED') {
@@ -874,8 +962,12 @@ export const getBuyerApprovalState = async (userId, userRecord = null) => {
 
   return {
     hasBuyerProfile: true,
+    buyerProfileId: buyerProfile?.id || null,
     buyerApproved: buyerStatus === 'Approved',
     buyerStatus,
+    buyerType: buyerProfile?.buyerType || null,
+    buyerCategoryId: buyerProfile?.buyerCategoryId || null,
+    resolvedCategoryMapping: buyerProfile?.categoryDetails?.resolvedCategoryMapping || null,
   };
 };
 

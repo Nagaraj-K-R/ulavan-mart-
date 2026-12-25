@@ -116,7 +116,6 @@ export const findByParticipant = async ({ userId, role }) => {
       buyerType: buyerProfiles.buyerType,
       buyerBusinessName: buyerProfiles.businessName,
       buyerDistrict: buyerProfiles.district,
-      buyerCity: buyerProfiles.city,
     })
     .from(enquiries)
     .leftJoin(users, eq(enquiries.buyerId, users.id))
@@ -180,7 +179,7 @@ export const findByParticipant = async ({ userId, role }) => {
       ...e,
       buyerName: buyerDisplayName,
       buyerType: r.buyerType || 'Buyer',
-      buyerLocation: [r.buyerCity, r.buyerDistrict].filter(Boolean).join(', '),
+      buyerLocation: r.buyerDistrict || '',
       buyerEmail: r.buyerEmail || '',
       buyerMobile: r.buyerMobile || '',
       sellerName: sellerInfo.sellerName,

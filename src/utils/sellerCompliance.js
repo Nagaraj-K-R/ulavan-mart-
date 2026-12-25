@@ -1,14 +1,14 @@
 /**
  * Extract legacy/dynamic compliance flags and registration numbers
- * (GST status, GSTIN, FSSAI license number) from seller_profiles.category_details.
+ * (GST status, GSTIN, FSSAI license number) from profile category_details JSONB.
  *
  * Keeps compliance attributes unified inside category_details JSONB instead of
- * redundant nullable columns on seller_profiles.
+ * redundant nullable columns on seller_profiles / buyer_profiles.
  *
  * @param {object} [categoryDetails={}]
  * @returns {{ isGst: boolean, gstin: string, fssaiNumber: string }}
  */
-export const extractSellerComplianceFromDetails = (categoryDetails = {}) => {
+export const extractComplianceFromDetails = (categoryDetails = {}) => {
   const details =
     categoryDetails && typeof categoryDetails === 'object' && !Array.isArray(categoryDetails)
       ? categoryDetails
@@ -20,6 +20,10 @@ export const extractSellerComplianceFromDetails = (categoryDetails = {}) => {
     details.isGstRegistered === 'Yes' ||
     details.are_you_gst_registered === 'Yes' ||
     details.mfgIsGst === 'Yes' ||
+    details.businessIsGst === 'Yes' ||
+    details.procIsGst === 'Yes' ||
+    details.bakeryIsGst === 'Yes' ||
+    details.resellerIsGst === 'Yes' ||
     details.otherIsGst === 'Yes';
 
   let gstin =
@@ -27,6 +31,10 @@ export const extractSellerComplianceFromDetails = (categoryDetails = {}) => {
     details.gstin_number ||
     details.company_gstin ||
     details.mfgGstin ||
+    details.businessGstin ||
+    details.procGstin ||
+    details.bakeryGstin ||
+    details.resellerGstin ||
     details.otherGstin ||
     '';
 
@@ -36,16 +44,36 @@ export const extractSellerComplianceFromDetails = (categoryDetails = {}) => {
     details.ingFssaiNumber ||
     details.mfgFssaiNumber ||
     details.vaFssaiNumber ||
+    details.procFssaiNumber ||
+    details.bakeryFssaiNumber ||
     '';
 
   // Scan top-level dynamic onboarding keys (e.g. custom admin-configured compliance fields)
   for (const [key, val] of Object.entries(details)) {
     if (val && typeof val === 'object' && !Array.isArray(val)) {
-      if (val.isGst === 'Yes' || val.isGst === true || val.mfgIsGst === 'Yes' || val.otherIsGst === 'Yes') {
+      if (
+        val.isGst === 'Yes' ||
+        val.isGst === true ||
+        val.mfgIsGst === 'Yes' ||
+        val.businessIsGst === 'Yes' ||
+        val.procIsGst === 'Yes' ||
+        val.bakeryIsGst === 'Yes' ||
+        val.resellerIsGst === 'Yes' ||
+        val.otherIsGst === 'Yes'
+      ) {
         isGst = true;
       }
       if (!gstin) {
-        gstin = val.gstin || val.gstin_number || val.mfgGstin || val.otherGstin || '';
+        gstin =
+          val.gstin ||
+          val.gstin_number ||
+          val.mfgGstin ||
+          val.businessGstin ||
+          val.procGstin ||
+          val.bakeryGstin ||
+          val.resellerGstin ||
+          val.otherGstin ||
+          '';
       }
       if (!fssaiNumber) {
         fssaiNumber =
@@ -54,6 +82,8 @@ export const extractSellerComplianceFromDetails = (categoryDetails = {}) => {
           val.ingFssaiNumber ||
           val.mfgFssaiNumber ||
           val.vaFssaiNumber ||
+          val.procFssaiNumber ||
+          val.bakeryFssaiNumber ||
           '';
       }
       continue;
@@ -82,4 +112,6 @@ export const extractSellerComplianceFromDetails = (categoryDetails = {}) => {
     fssaiNumber: String(fssaiNumber || '').trim(),
   };
 };
+
+export const extractSellerComplianceFromDetails = extractComplianceFromDetails;
 

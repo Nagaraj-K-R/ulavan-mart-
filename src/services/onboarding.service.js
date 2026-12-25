@@ -17,6 +17,52 @@ import {
 } from './application.service.js';
 
 /**
+ * Shared helper: builds keyed documents map & list from public.documents
+ * linked to seller_profile_id or user_id.
+ */
+const buildSellerDocumentsPayload = async (sellerProfileId, userId, fallbackAppDocs = null) => {
+  const userDocs = await documentRepository
+    .findBySellerProfileOrUserId(sellerProfileId || null, userId)
+    .catch(() => []);
+
+  const documentsMap = {};
+  const uploadedDocs = [];
+
+  if (Array.isArray(userDocs)) {
+    for (const d of userDocs) {
+      const key = String(d.documentType || '').trim().toUpperCase();
+      const previewUrl = `/api/v1/documents/${encodeURIComponent(d.id)}/view?userId=${encodeURIComponent(userId)}`;
+      const entry = {
+        documentId: d.id,
+        sellerProfileId: d.sellerProfileId || sellerProfileId || null,
+        documentType: key || d.documentType || 'UPLOADED_DOCUMENT',
+        fileName: d.fileName,
+        fileSize: Number(d.fileSize || 0),
+        mimeType: d.mimeType || '',
+        url: d.fileUrl || previewUrl,
+        previewUrl,
+        status: d.status || 'UPLOADED',
+        uploadedAt: d.createdAt || null,
+      };
+      uploadedDocs.push(entry);
+      if (key && !documentsMap[key]) {
+        documentsMap[key] = entry;
+      }
+    }
+  }
+
+  if (fallbackAppDocs && typeof fallbackAppDocs === 'object') {
+    for (const [k, v] of Object.entries(fallbackAppDocs)) {
+      if (v && typeof v === 'object') {
+        documentsMap[k] = { ...(documentsMap[k] || {}), ...v };
+      }
+    }
+  }
+
+  return { documentsMap, uploadedDocs };
+};
+
+/**
  * Service: Live check of current user onboarding status
  * @param {string} userId
  * @returns {Promise<object>}
@@ -40,7 +86,10 @@ export const getUserStatusService = async (userId) => {
 
   const sellerState = await profileRepository.getSellerApprovalState(userId, user);
   const buyerState = await profileRepository.getBuyerApprovalState(userId, user);
-  const buyerProfile = await profileRepository.findBuyerByUserId(userId);
+  const [buyerProfile, docBundle] = await Promise.all([
+    profileRepository.findBuyerByUserId(userId),
+    buildSellerDocumentsPayload(sellerState?.sellerProfileId || null, userId),
+  ]);
   const buyerApp = !user.buyerPaid && !buyerProfile
     ? await applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER')
     : null;
@@ -76,17 +125,24 @@ export const getUserStatusService = async (userId) => {
     isPaid: Boolean(user.sellerPaid || user.buyerPaid),
     onboarded: Boolean(user.sellerOnboarded || user.buyerOnboarded),
     sellerOnboarded: Boolean(user.sellerOnboarded),
+    sellerProfileId: sellerState?.sellerProfileId || null,
     sellerApproved: Boolean(sellerState.sellerApproved),
     sellerStatus: sellerState.sellerStatus,
     sellerPaymentRequested,
     buyerApproved: Boolean(buyerState.buyerApproved),
     buyerStatus: buyerState.buyerStatus,
+    buyerType: buyerState?.buyerType || null,
+    buyerCategoryId: buyerState?.buyerCategoryId || null,
+    buyerProfileId: buyerState?.buyerProfileId || null,
+    buyerResolvedCategoryMapping: buyerState?.resolvedCategoryMapping || null,
     buyerPaymentRequested,
     hasSellerDraft,
     hasBuyerDraft,
     buyerOnboarded: Boolean(user.buyerOnboarded),
     sellerPaid: Boolean(user.sellerPaid),
     buyerPaid: Boolean(user.buyerPaid),
+    documents: docBundle.documentsMap,
+    uploadedDocs: docBundle.uploadedDocs,
     status: 'active',
   };
 
@@ -113,35 +169,24 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
 
   const normRole = String(requestedRole || 'seller').trim().toUpperCase() === 'BUYER' ? 'BUYER' : 'SELLER';
 
-  const [sellerProfile, buyerProfile, latestApp, userDocs] = await Promise.all([
+  const [sellerProfile, buyerProfile, latestApp] = await Promise.all([
     normRole === 'SELLER' ? profileRepository.findSellerWithCategories(userId) : Promise.resolve(null),
     normRole === 'BUYER' ? profileRepository.findBuyerByUserId(userId) : Promise.resolve(null),
     applicationRepository.findLatestByUserIdAndRole(userId, normRole),
-    documentRepository.findByUserId(userId),
   ]);
 
-  const docsMap = {};
-  if (Array.isArray(userDocs)) {
-    for (const d of userDocs) {
-      const key = String(d.documentType || '').trim().toUpperCase();
-      if (key && !docsMap[key]) {
-        docsMap[key] = {
-          documentId: d.id,
-          documentType: key,
-          fileName: d.fileName,
-          fileSize: Number(d.fileSize || 0),
-          url: d.fileUrl || '',
-        };
-      }
-    }
-  }
-  if (latestApp?.documents && typeof latestApp.documents === 'object') {
-    for (const [k, v] of Object.entries(latestApp.documents)) {
-      if (v && typeof v === 'object') {
-        docsMap[k] = { ...(docsMap[k] || {}), ...v };
-      }
-    }
-  }
+  const { documentsMap: docsMap } = await buildSellerDocumentsPayload(
+    normRole === 'SELLER' ? sellerProfile?.id || null : null,
+    userId,
+    latestApp?.documents || null
+  );
+
+  const pickNonEmptyObj = (obj) => {
+    if (!obj || typeof obj !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+  };
 
   if (normRole === 'SELLER') {
     const unpackedFields = sellerProfile ? flattenSellerCategoryDetails(sellerProfile.categoryDetails) : {};
@@ -161,15 +206,17 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     }
     const sellerTypes = mergedCategoryNames.length > 0 ? mergedCategoryNames : fallbackSubTypes;
 
+    const cleanSellerPayload = pickNonEmptyObj(latestApp?.profilePayload);
+    const cleanSellerProfile = pickNonEmptyObj(sellerProfile);
     const mergedSellerData = {
-      ...(sellerProfile || {}),
-      ...unpackedFields,
-      ...(latestApp?.profilePayload && typeof latestApp.profilePayload === 'object' ? latestApp.profilePayload : {}),
+      ...pickNonEmptyObj(unpackedFields),
+      ...cleanSellerPayload,
+      ...cleanSellerProfile,
       ...(sellerTypes.length > 0 ? { sellerTypes, sellerType: sellerTypes[0] } : {}),
-      ...(latestCategoryRequest?.requestedName && !latestApp?.profilePayload?.otherCategoryName
+      ...(latestCategoryRequest?.requestedName && !cleanSellerPayload.otherCategoryName
         ? { otherCategoryName: latestCategoryRequest.requestedName }
         : {}),
-      ...(latestCategoryRequest?.description && !latestApp?.profilePayload?.otherCategoryDescription
+      ...(latestCategoryRequest?.description && !cleanSellerPayload.otherCategoryDescription
         ? { otherCategoryDescription: latestCategoryRequest.description }
         : {}),
     };
@@ -214,14 +261,19 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
   const buyerUnpacked = buyerProfile?.categoryDetails
     ? flattenSellerCategoryDetails(buyerProfile.categoryDetails)
     : {};
+  const cleanBuyerPayload = pickNonEmptyObj(latestApp?.profilePayload);
+  const cleanBuyerProfile = pickNonEmptyObj(buyerProfile);
+  if (cleanBuyerProfile.district === 'Not specified') {
+    delete cleanBuyerProfile.district;
+  }
   const mergedBuyerData = {
-    ...(buyerProfile || {}),
-    ...buyerUnpacked,
-    ...(latestApp?.profilePayload && typeof latestApp.profilePayload === 'object' ? latestApp.profilePayload : {}),
-    ...(latestBuyerCategoryRequest?.requestedName && !latestApp?.profilePayload?.otherCategoryName
+    ...pickNonEmptyObj(buyerUnpacked),
+    ...cleanBuyerPayload,
+    ...cleanBuyerProfile,
+    ...(latestBuyerCategoryRequest?.requestedName && !cleanBuyerPayload.otherCategoryName
       ? { otherCategoryName: latestBuyerCategoryRequest.requestedName }
       : {}),
-    ...(latestBuyerCategoryRequest?.description && !latestApp?.profilePayload?.otherCategoryDescription
+    ...(latestBuyerCategoryRequest?.description && !cleanBuyerPayload.otherCategoryDescription
       ? { otherCategoryDescription: latestBuyerCategoryRequest.description }
       : {}),
   };
@@ -234,6 +286,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
       overallStatus: latestApp?.overallStatus || null,
       buyerType: buyerProfile?.buyerType || latestApp?.subType || mergedBuyerData.buyerType || null,
       buyerData: mergedBuyerData,
+      resolvedCategoryMapping: buyerProfile?.categoryDetails?.resolvedCategoryMapping || null,
       documents: docsMap,
       payableAmount: buyerPayableAmount,
       categoryRequest: latestBuyerCategoryRequest || null,
@@ -578,11 +631,14 @@ export const getSellerDashboardService = async (userId, options = {}) => {
   ]);
 
   const unpackedFields = profile ? flattenSellerCategoryDetails(profile.categoryDetails) : {};
+  const docBundle = await buildSellerDocumentsPayload(profile?.id || null, userId);
   const flattenedProfile = profile
     ? {
         ...profile,
         ...unpackedFields,
         connectedCategories: profile.connectedCategories || [],
+        documents: docBundle.documentsMap,
+        uploadedDocs: docBundle.uploadedDocs,
       }
     : null;
 
@@ -723,6 +779,7 @@ export const getSellerProfileService = async (userId) => {
   }
 
   const { categoryDetails, connectedCategories, ...baseProfile } = profile;
+  const docBundle = await buildSellerDocumentsPayload(profile.id, userId);
   const authoritativePhoneVerified = Boolean(user?.phoneVerified);
   const syncedCategoryDetails =
     categoryDetails && typeof categoryDetails === 'object'
@@ -744,6 +801,8 @@ export const getSellerProfileService = async (userId) => {
           phoneVerified: false,
         }),
     connectedCategories: connectedCategories || [],
+    documents: docBundle.documentsMap,
+    uploadedDocs: docBundle.uploadedDocs,
   };
 
   return {
@@ -884,6 +943,7 @@ export const updateSellerProfileService = async (userId, updatedFields = {}) => 
 
   const updatedProfile = await profileRepository.upsertSeller(userId, sellerPayload);
   const { categoryDetails, ...baseProfile } = updatedProfile;
+  const docBundle = await buildSellerDocumentsPayload(updatedProfile.id, userId);
   const authoritativePhoneVerified = Boolean(updatedUser?.phoneVerified);
   const syncedCategoryDetails =
     categoryDetails && typeof categoryDetails === 'object'
@@ -898,6 +958,8 @@ export const updateSellerProfileService = async (userId, updatedFields = {}) => 
       ...baseProfile,
       categoryDetails: syncedCategoryDetails,
       ...unpackedFields,
+      documents: docBundle.documentsMap,
+      uploadedDocs: docBundle.uploadedDocs,
       ...(updatedUser
         ? {
             name: updatedUser.name,

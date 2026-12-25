@@ -4,6 +4,7 @@ import * as profileRepository from '../repositories/profile.repository.js';
 import * as productRepository from '../repositories/product.repository.js';
 import { reconcilePendingPaymentsForUserService } from '../services/payment.service.js';
 import { assertAuthenticated, assertAuthorized } from '../utils/authGuard.js';
+import { extractComplianceFromDetails } from '../utils/sellerCompliance.js';
 
 /**
  * Controller: Get Buyer Marketplace (Gate 2 Guarded)
@@ -102,11 +103,17 @@ export const getBuyerProfile = async (req, res) => {
   try {
     const authUser = assertAuthenticated(req);
     const accessState = await buyerRepository.getBuyerAccessState(authUser.id);
+    const profileObj = accessState.profile
+      ? {
+          ...accessState.profile,
+          ...extractComplianceFromDetails(accessState.profile.categoryDetails),
+        }
+      : null;
     return res.status(200).json({
       success: true,
       data: {
         user: accessState.user,
-        profile: accessState.profile,
+        profile: profileObj,
       },
     });
   } catch (err) {
@@ -129,15 +136,10 @@ export const updateBuyerProfile = async (req, res) => {
     const allowedFields = [
       'buyerType',
       'businessName',
+      'state',
       'district',
-      'city',
       'pinCode',
       'address',
-      'isGst',
-      'gstin',
-      'fssaiNumber',
-      'targetCommodities',
-      'procurementVolume',
       'categoryDetails',
     ];
 
@@ -145,6 +147,33 @@ export const updateBuyerProfile = async (req, res) => {
       if (body[key] !== undefined) {
         updatePayload[key] = body[key];
       }
+    }
+
+    const compliancePatch = {};
+    if (body.gstin !== undefined) {
+      const cleanGstin = String(body.gstin || '').trim();
+      compliancePatch.gstin = cleanGstin || null;
+      compliancePatch.isGst = Boolean(cleanGstin || body.isGst === true || body.isGst === 'Yes');
+    } else if (body.isGst !== undefined) {
+      compliancePatch.isGst = body.isGst === true || body.isGst === 'Yes';
+    }
+    if (body.fssaiNumber !== undefined) {
+      compliancePatch.fssaiNumber = String(body.fssaiNumber || '').trim() || null;
+    }
+    if (body.targetCommodities !== undefined) {
+      compliancePatch.targetCommodities = String(body.targetCommodities || '').trim() || null;
+    }
+    if (body.procurementVolume !== undefined) {
+      compliancePatch.procurementVolume = String(body.procurementVolume || '').trim() || null;
+    }
+
+    if (Object.keys(compliancePatch).length > 0) {
+      updatePayload.categoryDetails = {
+        ...(updatePayload.categoryDetails && typeof updatePayload.categoryDetails === 'object'
+          ? updatePayload.categoryDetails
+          : {}),
+        ...compliancePatch,
+      };
     }
 
     if (Object.keys(updatePayload).length === 0) {
@@ -162,7 +191,12 @@ export const updateBuyerProfile = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: updated,
+      data: updated
+        ? {
+            ...updated,
+            ...extractComplianceFromDetails(updated.categoryDetails),
+          }
+        : updated,
     });
   } catch (err) {
     return res.status(err.statusCode || 500).json({

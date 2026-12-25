@@ -190,13 +190,38 @@ export const getAllBuyersService = async () => {
   const botEnabled = autoBotService
     ? await autoBotService.isAutoApprovalBotEnabled().catch(() => false)
     : false;
-  const [{ buyers, sellers, onboardedBuyerUsers = [], buyerAccessRows = [] }, allPayments] = await Promise.all([
+  const [
+    {
+      buyers,
+      sellers,
+      onboardedBuyerUsers = [],
+      buyerAccessRows = [],
+      buyerApps = [],
+      uploadedDocs = [],
+    },
+    allPayments,
+  ] = await Promise.all([
     profileRepository.findAllBuyersWithUserDetails(),
     paymentRepository.findAllWithUsers().catch(() => []),
   ]);
   const buyerCategoryRequestByUser = await categoryRequestRepository
     .findLatestByUserIds(buyers.map((b) => b.userId).filter(Boolean))
     .catch(() => ({}));
+
+  const latestBuyerAppByUser = new Map();
+  for (const app of buyerApps) {
+    if (!latestBuyerAppByUser.has(app.userId)) {
+      latestBuyerAppByUser.set(app.userId, app);
+    }
+  }
+
+  const buyerDocsByUser = new Map();
+  for (const doc of uploadedDocs) {
+    if (!buyerDocsByUser.has(doc.userId)) {
+      buyerDocsByUser.set(doc.userId, []);
+    }
+    buyerDocsByUser.get(doc.userId).push(doc);
+  }
 
   const accessByBuyer = {};
   for (const row of buyerAccessRows) {
@@ -268,7 +293,7 @@ export const getAllBuyersService = async () => {
     const payInfo = resolveMemberPaymentDetails(allPayments, bp.userId, 'BUYER', bp.buyerPaid);
     const quota = buildBuyerQuotaAndHistory(bp.userId, bp);
 
-    let commodities = bp.targetCommodities;
+    let commodities = bp.categoryDetails?.targetCommodities;
     if (!commodities && bp.categoryDetails) {
       if (Array.isArray(bp.categoryDetails.individualCommodities) && bp.categoryDetails.individualCommodities.length > 0) {
         commodities = bp.categoryDetails.individualCommodities.join(', ');
@@ -280,10 +305,8 @@ export const getAllBuyersService = async () => {
       commodities = 'Paddy, Organic Vegetables, Millets, Oilseeds';
     }
 
-    const operatingDistrict = bp.city
-      ? `${bp.city}, ${bp.district}`
-      : bp.district
-      ? `${bp.district}, Tamil Nadu`
+    const operatingDistrict = bp.district
+      ? `${bp.district}${bp.state ? `, ${bp.state}` : ', Tamil Nadu'}`
       : 'Tamil Nadu';
 
     const registeredDate = bp.createdAt
@@ -295,21 +318,43 @@ export const getAllBuyersService = async () => {
       : 'Active';
 
     const buyerCatReq = buyerCategoryRequestByUser[bp.userId] || null;
+    const app = latestBuyerAppByUser.get(bp.userId);
+    const bpCompliance = extractSellerComplianceFromDetails(bp.categoryDetails);
+    const isTwoStepOtherBuyer =
+      Boolean(buyerCatReq) ||
+      Boolean(bp.categoryDetails?.resolvedCategoryMapping) ||
+      bp.categoryDetails?.adminStatus === 'Details Required' ||
+      String(bp.buyerType || '').trim().toUpperCase() === 'OTHER';
+
     const rawAdminStatus = bp.categoryDetails?.adminStatus;
     let resolvedBuyerStatus = rawAdminStatus
       ? rawAdminStatus
-      : payInfo.isPaid
-        ? 'Approved'
-        : 'Pending Review';
+      : app?.overallStatus && APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]
+        ? APP_STATUS_TO_UI[app.overallStatus.toUpperCase()]
+        : payInfo.isPaid
+          ? 'Approved'
+          : 'Pending Review';
 
     if (
       botEnabled &&
       autoBotService &&
+      !isTwoStepOtherBuyer &&
       (resolvedBuyerStatus === 'Pending Review' || resolvedBuyerStatus === 'Payment Pending')
     ) {
       await autoBotService.evaluateAndProcessApplication(bp.userId, 'BUYER').catch(() => null);
       resolvedBuyerStatus = 'Approved';
     }
+
+    const certifications = buildSellerCertifications({
+      userId: bp.userId,
+      profileId: bp.id,
+      appDocuments: app?.documents,
+      userDocs: buyerDocsByUser.get(bp.userId) || [],
+      gstin: bpCompliance.gstin,
+      fssaiNumber: bpCompliance.fssaiNumber,
+      isOnboarded: bp.buyerOnboarded,
+    });
+    const submittedUserData = flattenSubmittedUserData(bp.categoryDetails, app?.profilePayload || {});
 
     formattedBuyers.push({
       id: bp.id,
@@ -318,8 +363,11 @@ export const getAllBuyersService = async () => {
       name: bp.userName || bp.businessName || 'Agri Mandi Buyer',
       businessName: bp.businessName || '',
       contactName: bp.userName || 'Procurement Desk',
+      username: bp.userName || '',
       phone: bp.userMobile || '',
       email: bp.userEmail || '',
+      emailVerified: Boolean(bp.userIsVerified),
+      pinCode: bp.pinCode || '',
       district: bp.district || 'Coimbatore',
       operatingDistrict,
       buyerType: bp.buyerType || 'Business / Mandi Trader',
@@ -340,16 +388,24 @@ export const getAllBuyersService = async () => {
       status: resolvedBuyerStatus,
       adminStatus: resolvedBuyerStatus,
       categoryRequest: buyerCatReq,
+      resolvedCategoryMapping: bp.categoryDetails?.resolvedCategoryMapping || null,
       otherCategoryRequest: bp.categoryDetails?.otherCategoryRequest || null,
       registeredDate,
+      applicationSubmittedAt: app?.submittedAt || bp.userCreatedAt || bp.createdAt || null,
       interestCommodities: commodities,
-      procurementVolume: bp.procurementVolume || bp.categoryDetails?.individualVolume || 'Regular',
-      isGst: Boolean(bp.isGst),
-      gstin: bp.gstin || bp.categoryDetails?.mfgGstin || bp.categoryDetails?.resellerGstin || '',
-      fssaiNumber: bp.fssaiNumber || '',
+      procurementVolume: bp.categoryDetails?.procurementVolume || bp.categoryDetails?.individualVolume || 'Regular',
+      isGst: bpCompliance.isGst,
+      gstin: bpCompliance.gstin,
+      fssaiNumber: bpCompliance.fssaiNumber,
       aadhaarNumber: bp.aadhaarNumber || '',
       state: bp.state || '',
       address: bp.address || '',
+      certifications,
+      submittedUserData,
+      applicationId: app?.id || null,
+      adminComments: app?.adminComments || '',
+      rawCategoryDetails: bp.categoryDetails || {},
+      rawProfilePayload: app?.profilePayload || {},
       sourceTable: 'buyer_profiles',
     });
   }
@@ -371,7 +427,7 @@ export const getAllBuyersService = async () => {
 
       const spCompliance = extractSellerComplianceFromDetails(sp.categoryDetails);
 
-      formattedBuyers.push({
+    formattedBuyers.push({
         id: `BP_${sp.id.replace('SP_', '')}`,
         userId: sp.userId,
         // Real user name strictly retrieved from users table (joined via sp.user_id = users.id)
@@ -421,7 +477,7 @@ export const getAllBuyersService = async () => {
           })
         : 'Active';
 
-      formattedBuyers.push({
+    formattedBuyers.push({
         id: `USR_${u.id.replace('usr_', '').slice(0, 8).toUpperCase()}`,
         userId: u.id,
         name: u.name || 'Registered Buyer',
@@ -821,13 +877,20 @@ export const getAllSellersService = async () => {
     }
   }
 
-  // Group uploaded documents per userId
+  // Group uploaded documents per userId and sellerProfileId
   const docsByUser = new Map();
+  const docsByProfileId = new Map();
   for (const doc of uploadedDocs) {
     if (!docsByUser.has(doc.userId)) {
       docsByUser.set(doc.userId, []);
     }
     docsByUser.get(doc.userId).push(doc);
+    if (doc.sellerProfileId) {
+      if (!docsByProfileId.has(doc.sellerProfileId)) {
+        docsByProfileId.set(doc.sellerProfileId, []);
+      }
+      docsByProfileId.get(doc.sellerProfileId).push(doc);
+    }
   }
 
   const sellerUserIds = new Set();
@@ -929,11 +992,16 @@ export const getAllSellersService = async () => {
       [sp.district, sp.pinCode].filter(Boolean).join(', ') ||
       'Tamil Nadu';
 
+    const mergedProfileDocsMap = new Map();
+    for (const d of [...(docsByProfileId.get(sp.id) || []), ...(docsByUser.get(sp.userId) || [])]) {
+      if (d?.id && !mergedProfileDocsMap.has(d.id)) mergedProfileDocsMap.set(d.id, d);
+    }
+
     const certifications = buildSellerCertifications({
       userId: sp.userId,
       profileId: sp.id,
       appDocuments: app?.documents,
-      userDocs: docsByUser.get(sp.userId) || [],
+      userDocs: Array.from(mergedProfileDocsMap.values()),
       gstin: spCompliance.gstin,
       fssaiNumber: spCompliance.fssaiNumber,
       organicScopeNumber: details.organicScopeNumber,
@@ -1486,6 +1554,35 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
 };
 
 /**
+ * Sync latest BUYER application record after "Other" category resolution so Stage 2
+ * awaits Admin-configured compliance fields & required documents before final approval.
+ */
+const syncBuyerApplicationCategoryResolution = async (userId, resolvedCategory) => {
+  const latestApp = await applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER');
+  if (!latestApp) return null;
+
+  const currentPayload =
+    latestApp.profilePayload && typeof latestApp.profilePayload === 'object'
+      ? latestApp.profilePayload
+      : {};
+  const nextPayload = {
+    ...currentPayload,
+    buyerType: resolvedCategory?.name || currentPayload.buyerType,
+    buyerCategoryId: resolvedCategory?.id || currentPayload.buyerCategoryId,
+    selectedCategories: [resolvedCategory?.name || latestApp.subType].filter(Boolean),
+  };
+
+  await applicationRepository.upsert(latestApp.id, {
+    userId,
+    role: 'BUYER',
+    subType: String(resolvedCategory?.name || latestApp.subType || 'Buyer').slice(0, 255),
+    profilePayload: nextPayload,
+  });
+
+  return latestApp;
+};
+
+/**
  * Resolve a Buyer's "Other" custom classification request from Admin Portal.
  * Actions: MAP_EXISTING | CREATE_NEW | REJECT
  */
@@ -1547,23 +1644,43 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
       throw err;
     }
 
+    const addSubcategoryName = String(payload.addSubcategoryName || '').trim();
+    if (addSubcategoryName) {
+      const existingSubs = Array.isArray(targetCategory.subcategories) ? targetCategory.subcategories : [];
+      const alreadyExists = existingSubs.some(
+        (s) => String(s || '').trim().toLowerCase() === addSubcategoryName.toLowerCase()
+      );
+      if (!alreadyExists) {
+        await categoryService.updateCategoryService(
+          targetCategory.id,
+          { subcategories: [...existingSubs, addSubcategoryName] },
+          'buyer'
+        );
+      }
+    }
+
     const approvalRemark =
       String(payload.comments || '').trim() ||
-      `Custom buyer classification "${catRequest.requestedName}" mapped to "${targetCategory.name}". Profile approved for payment.`;
+      `Custom buyer classification "${catRequest.requestedName}" mapped to "${targetCategory.name}"${
+        addSubcategoryName ? ` (Subcategory: ${addSubcategoryName})` : ''
+      }. Please complete the category compliance fields and required documents, then resubmit for final Admin approval.`;
 
     const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
       status: 'MAPPED_EXISTING',
       resolvedCategoryId: targetCategory.id,
       resolvedCategoryName: targetCategory.name,
-      resolvedSubcategoryName: payload.addSubcategoryName || null,
+      resolvedSubcategoryName: addSubcategoryName || null,
       adminNotes: approvalRemark,
       resolvedBy: adminActor,
     });
 
+    await syncBuyerApplicationCategoryResolution(userId, targetCategory);
+    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Details Required' }).catch(() => {});
+
     const updatedBuyer = await profileRepository.updateBuyerById(existingBuyer.id, {
       buyerCategoryId: targetCategory.id,
       buyerType: targetCategory.name,
-      status: 'Approved',
+      status: 'Details Required',
       comments: approvalRemark,
       categoryDetails: {
         ...(existingBuyer.categoryDetails || {}),
@@ -1572,12 +1689,11 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
           requestedName: catRequest.requestedName,
           resolvedCategoryId: targetCategory.id,
           resolvedCategoryName: targetCategory.name,
+          resolvedSubcategoryName: addSubcategoryName || null,
+          stage: 'AWAITING_BUYER_DETAILS',
         },
       },
     });
-
-    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
-    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
 
     return {
       action: 'MAP_EXISTING',
@@ -1618,7 +1734,9 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
             ).trim(),
             planId: payload.planId || 'BUYER_ANNUAL',
             subcategories: parsedBuyerSubcategories.length > 0 ? parsedBuyerSubcategories : [newName],
-            requiredDocuments: Array.isArray(payload.requiredDocuments) ? payload.requiredDocuments : [],
+            requiredDocuments: Array.isArray(payload.requiredDocuments)
+              ? payload.requiredDocuments
+              : [],
             onboardingSchema: Array.isArray(payload.onboardingSchema) ? payload.onboardingSchema : [],
             requiresBusinessName:
               payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
@@ -1633,8 +1751,8 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
     const approvalRemark =
       String(payload.comments || '').trim() ||
       (existingDup
-        ? `Custom buyer classification "${catRequest.requestedName}" matched to existing category "${createdCategory.name}". Profile approved for payment.`
-        : `New buyer classification "${createdCategory.name}" approved and created. Profile approved for payment.`);
+        ? `Custom buyer classification "${catRequest.requestedName}" matched to existing category "${createdCategory.name}". Please complete the category compliance fields and required documents, then resubmit for final Admin approval.`
+        : `New buyer classification "${createdCategory.name}" created. Please complete the category compliance fields and required documents, then resubmit for final Admin approval.`);
 
     const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
       status: existingDup ? 'MAPPED_EXISTING' : 'APPROVED_NEW',
@@ -1644,24 +1762,25 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
       resolvedBy: adminActor,
     });
 
+    await syncBuyerApplicationCategoryResolution(userId, createdCategory);
+    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Details Required' }).catch(() => {});
+
     const updatedBuyer = await profileRepository.updateBuyerById(existingBuyer.id, {
       buyerCategoryId: createdCategory.id,
       buyerType: createdCategory.name,
-      status: 'Approved',
+      status: 'Details Required',
       comments: approvalRemark,
       categoryDetails: {
         ...(existingBuyer.categoryDetails || {}),
         resolvedCategoryMapping: {
-          action: 'APPROVED_NEW',
+          action: existingDup ? 'MAPPED_EXISTING' : 'APPROVED_NEW',
           requestedName: catRequest.requestedName,
           resolvedCategoryId: createdCategory.id,
           resolvedCategoryName: createdCategory.name,
+          stage: 'AWAITING_BUYER_DETAILS',
         },
       },
     });
-
-    await applicationRepository.promotePendingApplication(userId, 'BUYER', 'APPROVED');
-    await userRepository.update(userId, { buyerOnboarded: true, buyerStatus: 'Approved' }).catch(() => {});
 
     return {
       action: 'CREATE_NEW',

@@ -25,7 +25,7 @@ export const findActiveBySellerId = async (sellerId) => {
     .innerJoin(productCategories, eq(sellerCategoryAccess.categoryId, productCategories.id))
     .where(
       and(
-        eq(sellerCategoryAccess.sellerId, sellerId),
+        eq(sellerCategoryAccess.userId, sellerId),
         eq(sellerCategoryAccess.status, 'ACTIVE'),
         eq(productCategories.isActive, true),
         or(isNull(sellerCategoryAccess.expiresAt), gt(sellerCategoryAccess.expiresAt, now))
@@ -55,7 +55,7 @@ export const findAllWithExpiryBySellerId = async (sellerId) => {
     .from(sellerCategoryAccess)
     .innerJoin(productCategories, eq(sellerCategoryAccess.categoryId, productCategories.id))
     .leftJoin(membershipPlans, eq(productCategories.planId, membershipPlans.id))
-    .where(eq(sellerCategoryAccess.sellerId, sellerId))
+    .where(eq(sellerCategoryAccess.userId, sellerId))
     .orderBy(desc(sellerCategoryAccess.unlockedAt));
 
   return rows.map((row) => {
@@ -86,8 +86,9 @@ export const hasCategoryAccess = async (sellerId, categoryId) => {
 /**
  * Grant (or renew) access to one or more categories after Razorpay payment verification
  */
-export const grantCategoryAccess = async ({ sellerId, categoryIds = [], paymentId = null, durationDays = 365 }) => {
-  if (!sellerId || !Array.isArray(categoryIds) || categoryIds.length === 0) {
+export const grantCategoryAccess = async ({ userId, sellerId, categoryIds = [], paymentId = null, durationDays = 365 }) => {
+  const targetUserId = userId || sellerId;
+  if (!targetUserId || !Array.isArray(categoryIds) || categoryIds.length === 0) {
     return [];
   }
 
@@ -102,7 +103,7 @@ export const grantCategoryAccess = async ({ sellerId, categoryIds = [], paymentI
       .insert(sellerCategoryAccess)
       .values({
         id,
-        sellerId,
+        userId: targetUserId,
         categoryId,
         paymentId,
         status: 'ACTIVE',
@@ -110,7 +111,7 @@ export const grantCategoryAccess = async ({ sellerId, categoryIds = [], paymentI
         expiresAt,
       })
       .onConflictDoUpdate({
-        target: [sellerCategoryAccess.sellerId, sellerCategoryAccess.categoryId],
+        target: [sellerCategoryAccess.userId, sellerCategoryAccess.categoryId],
         set: {
           paymentId,
           status: 'ACTIVE',
