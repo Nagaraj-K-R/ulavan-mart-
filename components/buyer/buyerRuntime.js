@@ -759,7 +759,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var payload = {
       businessName: ($("#bp_bname") && $("#bp_bname").value.trim()) || "",
       buyerType: ($("#bp_type") && $("#bp_type").value) || "Individual",
-      city: ($("#bp_city") && $("#bp_city").value.trim()) || "",
+      state: ($("#bp_state") && $("#bp_state").value.trim()) || "",
       district: ($("#bp_dist") && $("#bp_dist").value.trim()) || "Tamil Nadu",
       pinCode: ($("#bp_pin") && $("#bp_pin").value.trim()) || "",
       gstin: ($("#bp_gst") && $("#bp_gst").value.trim()) || "",
@@ -3695,7 +3695,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                 '<div><label>Buyer classification</label><select id=bp_type>' + bTypes.map(function (o) { return '<option ' + (o === bType ? 'selected' : '') + '>' + esc(o) + '</option>'; }).join("") + '</select></div>' +
                 '<div><label>Email</label><input value="' + esc(uObj.email || "") + '" readonly></div>' +
                 '<div><label>Mobile</label><input value="' + esc(uObj.mobile || "") + '" readonly></div>' +
-                '<div><label>City / town</label><input id=bp_city value="' + esc(pObj.city || "") + '"></div>' +
+                '<div><label>State</label><input id=bp_state value="' + esc(pObj.state || "") + '"></div>' +
                 '<div><label>District</label><input id=bp_dist value="' + esc(pObj.district || "") + '"></div>' +
                 '<div><label>PIN code</label><input id=bp_pin value="' + esc(pObj.pinCode || "") + '"></div>' +
                 '<div><label>GSTIN (business only)</label><input id=bp_gst value="' + esc(pObj.gstin || "") + '" placeholder="33XXXXX0000X1Z5"></div>' +
@@ -4007,7 +4007,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.nl = buildNotifications(enqs);
 
     if (profBundle.profile && (!memBuyerState.loc || S.loc[0] === "All India")) {
-      var cCity = profBundle.profile.city || profBundle.profile.district;
+      var cCity = profBundle.profile.district || profBundle.profile.state;
       if (cCity) {
         S.loc = [cCity, profBundle.profile.district || cCity];
         S.la = cCity;

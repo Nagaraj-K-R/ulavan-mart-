@@ -99,7 +99,6 @@ const createInitialBuyerData = () => ({
   aadhaarNumber: "",
   state: "",
   district: "",
-  city: "",
   pinCode: "",
   address: "",
 
@@ -477,15 +476,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const selectedSellerCategoryObj = dynamicSellerCats.find(
     (c) => c.id === activeCustomSellerType || c.name === activeCustomSellerType
   );
-  const normalizedBuyerTypeKey = String(buyerType || "").trim().toLowerCase();
-  const selectedBuyerCategoryObj = dynamicBuyerCats.find(
-    (c) =>
-      String(c.name || "").trim().toLowerCase() === normalizedBuyerTypeKey ||
-      String(c.id || "").trim().toLowerCase() === normalizedBuyerTypeKey
-  );
-  const showBuyerBusinessNameField = Boolean(
-    activeBuyerOption && selectedBuyerCategoryObj?.requiresBusinessName !== false
-  );
 
   // Dynamic Buyer Form State - initialized clean
   const [buyerData, setBuyerData] = useState(createInitialBuyerData);
@@ -550,8 +540,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     applicationId: "",
     submittedAt: "",
     categoryRequest: null,
+    resolvedCategoryMapping: null,
+    connectedCategories: [],
     refreshing: false,
   });
+
+  const normalizedBuyerTypeKey = String(buyerType || "").trim().toLowerCase();
+  const selectedBuyerCategoryObj =
+    dynamicBuyerCats.find(
+      (c) =>
+        String(c.name || "").trim().toLowerCase() === normalizedBuyerTypeKey ||
+        String(c.id || "").trim().toLowerCase() === normalizedBuyerTypeKey
+    ) ||
+    buyerApprovalInfo?.connectedCategories?.[0] ||
+    null;
+  const showBuyerBusinessNameField = Boolean(
+    activeBuyerOption && selectedBuyerCategoryObj?.requiresBusinessName !== false
+  );
+
+  const [aadhaarTouched, setAadhaarTouched] = useState(false);
+  const isValidAadhaar = (val) => /^\d{12}$/.test(String(val || "").trim());
+  const showFormError = (msg) => {
+    setFormError(msg);
+    scrollToTop();
+  };
 
   // Automatic reset when role switches or query changes
   const prevRoleRef = useRef(role);
@@ -643,6 +655,8 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           userRes?.success && userRes.user
             ? Boolean(userRes.user.buyerOnboarded)
             : Boolean(sessionObj?.buyerOnboarded);
+        let hydratedBuyerDetailsRequired = false;
+        let hydratedSellerDetailsRequired = false;
 
         if (role === "buyer" && !isUnlockMode && !isPaidBuyer) {
           const buyerAppId = backendDraft?.applicationId || getLatestAppIdMemory() || "";
@@ -652,9 +666,26 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               : null;
           const appStatusData = appStatusRes?.data || appStatusRes?.application || null;
 
-          const resolvedBuyerType = appStatusData?.buyerType || userRes?.user?.buyerType || "";
+          const resolvedBuyerType =
+            appStatusData?.buyerType ||
+            userRes?.user?.buyerType ||
+            backendDraft?.buyerType ||
+            "";
           if (resolvedBuyerType && resolvedBuyerType !== "Other") {
             setBuyerType(resolvedBuyerType);
+          }
+          if (
+            Array.isArray(appStatusData?.connectedCategories) &&
+            appStatusData.connectedCategories.length > 0
+          ) {
+            try {
+              const freshBuyerCats = await fetchActiveCategories("buyer");
+              if (Array.isArray(freshBuyerCats) && freshBuyerCats.length > 0) {
+                setDynamicBuyerCats(freshBuyerCats);
+              }
+            } catch {
+              // ignore
+            }
           }
           const rawCatReq = appStatusData?.categoryRequest || backendDraft?.categoryRequest || null;
           const syncedCatReq =
@@ -666,23 +697,48 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               ? { ...rawCatReq, status: "APPROVED_NEW", resolvedCategoryName: resolvedBuyerType }
               : rawCatReq;
 
+          const hydratedBuyerStatusStr =
+            appStatusData?.buyerStatus ||
+            userRes?.user?.buyerStatus ||
+            sessionObj?.buyerStatus ||
+            "Pending Review";
+
           setBuyerApprovalInfo({
             onboarded: isOnboardedBuyer,
             approved: isApprovedBuyer,
             paid: false,
-            status:
-              appStatusData?.buyerStatus ||
-              userRes?.user?.buyerStatus ||
-              sessionObj?.buyerStatus ||
-              "Pending Review",
+            status: hydratedBuyerStatusStr,
             comments: appStatusData?.adminComments || "",
             applicationId: appStatusData?.applicationId || buyerAppId || "",
             submittedAt: appStatusData?.submissionDate || "",
             categoryRequest: syncedCatReq,
+            resolvedCategoryMapping:
+              appStatusData?.resolvedCategoryMapping ||
+              backendDraft?.resolvedCategoryMapping ||
+              userRes?.user?.buyerResolvedCategoryMapping ||
+              null,
+            connectedCategories: appStatusData?.connectedCategories || [],
             refreshing: false,
           });
 
-          if (modeParam !== "edit") {
+          const isHydratedBuyerDetailsRequired =
+            String(hydratedBuyerStatusStr || "").trim().toLowerCase() === "details required";
+          hydratedBuyerDetailsRequired = isHydratedBuyerDetailsRequired;
+
+          if (isHydratedBuyerDetailsRequired) {
+            const nextDetailsStep = stepParam === 3 && modeParam === "edit" ? 3 : 2;
+            setCurrentStep(nextDetailsStep);
+            if (
+              typeof window !== "undefined" &&
+              (stepParam !== nextDetailsStep || modeParam !== "edit")
+            ) {
+              window.history.replaceState(
+                null,
+                "",
+                `/onboarding?role=buyer&step=${nextDetailsStep}&mode=edit`
+              );
+            }
+          } else if (modeParam !== "edit") {
             if (isApprovedBuyer) {
               setCurrentStep(stepParam === 4 ? 4 : 5);
             } else if (isOnboardedBuyer) {
@@ -816,6 +872,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             .trim()
             .toLowerCase();
           const isHydratedDetailsRequired = hydratedSellerStatus === "details required";
+          hydratedSellerDetailsRequired = isHydratedDetailsRequired;
 
           if (
             Array.isArray(appStatusData?.connectedCategories) &&
@@ -900,54 +957,6 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           );
         };
 
-        if (role === "buyer") {
-          const finalAppId =
-            (appSubmitRes.status === "fulfilled" &&
-              (appSubmitRes.value?.applicationId || appSubmitRes.value?.data?.applicationId)) ||
-            submitAppId;
-          const isOtherBuyer = String(buyerType || "").trim().toLowerCase() === "other";
-
-          const existingUser = getSessionUserSnapshot() || userAuth || {};
-          updateSessionUser({
-            ...existingUser,
-            role: "Buyer",
-            activeRole: "buyer",
-            subType: buyerType,
-            buyerOnboarded: true,
-            buyerApproved: false,
-            buyerPaid: false,
-            buyerStatus: "PENDING_REVIEW",
-          });
-          setLatestAppIdMemory(finalAppId);
-          const activeUserId = existingUser?.id || existingUser?.userId || "";
-          clearOnboardingDraftMemory("buyer", activeUserId);
-
-          setBuyerApprovalInfo({
-            onboarded: true,
-            approved: false,
-            paid: false,
-            status: "Pending Review",
-            comments: isOtherBuyer
-              ? `Custom buyer classification "${buyerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
-              : "Application submitted. Waiting for Admin verification before payment request.",
-            applicationId: finalAppId,
-            submittedAt: submitNow.toISOString(),
-            categoryRequest: isOtherBuyer
-              ? {
-                requestedName: buyerData.otherCategoryName?.trim() || "Other",
-                description: buyerData.otherCategoryDescription?.trim() || "",
-                status: "PENDING",
-              }
-              : null,
-            refreshing: false,
-          });
-          setIsSubmitting(false);
-          setCurrentStep(4);
-          scrollToTop();
-          router.replace("/onboarding?role=buyer&step=4");
-          return;
-        }
-
         if (role === "seller") {
           const mergedSellerData = {
             ...createInitialSellerData(),
@@ -984,6 +993,17 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           }
           setSellerData(mergedSellerData);
 
+          if (!isUnlockMode) {
+            const sellerAadhaarOk = isValidAadhaar(mergedSellerData.aadhaarNumber);
+            if (!hydratedSellerDetailsRequired && !isPaidSeller && !isApprovedSeller && !isOnboardedSeller && stepParam >= 2 && !sellerAadhaarOk) {
+              setCurrentStep(1);
+              setFormError("Please enter a valid 12-digit Aadhaar Number.");
+              if (typeof window !== "undefined") {
+                window.history.replaceState(null, "", "/onboarding?role=seller&step=1");
+              }
+            }
+          }
+
           const savedDocs = {
             ...(sessionObj?.documents || {}),
             ...(backendUser?.sellerData?.documents || {}),
@@ -1012,6 +1032,15 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             setBuyerType(savedBuyerType);
           }
           setBuyerData(mergedBuyerData);
+
+          const buyerAadhaarOk = isValidAadhaar(mergedBuyerData.aadhaarNumber);
+          if (!hydratedBuyerDetailsRequired && !isPaidBuyer && !isApprovedBuyer && !isOnboardedBuyer && stepParam >= 2 && !buyerAadhaarOk) {
+            setCurrentStep(1);
+            setFormError("Please enter a valid 12-digit Aadhaar Number.");
+            if (typeof window !== "undefined") {
+              window.history.replaceState(null, "", "/onboarding?role=buyer&step=1");
+            }
+          }
 
           const savedDocs = {
             ...(sessionObj?.documents || {}),
@@ -1109,6 +1138,32 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     return type ? { type, required: true } : null;
   };
 
+  const normSellerApprovalStatus = String(sellerApprovalInfo.status || "").trim().toLowerCase();
+  const normBuyerApprovalStatus = String(buyerApprovalInfo.status || "").trim().toLowerCase();
+  const otherStage2Phase = String(
+    sellerApprovalInfo.resolvedCategoryMapping?.stage || ""
+  )
+    .trim()
+    .toUpperCase();
+  const buyerOtherStage2Phase = String(
+    buyerApprovalInfo.resolvedCategoryMapping?.stage || ""
+  )
+    .trim()
+    .toUpperCase();
+  const isOtherStage2Flow = Boolean(
+    !isUnlockMode &&
+      ((role === "seller" &&
+        (normSellerApprovalStatus === "details required" ||
+          otherStage2Phase === "AWAITING_SELLER_DETAILS" ||
+          otherStage2Phase === "STAGE_2_SUBMITTED" ||
+          otherStage2Phase === "FINAL_APPROVED")) ||
+        (role === "buyer" &&
+          (normBuyerApprovalStatus === "details required" ||
+            buyerOtherStage2Phase === "AWAITING_BUYER_DETAILS" ||
+            buyerOtherStage2Phase === "STAGE_2_SUBMITTED" ||
+            buyerOtherStage2Phase === "FINAL_APPROVED")))
+  );
+
   // Collect document rules (docType -> isRequired) from selected PostgreSQL categories
   const activeDocRulesMap = useMemo(() => {
     const map = new Map();
@@ -1123,10 +1178,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     if (role === "buyer") {
       if (Array.isArray(selectedBuyerCategoryObj?.requiredDocuments)) {
         selectedBuyerCategoryObj.requiredDocuments.forEach((raw) => {
-          const parsed = parseDocEntry(raw);
-          if (!parsed || parsed.type === "GST_CERTIFICATE") return;
           addEntry(raw);
         });
+      }
+      const isOnlyOtherBuyer = normalizedBuyerTypeKey === "other";
+      if (!isOnlyOtherBuyer && !isOtherStage2Flow) {
+        // Aadhaar / Identity Proof upload is mandatory for normal (non-Other) Buyer onboarding;
+        // Stage 2 "Other" uses ONLY documents configured by Admin.
+        map.set("ID_PROOF", true);
       }
       return map;
     }
@@ -1150,11 +1209,19 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     const isOnlyOtherSeller =
       selectedSellerTypes.length > 0 &&
       selectedSellerTypes.every((t) => String(t || "").trim().toLowerCase() === "other");
-    if (!isOnlyOtherSeller) {
+    if (!isOnlyOtherSeller && !isOtherStage2Flow) {
       map.set("ID_PROOF", true);
     }
     return map;
-  }, [role, selectedBuyerCategoryObj, dynamicSellerCats, sellerApprovalInfo.connectedCategories, selectedSellerTypes]);
+  }, [
+    role,
+    normalizedBuyerTypeKey,
+    isOtherStage2Flow,
+    selectedBuyerCategoryObj,
+    dynamicSellerCats,
+    sellerApprovalInfo.connectedCategories,
+    selectedSellerTypes,
+  ]);
 
   const needLandProof = activeDocRulesMap.has("LAND_PROOF");
   const needFpoCert = activeDocRulesMap.has("FPO_CERTIFICATE");
@@ -1163,23 +1230,10 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
   const needBankPassbook = false;
   const needFssaiCert = activeDocRulesMap.has("FSSAI_LICENSE");
   const needGstCert = activeDocRulesMap.has("GST_CERTIFICATE");
-  const normSellerApprovalStatus = String(sellerApprovalInfo.status || "").trim().toLowerCase();
-  const otherStage2Phase = String(
-    sellerApprovalInfo.resolvedCategoryMapping?.stage || ""
-  )
-    .trim()
-    .toUpperCase();
-  const isOtherStage2Flow = Boolean(
-    role === "seller" &&
-      !isUnlockMode &&
-      (normSellerApprovalStatus === "details required" ||
-        otherStage2Phase === "AWAITING_SELLER_DETAILS" ||
-        otherStage2Phase === "STAGE_2_SUBMITTED" ||
-        otherStage2Phase === "FINAL_APPROVED")
-  );
 
   const isSellerDetailsRequiredEarly =
-    role === "seller" && normSellerApprovalStatus === "details required";
+    (role === "seller" && normSellerApprovalStatus === "details required") ||
+    (role === "buyer" && normBuyerApprovalStatus === "details required");
 
   const hasRequiredDocuments = activeDocRulesMap.size > 0 || (role === "seller" && needBankPassbook);
   const effectiveCurrentStep =
@@ -1205,13 +1259,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
   // Dynamic compliance questions configured by Admin for the active Buyer classification
   const dynamicBuyerOnboardingFields = useMemo(() => {
-    const raw = Array.isArray(selectedBuyerCategoryObj?.onboardingSchema)
+    return Array.isArray(selectedBuyerCategoryObj?.onboardingSchema)
       ? selectedBuyerCategoryObj.onboardingSchema
       : [];
-    return raw.filter((f) => {
-      const text = `${f?.key || ""} ${f?.label || ""} ${f?.followUpKey || ""} ${f?.followUpLabel || ""}`.toLowerCase();
-      return !text.includes("gst");
-    });
   }, [selectedBuyerCategoryObj]);
 
   // Deduplicated compliance questions from all selected PostgreSQL categories (Seller)
@@ -1348,32 +1398,46 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         }
       }
       if (!buyerData.state) {
-        setFormError("Please select your state.");
+        showFormError("Please select your state.");
         return;
       }
       if (!buyerData.address?.trim()) {
-        setFormError("Please enter your street address.");
+        showFormError("Please enter your street address.");
         return;
       }
       if (!buyerData.district?.trim()) {
-        setFormError("Please enter your operating district.");
+        showFormError("Please enter your operating district.");
         return;
       }
-      if (!/^\d{12}$/.test(String(buyerData.aadhaarNumber || "").trim())) {
-        setFormError("Please enter a valid 12-digit Aadhaar Number.");
+      if (!/^\d{6}$/.test(String(buyerData.pinCode || "").trim())) {
+        showFormError("Please enter a valid 6-digit PIN Code.");
         return;
       }
-      for (const field of dynamicBuyerOnboardingFields) {
-        const val = buyerData.onboardingDetails?.[field.key];
-        if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
-          setFormError(`Please fill in required field: ${field.label}.`);
-          return;
-        }
-        if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
-          const fVal = String(buyerData.onboardingDetails?.[field.followUpKey] || "").trim();
-          if (field?.required && !fVal) {
-            setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
+      if (!isValidAadhaar(buyerData.aadhaarNumber)) {
+        setAadhaarTouched(true);
+        showFormError("Please enter a valid 12-digit Aadhaar Number.");
+        return;
+      }
+      if (normalizedBuyerTypeKey !== "other") {
+        for (const field of dynamicBuyerOnboardingFields) {
+          const val = buyerData.onboardingDetails?.[field.key];
+          const isGstinFollowUp =
+            String(field.followUpKey || "").toLowerCase().includes("gst") ||
+            String(field.followUpLabel || "").toLowerCase().includes("gst");
+          if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
+            setFormError(`Please fill in required field: ${field.label}.`);
             return;
+          }
+          if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
+            const fVal = String(buyerData.onboardingDetails?.[field.followUpKey] || "").trim();
+            if (isGstinFollowUp && !/^[A-Z0-9]{15}$/i.test(fVal)) {
+              setFormError("Please enter a valid 15-character GSTIN.");
+              return;
+            }
+            if (field?.required && !fVal) {
+              setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
+              return;
+            }
           }
         }
       }
@@ -1383,19 +1447,24 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         return;
       }
       if (!resolvedSellerData.state) {
-        setFormError("Please select your state.");
+        showFormError("Please select your state.");
         return;
       }
       if (!resolvedSellerData.farmAddress?.trim()) {
-        setFormError("Please enter your street address.");
+        showFormError("Please enter your street address.");
         return;
       }
       if (!resolvedSellerData.district?.trim()) {
-        setFormError("Please enter your farm/operating district.");
+        showFormError("Please enter your farm/operating district.");
         return;
       }
-      if (!/^\d{12}$/.test(String(resolvedSellerData.aadhaarNumber || "").trim())) {
-        setFormError("Please enter a valid 12-digit Aadhaar Number.");
+      if (!/^\d{6}$/.test(String(resolvedSellerData.pinCode || "").trim())) {
+        showFormError("Please enter a valid 6-digit PIN Code.");
+        return;
+      }
+      if (!isValidAadhaar(resolvedSellerData.aadhaarNumber)) {
+        setAadhaarTouched(true);
+        showFormError("Please enter a valid 12-digit Aadhaar Number.");
         return;
       }
       if (hasSellerRole("Farmer") && !sellerData.farmerFarmName?.trim()) {
@@ -1486,11 +1555,46 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     scrollToTop();
   };
 
-  // Step 2 Validation (strictly enforces only documents & Stage 2 compliance fields Admin configured)
+  // Step 2 Validation (Stage 2 enforces only Admin-configured documents & compliance fields;
+  // normal Step 2 also checks Step 1 Aadhaar in case Step 2 was accessed directly)
   const handleNextFromStep2 = () => {
     setFormError("");
 
-    if (isOtherStage2Flow && dynamicOnboardingFields.length > 0) {
+    if (!isUnlockMode && !isOtherStage2Flow) {
+      const activeAadhaar =
+        role === "buyer" ? buyerData.aadhaarNumber : resolvedSellerData.aadhaarNumber;
+      if (!isValidAadhaar(activeAadhaar)) {
+        setAadhaarTouched(true);
+        showFormError("Please enter a valid 12-digit Aadhaar Number before continuing to Review & Submit.");
+        return;
+      }
+    }
+
+    if (role === "buyer" && isOtherStage2Flow && dynamicBuyerOnboardingFields.length > 0) {
+      for (const field of dynamicBuyerOnboardingFields) {
+        const val = buyerData.onboardingDetails?.[field.key];
+        const isGstinFollowUp =
+          String(field.followUpKey || "").toLowerCase().includes("gst") ||
+          String(field.followUpLabel || "").toLowerCase().includes("gst");
+        if (field?.required && (!val || (typeof val === "string" && !val.trim()))) {
+          setFormError(`Please fill in required field: ${field.label}.`);
+          return;
+        }
+        if (field.type === "yesno" && val === "Yes" && field.followUpKey) {
+          const fVal = String(buyerData.onboardingDetails?.[field.followUpKey] || "").trim();
+          if (isGstinFollowUp && !/^[A-Z0-9]{15}$/i.test(fVal)) {
+            setFormError("Please enter a valid 15-character GSTIN.");
+            return;
+          }
+          if (field?.required && !fVal) {
+            setFormError(`Please provide ${field.followUpLabel || "the follow-up detail"}.`);
+            return;
+          }
+        }
+      }
+    }
+
+    if (role === "seller" && isOtherStage2Flow && dynamicOnboardingFields.length > 0) {
       for (const field of dynamicOnboardingFields) {
         const val = sellerData.onboardingDetails?.[field.key];
         const isGstinFollowUp =
@@ -1683,7 +1787,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
           const activeUserId = existingUser?.id || existingUser?.userId || "";
           clearOnboardingDraftMemory("buyer", activeUserId);
 
-          setBuyerApprovalInfo({
+          setBuyerApprovalInfo((prev) => ({
             onboarded: true,
             approved: isAutoApproved,
             paid: false,
@@ -1692,7 +1796,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
               ? "Auto-approved by Unattended Bot. Complete payment to activate your Buyer Portal."
               : isOtherBuyer
                 ? `Custom buyer classification "${buyerData.otherCategoryName?.trim() || "Other"}" submitted. Waiting for Admin review before payment.`
-                : "Application submitted. Waiting for Admin verification before payment request.",
+                : prev.resolvedCategoryMapping
+                  ? "Category compliance details and documents submitted. Waiting for final Admin approval before payment."
+                  : "Application submitted. Waiting for Admin verification before payment request.",
             applicationId: finalAppId,
             submittedAt: submitNow.toISOString(),
             categoryRequest: isOtherBuyer
@@ -1701,9 +1807,16 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 description: buyerData.otherCategoryDescription?.trim() || "",
                 status: isAutoApproved ? "APPROVED" : "PENDING",
               }
+              : prev.categoryRequest,
+            resolvedCategoryMapping: prev.resolvedCategoryMapping
+              ? {
+                  ...prev.resolvedCategoryMapping,
+                  stage: isAutoApproved ? "FINAL_APPROVED" : "STAGE_2_SUBMITTED",
+                }
               : null,
+            connectedCategories: prev.connectedCategories || [],
             refreshing: false,
-          });
+          }));
           setIsSubmitting(false);
           const nextStep = isAutoApproved ? 5 : 4;
           setCurrentStep(nextStep);
@@ -2258,6 +2371,14 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         setCurrentStep(2);
         scrollToTop();
         router.replace("/onboarding?role=seller&step=2&mode=edit");
+        return;
+      }
+
+      if (nextApproved && !nextPaid) {
+        setFormError("");
+        setCurrentStep(5);
+        scrollToTop();
+        router.replace("/onboarding?role=seller&step=5");
       }
 
       // Keep user on the current onboarding page when already paid (no auto-redirect)
@@ -2292,6 +2413,19 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         if (refreshedBuyerType && refreshedBuyerType !== "Other") {
           setBuyerType(refreshedBuyerType);
         }
+        if (
+          Array.isArray(appData?.connectedCategories) &&
+          appData.connectedCategories.length > 0
+        ) {
+          try {
+            const freshBuyerCats = await fetchActiveCategories("buyer");
+            if (Array.isArray(freshBuyerCats) && freshBuyerCats.length > 0) {
+              setDynamicBuyerCats(freshBuyerCats);
+            }
+          } catch {
+            // ignore
+          }
+        }
 
         setBuyerApprovalInfo((prev) => {
           const nextCatReq = appData?.categoryRequest ?? prev.categoryRequest;
@@ -2313,9 +2447,30 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             applicationId: appData?.applicationId || prev.applicationId,
             submittedAt: appData?.submissionDate || prev.submittedAt,
             categoryRequest: syncedCatReq,
+            resolvedCategoryMapping:
+              appData?.resolvedCategoryMapping ?? prev.resolvedCategoryMapping ?? null,
+            connectedCategories: Array.isArray(appData?.connectedCategories)
+              ? appData.connectedCategories
+              : prev.connectedCategories || [],
             refreshing: false,
           };
         });
+
+        // Jump directly to Document Upload + Admin Questions for 2-step Buyer "Other"
+        if (String(nextStatus || "").trim().toLowerCase() === "details required") {
+          setFormError("");
+          setCurrentStep(2);
+          scrollToTop();
+          router.replace("/onboarding?role=buyer&step=2&mode=edit");
+          return;
+        }
+
+        if (nextApproved && !nextPaid) {
+          setFormError("");
+          setCurrentStep(5);
+          scrollToTop();
+          router.replace("/onboarding?role=buyer&step=5");
+        }
 
         // Keep user on the current onboarding page when already paid (no auto-redirect)
       } catch {
@@ -2329,9 +2484,11 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
   const normApprovalStatus = String(activeApprovalInfo.status || "").trim().toLowerCase();
   const customCatReqStatus = String(activeApprovalInfo.categoryRequest?.status || "").trim().toUpperCase();
-  const isCustomCatPending = customCatReqStatus === "PENDING";
+  const isCustomCatPending =
+    customCatReqStatus === "PENDING" && !isOtherStage2Flow && !activeApprovalInfo.approved;
   const isCustomCatRejected = customCatReqStatus === "REJECTED";
-  const isSellerDetailsRequired = role === "seller" && normApprovalStatus === "details required";
+  const isSellerDetailsRequired =
+    (role === "seller" || role === "buyer") && normApprovalStatus === "details required";
   const isSellerStep4Approved = Boolean(
     (activeApprovalInfo.approved || normApprovalStatus === "approved" || normApprovalStatus === "verified") &&
     !isCustomCatPending &&
@@ -2342,7 +2499,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
     normApprovalStatus === "rejected" || normApprovalStatus === "suspended" || isCustomCatRejected;
 
   const isPaymentStep =
-    !isUnlockMode && role === "seller" && !sellerApprovalInfo.paid && !isSellerStep4Approved
+    !isUnlockMode &&
+    ((role === "seller" && !sellerApprovalInfo.paid && !isSellerStep4Approved) ||
+      (role === "buyer" && !buyerApprovalInfo.paid && !isSellerStep4Approved))
       ? false
       : isUnlockMode
         ? currentStep === 4
@@ -2533,7 +2692,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         if (s === 2 || (!hasRequiredDocuments && s === 3)) {
           handleNextFromStep1();
         } else {
-          setFormError(
+          showFormError(
             hasRequiredDocuments
               ? "Please complete Step 1 (Profile Details) and Step 2 (Document Upload) first."
               : "Please complete Step 1 (Profile Details) first."
@@ -2933,14 +3092,16 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     </div>
                   )}
 
-                  {/* Admin-Configured Green Box Questions (from buyer_categories.onboarding_schema) */}
-                  {renderDynamicComplianceSection(
-                    dynamicBuyerOnboardingFields,
-                    buyerData,
-                    setBuyerData,
-                    "buyer_onb",
-                    `${activeBuyerCategoryLabel} Details`
-                  )}
+                  {/* Admin-Configured Green Box Questions (from buyer_categories.onboarding_schema; deferred to Stage 2 for "Other") */}
+                  {normalizedBuyerTypeKey !== "other" &&
+                    !isOtherStage2Flow &&
+                    renderDynamicComplianceSection(
+                      dynamicBuyerOnboardingFields,
+                      buyerData,
+                      setBuyerData,
+                      "buyer_onb",
+                      `${activeBuyerCategoryLabel} Details`
+                    )}
 
                   {/* Common Location Details for Buyer */}
                   <div className="pt-4 border-t border-gray-200/80 space-y-4">
@@ -2952,12 +3113,24 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       maxLength={12}
                       placeholder="Enter 12-digit Aadhaar number"
                       value={buyerData.aadhaarNumber || ""}
-                      onChange={(e) =>
+                      helperText={`${String(buyerData.aadhaarNumber || "").length}/12 digits`}
+                      error={
+                        (aadhaarTouched || /aadhaar/i.test(formError)) &&
+                        !isValidAadhaar(buyerData.aadhaarNumber)
+                          ? "Please enter a valid 12-digit Aadhaar number."
+                          : undefined
+                      }
+                      onBlur={() => setAadhaarTouched(true)}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, "").slice(0, 12);
                         setBuyerData((p) => ({
                           ...p,
-                          aadhaarNumber: e.target.value.replace(/\D/g, "").slice(0, 12),
-                        }))
-                      }
+                          aadhaarNumber: digits,
+                        }));
+                        if (/aadhaar/i.test(formError) && isValidAadhaar(digits)) {
+                          setFormError("");
+                        }
+                      }}
                     />
                     <FormInput
                       label="Street Address"
@@ -2994,6 +3167,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       />
                       <FormInput
                         label="PIN Code"
+                        required
                         placeholder="e.g. 642001"
                         inputMode="numeric"
                         pattern="[0-9]*"
@@ -3570,12 +3744,21 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       maxLength={12}
                       placeholder="Enter 12-digit Aadhaar number"
                       value={resolvedSellerData.aadhaarNumber || ""}
-                      onChange={(e) =>
-                        handleSellerLocationChange(
-                          "aadhaarNumber",
-                          e.target.value.replace(/\D/g, "").slice(0, 12)
-                        )
+                      helperText={`${String(resolvedSellerData.aadhaarNumber || "").length}/12 digits`}
+                      error={
+                        (aadhaarTouched || /aadhaar/i.test(formError)) &&
+                        !isValidAadhaar(resolvedSellerData.aadhaarNumber)
+                          ? "Please enter a valid 12-digit Aadhaar number."
+                          : undefined
                       }
+                      onBlur={() => setAadhaarTouched(true)}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, "").slice(0, 12);
+                        handleSellerLocationChange("aadhaarNumber", digits);
+                        if (/aadhaar/i.test(formError) && isValidAadhaar(digits)) {
+                          setFormError("");
+                        }
+                      }}
                     />
                     <FormInput
                       label="Street Address"
@@ -3611,6 +3794,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                       />
                       <FormInput
                         label="PIN Code"
+                        required
                         placeholder="e.g. 642001"
                         inputMode="numeric"
                         pattern="[0-9]*"
@@ -3670,28 +3854,43 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-xl sm:text-3xl font-extrabold text-[#174B35] tracking-tight leading-snug">
-                    {activeDocRulesMap.size === 0
-                      ? "Verification Documents (Not Required)"
-                      : Array.from(activeDocRulesMap.values()).some(Boolean)
-                        ? "Required Verification Documents"
-                        : "Verification Documents (Optional)"}
+                    {activeDocRulesMap.size === 0 &&
+                    isOtherStage2Flow &&
+                    ((role === "buyer" && dynamicBuyerOnboardingFields.length > 0) ||
+                      (role === "seller" && dynamicOnboardingFields.length > 0))
+                      ? "Category Details & Verification"
+                      : activeDocRulesMap.size === 0
+                        ? "Verification Documents (Not Required)"
+                        : Array.from(activeDocRulesMap.values()).some(Boolean)
+                          ? "Required Verification Documents"
+                          : "Verification Documents (Optional)"}
                   </h2>
                   <p className="text-xs sm:text-sm font-medium text-gray-600 mt-1">
-                    {activeDocRulesMap.size === 0
-                      ? `No verification documents are required for ${
+                    {activeDocRulesMap.size === 0 &&
+                    isOtherStage2Flow &&
+                    ((role === "buyer" && dynamicBuyerOnboardingFields.length > 0) ||
+                      (role === "seller" && dynamicOnboardingFields.length > 0))
+                      ? `Complete the Admin-requested compliance details for ${
                           role === "buyer"
                             ? activeBuyerCategoryLabel || buyerType
                             : selectedSellerTypes.join(", ")
-                        }. You can review and continue.`
-                      : role === "buyer"
-                        ? <>Upload verification proofs configured for your selected classification (<strong className="text-gray-900 font-bold">{activeBuyerCategoryLabel || buyerType}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>
-                        : <>Upload verification proofs required for your selected classification (<strong className="text-gray-900 font-bold">{selectedSellerTypes.join(", ")}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>}
+                        }.`
+                      : activeDocRulesMap.size === 0
+                        ? `No verification documents are required for ${
+                            role === "buyer"
+                              ? activeBuyerCategoryLabel || buyerType
+                              : selectedSellerTypes.join(", ")
+                          }. You can review and continue.`
+                        : role === "buyer"
+                          ? <>Upload verification proofs configured for your selected classification (<strong className="text-gray-900 font-bold">{activeBuyerCategoryLabel || buyerType}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>
+                          : <>Upload verification proofs required for your selected classification (<strong className="text-gray-900 font-bold">{selectedSellerTypes.join(", ")}</strong>). Allowed formats: PDF, JPG, PNG up to 5MB.</>}
                   </p>
                 </div>
               </div>
 
               <div className="space-y-4">
-                {isOtherStage2Flow &&
+                {role === "seller" &&
+                  isOtherStage2Flow &&
                   dynamicOnboardingFields.length > 0 &&
                   renderDynamicComplianceSection(
                     dynamicOnboardingFields,
@@ -3701,7 +3900,23 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                     "Admin Requested Compliance Details"
                   )}
 
-                {activeDocRulesMap.size === 0 && !(isOtherStage2Flow && dynamicOnboardingFields.length > 0) && (
+                {role === "buyer" &&
+                  isOtherStage2Flow &&
+                  dynamicBuyerOnboardingFields.length > 0 &&
+                  renderDynamicComplianceSection(
+                    dynamicBuyerOnboardingFields,
+                    buyerData,
+                    setBuyerData,
+                    "buyer_onb",
+                    "Admin Requested Compliance Details"
+                  )}
+
+                {activeDocRulesMap.size === 0 &&
+                  !(
+                    isOtherStage2Flow &&
+                    ((role === "seller" && dynamicOnboardingFields.length > 0) ||
+                      (role === "buyer" && dynamicBuyerOnboardingFields.length > 0))
+                  ) && (
                   <div className="p-5 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-3">
                     <div className="w-9 h-9 rounded-xl bg-[#174B35] text-white flex items-center justify-center shrink-0">
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -4353,9 +4568,9 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
                   <span>
                     {isSubmitting
                       ? "Submitting..."
-                      : role === "seller"
-                        ? "Submit for Verification"
-                        : "Proceed to Payment"}
+                      : isOtherStage2Flow
+                        ? "Submit Details for Final Approval"
+                        : "Submit for Verification"}
                   </span>
                   <svg aria-hidden="true" className="size-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3" />
