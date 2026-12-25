@@ -460,29 +460,43 @@ export const extractBuyerProfile = async (subType, profile = {}, cachedCategorie
         profile.userName ||
         (buyerType === BUYER_TYPES.OTHER ? 'Institutional Food Buyer' : `${buyerType} Buyer`);
 
-      categoryDetails.otherOrgName = profile.otherOrgName || null;
-      categoryDetails.otherCategory = profile.otherCategory || null;
-      categoryDetails.otherPurpose = profile.otherPurpose || null;
-      categoryDetails.otherItemsNeeded = profile.otherItemsNeeded || null;
-      if (profile.otherIsGst !== undefined) categoryDetails.otherIsGst = profile.otherIsGst;
-      if (profile.otherGstin) categoryDetails.otherGstin = profile.otherGstin;
-
-      if (profile.businessName !== undefined) categoryDetails.businessName = profile.businessName || null;
-      if (profile.businessConstitution !== undefined) {
-        categoryDetails.businessConstitution = profile.businessConstitution || null;
+      if (String(profile.otherOrgName || '').trim()) {
+        categoryDetails.otherOrgName = String(profile.otherOrgName).trim();
       }
-      if (profile.businessDesignation !== undefined) {
-        categoryDetails.businessDesignation = profile.businessDesignation || null;
+      if (String(profile.otherCategory || '').trim()) {
+        categoryDetails.otherCategory = String(profile.otherCategory).trim();
+      }
+      if (String(profile.otherPurpose || '').trim()) {
+        categoryDetails.otherPurpose = String(profile.otherPurpose).trim();
+      }
+      if (String(profile.otherItemsNeeded || '').trim()) {
+        categoryDetails.otherItemsNeeded = String(profile.otherItemsNeeded).trim();
+      }
+      if (profile.otherIsGst !== undefined && profile.otherIsGst !== null && String(profile.otherIsGst).trim()) {
+        categoryDetails.otherIsGst = profile.otherIsGst;
+      }
+      if (String(profile.otherGstin || '').trim()) {
+        categoryDetails.otherGstin = String(profile.otherGstin).trim();
+      }
+      if (String(profile.businessName || '').trim()) {
+        categoryDetails.businessName = String(profile.businessName).trim();
+      }
+      if (String(profile.businessDesignation || '').trim()) {
+        categoryDetails.businessDesignation = String(profile.businessDesignation).trim();
       }
       if (fallbackComms.length > 0) categoryDetails.businessCommodities = fallbackComms;
-      if (profile.businessVolume !== undefined) categoryDetails.businessVolume = profile.businessVolume || null;
-      if (profile.businessPaymentTerms !== undefined) {
-        categoryDetails.businessPaymentTerms = profile.businessPaymentTerms || null;
+      if (String(profile.businessVolume || '').trim()) {
+        categoryDetails.businessVolume = String(profile.businessVolume).trim();
       }
-      if (profile.businessIsGst !== undefined) {
+      if (String(profile.businessPaymentTerms || '').trim()) {
+        categoryDetails.businessPaymentTerms = String(profile.businessPaymentTerms).trim();
+      }
+      if (profile.businessIsGst !== undefined && profile.businessIsGst !== null && String(profile.businessIsGst).trim()) {
         categoryDetails.businessIsGst = profile.businessIsGst;
       }
-      if (profile.businessGstin) categoryDetails.businessGstin = profile.businessGstin;
+      if (String(profile.businessGstin || '').trim()) {
+        categoryDetails.businessGstin = String(profile.businessGstin).trim();
+      }
       break;
     }
   }

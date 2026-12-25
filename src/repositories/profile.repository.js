@@ -92,11 +92,23 @@ export const upsertBuyer = async (userId, buyerData) => {
   if (procurementVolume !== undefined && String(procurementVolume || '').trim()) {
     complianceUpdates.procurementVolume = String(procurementVolume).trim();
   }
-  const mergedCategoryDetails = stripCoreProfileDuplicates({
-    ...(existing?.categoryDetails || {}),
-    ...(rest.categoryDetails || {}),
-    ...complianceUpdates,
-  });
+  const cleanNullEntries = (obj) => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj || {};
+    return Object.fromEntries(
+      Object.entries(obj).filter(([, v]) => {
+        if (v === null || v === undefined || v === '') return false;
+        if (Array.isArray(v) && v.length === 0) return false;
+        return true;
+      })
+    );
+  };
+  const mergedCategoryDetails = cleanNullEntries(
+    stripCoreProfileDuplicates({
+      ...(existing?.categoryDetails || {}),
+      ...(rest.categoryDetails || {}),
+      ...complianceUpdates,
+    })
+  );
   const sanitizedBuyerData = {
     ...rest,
     categoryDetails: mergedCategoryDetails,

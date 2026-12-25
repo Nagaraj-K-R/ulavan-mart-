@@ -64,11 +64,15 @@ const normalizeFormSchema = (schema = []) => {
         ? String(f.type).toLowerCase()
         : 'text';
 
+      const parsedExactLen = Number(f.exactLength ?? f.maxLength);
       return {
         key: uniqueKey,
         label,
         type,
         required: Boolean(f.required),
+        ...(Number.isFinite(parsedExactLen) && parsedExactLen > 0
+          ? { exactLength: Math.round(parsedExactLen) }
+          : {}),
         ...(type === 'select' && Array.isArray(f.options)
           ? { options: f.options.map((o) => String(o).trim()).filter(Boolean) }
           : {}),
