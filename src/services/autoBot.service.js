@@ -130,6 +130,51 @@ export const getBotAuditLogs = async (limit = 30) => {
   }));
 };
 
+export const recordAdminAuditLog = async ({
+  entityType = 'ADMIN_ACTION',
+  entityId = '',
+  entityName = '',
+  decision = 'LOGGED',
+  reason = '',
+  adminEmail = 'Administrator',
+} = {}) => {
+  await ensureBotTables();
+  const id = `ADM_${Date.now()}_${crypto.randomInt(1000, 9999)}`;
+  const checks = [{ check: 'actor', label: String(adminEmail || 'Administrator') }];
+  await db.execute(sql`
+    INSERT INTO public.bot_audit_logs (id, entity_type, entity_id, entity_name, decision, reason, checks)
+    VALUES (
+      ${id},
+      ${String(entityType || 'ADMIN_ACTION').slice(0, 20)},
+      ${String(entityId || id).slice(0, 64)},
+      ${String(entityName || '').slice(0, 200)},
+      ${String(decision || 'LOGGED').slice(0, 20)},
+      ${String(reason || '')},
+      ${JSON.stringify(checks)}::jsonb
+    )
+  `);
+  return {
+    id,
+    entityType,
+    entityId,
+    entityName,
+    decision,
+    reason,
+    checks,
+    createdAt: new Date().toISOString(),
+  };
+};
+
+export const getLiveEnquiriesCount = async () => {
+  try {
+    const res = await db.execute(sql`SELECT COUNT(*)::int AS cnt FROM public.enquiries`);
+    const rows = Array.isArray(res) ? res : res?.rows || [];
+    return Number(rows[0]?.cnt || 0);
+  } catch {
+    return 0;
+  }
+};
+
 const isValidDocRecord = (doc) => {
   if (!doc) return false;
   const hasUrl = Boolean(doc.fileUrl && String(doc.fileUrl).trim().length > 5);

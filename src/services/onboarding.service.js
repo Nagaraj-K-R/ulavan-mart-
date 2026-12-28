@@ -74,8 +74,8 @@ export const getUserStatusService = async (userId) => {
     throw error;
   }
 
-  // Reconcile any gateway-captured payments missed by browser callback
-  await paymentService.reconcilePendingPaymentsForUserService(userId).catch(() => null);
+  // Run pending Razorpay reconciliation in background so /api/user/me never stalls on external gateway latency
+  paymentService.reconcilePendingPaymentsForUserService(userId).catch(() => null);
 
   const user = await userRepository.findById(userId);
   if (!user) {
@@ -84,18 +84,21 @@ export const getUserStatusService = async (userId) => {
     throw error;
   }
 
-  const sellerState = await profileRepository.getSellerApprovalState(userId, user);
-  const buyerState = await profileRepository.getBuyerApprovalState(userId, user);
-  const [buyerProfile, docBundle] = await Promise.all([
+  const [sellerState, buyerState, buyerProfile] = await Promise.all([
+    profileRepository.getSellerApprovalState(userId, user),
+    profileRepository.getBuyerApprovalState(userId, user),
     profileRepository.findBuyerByUserId(userId),
-    buildSellerDocumentsPayload(sellerState?.sellerProfileId || null, userId),
   ]);
-  const buyerApp = !user.buyerPaid && !buyerProfile
-    ? await applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER')
-    : null;
-  const sellerApp = !user.sellerOnboarded && !sellerState.hasSellerProfile
-    ? await applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER')
-    : null;
+
+  const [docBundle, buyerApp, sellerApp] = await Promise.all([
+    buildSellerDocumentsPayload(sellerState?.sellerProfileId || null, userId),
+    !user.buyerPaid && !buyerProfile
+      ? applicationRepository.findLatestByUserIdAndRole(userId, 'BUYER')
+      : Promise.resolve(null),
+    !user.sellerOnboarded && !sellerState.hasSellerProfile
+      ? applicationRepository.findLatestByUserIdAndRole(userId, 'SELLER')
+      : Promise.resolve(null),
+  ]);
 
   const hasSellerDraft = Boolean(
     !user.sellerOnboarded &&
@@ -169,10 +172,14 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
 
   const normRole = String(requestedRole || 'seller').trim().toUpperCase() === 'BUYER' ? 'BUYER' : 'SELLER';
 
-  const [sellerProfile, buyerProfile, latestApp] = await Promise.all([
+  const [sellerProfile, buyerProfile, latestApp, latestCategoryRequest, defaultPlan] = await Promise.all([
     normRole === 'SELLER' ? profileRepository.findSellerWithCategories(userId) : Promise.resolve(null),
     normRole === 'BUYER' ? profileRepository.findBuyerByUserId(userId) : Promise.resolve(null),
     applicationRepository.findLatestByUserIdAndRole(userId, normRole),
+    categoryRequestRepository.findLatestByUserId(userId),
+    normRole === 'SELLER'
+      ? planRepository.getDefaultPlan('SELLER')
+      : planRepository.findActiveById('BUYER_ANNUAL').then((p) => p || planRepository.getDefaultPlan('BUYER')),
   ]);
 
   const { documentsMap: docsMap } = await buildSellerDocumentsPayload(
@@ -196,7 +203,6 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     const hasPendingOtherToken = Array.isArray(sellerProfile?.sellerType)
       ? sellerProfile.sellerType.some((t) => String(t).trim().toUpperCase() === 'OTHER')
       : false;
-    const latestCategoryRequest = await categoryRequestRepository.findLatestByUserId(userId);
     const fallbackSubTypes = latestApp?.subType
       ? String(latestApp.subType).split(',').map((s) => s.trim()).filter(Boolean)
       : [];
@@ -224,7 +230,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
       mergedSellerData.otherSellerName = sellerProfile.businessName;
     }
 
-    const defaultSellerPlan = await planRepository.getDefaultPlan('SELLER');
+    const defaultSellerPlan = defaultPlan;
     const unitPriceRupees = Math.round(Number(defaultSellerPlan?.priceInPaise || 36500) / 100);
     const connectedTotalPaise = Array.isArray(sellerProfile?.connectedCategories) && sellerProfile.connectedCategories.length > 0
       ? sellerProfile.connectedCategories.reduce(
@@ -252,12 +258,10 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     };
   }
 
-  const buyerPlan =
-    (await planRepository.findActiveById('BUYER_ANNUAL')) ||
-    (await planRepository.getDefaultPlan('BUYER'));
+  const buyerPlan = defaultPlan;
   const buyerPayableAmount = Math.round(Number(buyerPlan?.priceInPaise || 36500) / 100);
 
-  const latestBuyerCategoryRequest = await categoryRequestRepository.findLatestByUserId(userId);
+  const latestBuyerCategoryRequest = latestCategoryRequest;
   const buyerUnpacked = buyerProfile?.categoryDetails
     ? flattenSellerCategoryDetails(buyerProfile.categoryDetails)
     : {};

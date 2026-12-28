@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import {
   adminLogin,
+  getAdminMe,
+  getAdminOverview,
+  createAdminAuditLog,
   adminChangePassword,
   getAllBuyers,
   updateBuyer,
@@ -17,7 +20,7 @@ import {
 } from '../controllers/admin.controller.js';
 import { getUserDocuments } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
-import { optionalVerifyToken } from '../middleware/auth.middleware.js';
+import { verifyAdmin } from '../middleware/auth.middleware.js';
 import { upload } from '../middleware/upload.middleware.js';
 // Add to imports at top of src/routes/admin.routes.js
 import {
@@ -37,10 +40,21 @@ const router = Router();
 // Endpoints: POST /api/v1/admin/login & POST /api/admin/login
 router.post('/login', adminLoginRateLimiter, adminLogin);
 
+// Strictly enforce Administrator JWT on all Admin Portal endpoints below
+router.use(verifyAdmin);
+
+// Route: Fetch Authenticated Administrator Profile from public.admin_users
+// Endpoints: GET /api/v1/admin/me & GET /api/admin/me
+router.get('/me', getAdminMe);
+
+// Route: Live DB Overview (enquiries count + persistent audit logs)
+router.get('/overview', getAdminOverview);
+router.post('/audit-logs', createAdminAuditLog);
+
 // Route: Administrator Change Password
 // Endpoints: PUT /api/v1/admin/change-password & PUT /api/admin/change-password
-router.put('/change-password', optionalVerifyToken, adminChangePassword);
-router.post('/change-password', optionalVerifyToken, adminChangePassword);
+router.put('/change-password', adminChangePassword);
+router.post('/change-password', adminChangePassword);
 
 // Route: Get All Buyers for Admin Portal
 // Endpoints: GET /api/v1/admin/buyers & GET /api/admin/buyers

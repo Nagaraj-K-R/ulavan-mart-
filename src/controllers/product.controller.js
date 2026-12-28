@@ -4,68 +4,18 @@ import * as productService from '../services/product.service.js';
 import * as productRepository from '../repositories/product.repository.js';
 import { supabase } from '../config/supabase.js';
 import { assertAuthenticated } from '../utils/authGuard.js';
-import { db } from '../config/db.js';
-import { users } from '../models/schema.js';
-import { eq } from 'drizzle-orm';
+import { isAdminUser } from '../middleware/auth.middleware.js';
 
 /**
- * Helper: Resolve Seller ID from JWT token, fallback headers/body/query,
- * or auto-fallback to active dev seller if running in development mode.
+ * Helper: Resolve authenticated Seller ID strictly from verified JWT token.
  * @param {object} req - Express request
  * @returns {Promise<string>} sellerId
  */
 const resolveSellerId = async (req) => {
-  // 1. Try standard verified JWT
-  try {
-    const authUser = assertAuthenticated(req);
-    if (authUser?.id) return authUser.id;
-  } catch {
-    // JWT assertion failed; check fallback headers/body
-  }
+  const authUser = assertAuthenticated(req);
+  if (authUser?.id) return authUser.id;
 
-  // 2. Check explicit request identifiers
-  const fallbackId =
-    req.headers['x-seller-id'] ||
-    req.headers['x-user-id'] ||
-    req.body?.sellerId ||
-    req.body?.userId ||
-    req.query?.sellerId ||
-    req.query?.userId;
-
-  if (fallbackId) {
-    return String(fallbackId).trim();
-  }
-
-  // 3. Smart Developer Convenience Fallback:
-  // In development mode, auto-associate with the active onboarded seller so UI testing is never blocked
-  if (process.env.NODE_ENV !== 'production') {
-    try {
-      const [activeSeller] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.sellerOnboarded, true))
-        .limit(1);
-
-      if (activeSeller?.id) {
-        console.log(`[AUTH FALLBACK] Auto-associated request with active dev seller: ${activeSeller.id}`);
-        return activeSeller.id;
-      }
-
-      // Fallback to any user if none marked seller
-      const [anyUser] = await db
-        .select({ id: users.id })
-        .from(users)
-        .limit(1);
-
-      if (anyUser?.id) {
-        return anyUser.id;
-      }
-    } catch (err) {
-      console.warn('[AUTH FALLBACK] Could not query dev user fallback:', err.message);
-    }
-  }
-
-  const error = new Error('Authentication required. Please provide "Authorization: Bearer <token>" or "sellerId".');
+  const error = new Error('Authentication required. Please log in to continue.');
   error.statusCode = 401;
   throw error;
 };
@@ -162,6 +112,17 @@ export const deleteProduct = async (req, res) => {
  */
 export const updateProductStatus = async (req, res) => {
   try {
+    const authUser = assertAuthenticated(req);
+    const adminScope = Boolean(req.baseUrl && req.baseUrl.includes('admin'));
+    const adminAccess = isAdminUser(authUser);
+
+    if (adminScope && !adminAccess) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Administrator privileges required.',
+      });
+    }
+
     const rawId = req.params.id;
     const id = String(rawId || '').replace(/[<>]/g, '').trim();
     const body = req.body || {};
@@ -174,11 +135,38 @@ export const updateProductStatus = async (req, res) => {
       });
     }
 
-    const result = await productService.updateProductStatusService(id, {
-      status,
-      adminComments,
-      reason,
-    });
+    if (!adminAccess) {
+      const existing = await productRepository.findById(id);
+      if (!existing) {
+        return res.status(404).json({ success: false, message: 'Product not found.' });
+      }
+      if (existing.sellerId !== authUser.id) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden. You can only update status for your own products.',
+        });
+      }
+      const nextNorm = String(status).trim().toUpperCase();
+      const curNorm = String(existing.status || '').trim().toUpperCase();
+      const canTogglePublish = ['APPROVED', 'PUBLISHED', 'INACTIVE'].includes(curNorm) && ['PUBLISHED', 'INACTIVE', 'ACTIVE'].includes(nextNorm);
+      const canSubmitDraft = ['DRAFT', 'REJECTED'].includes(curNorm) && nextNorm === 'SUBMITTED';
+      if (!canTogglePublish && !canSubmitDraft) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden. Admin approval is required before changing product review status.',
+        });
+      }
+    }
+
+    const result = await productService.updateProductStatusService(
+      id,
+      {
+        status,
+        adminComments: adminAccess ? adminComments : undefined,
+        reason: adminAccess ? reason : undefined,
+      },
+      authUser
+    );
     return res.status(200).json(result);
   } catch (err) {
     return res.status(err.statusCode || 500).json({
@@ -208,6 +196,13 @@ export const getPublicMarketplaceProducts = async (req, res) => {
 
 export const getAdminAllProducts = async (req, res) => {
   try {
+    const authUser = assertAuthenticated(req);
+    if (!isAdminUser(authUser)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Administrator privileges required.',
+      });
+    }
     const products = await productRepository.findAllForAdmin(req.query);
     return res.status(200).json({
       success: true,

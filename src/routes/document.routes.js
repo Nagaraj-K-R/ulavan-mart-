@@ -11,11 +11,11 @@ router.post('/upload', verifyToken, upload.single('file'), uploadDocument);
 
 // Route 2: Fetch user-wise documents strictly scoped to userId
 // Endpoints: GET /api/v1/documents/user/:userId & GET /api/documents/user/:userId
-router.get('/user/:userId', getUserDocuments);
+router.get('/user/:userId', verifyToken, getUserDocuments);
 
 // Route 3: Stream / Preview single document inline from 'user_documents' bucket
 // Endpoints: GET /api/v1/documents/:id/view & GET /api/documents/:id/view
-router.get('/:id/view', viewDocument);
+router.get('/:id/view', verifyToken, viewDocument);
 
 export default router;
 

@@ -335,117 +335,126 @@ export const upsertSeller = async (userId, sellerData) => {
  * @returns {Promise<{ buyers: Array<object>, sellers: Array<object> }>}
  */
 export const findAllBuyersWithUserDetails = async () => {
-  const buyers = await db
-    .select({
-      id: buyerProfiles.id,
-      userId: buyerProfiles.userId,
-      buyerType: buyerProfiles.buyerType,
-      businessName: buyerProfiles.businessName,
-      state: buyerProfiles.state,
-      district: buyerProfiles.district,
-      pinCode: buyerProfiles.pinCode,
-      address: buyerProfiles.address,
-      aadhaarNumber: buyerProfiles.aadhaarNumber,
-      categoryDetails: buyerProfiles.categoryDetails,
-      sellerSlotsLimit: buyerProfiles.sellerSlotsLimit,
-      planExpiresAt: buyerProfiles.planExpiresAt,
-      createdAt: buyerProfiles.createdAt,
-      updatedAt: buyerProfiles.updatedAt,
-      userName: users.name,
-      userEmail: users.email,
-      userMobile: users.mobile,
-      userRole: users.role,
-      userIsVerified: users.isVerified,
-      userCreatedAt: users.createdAt,
-      buyerOnboarded: users.buyerOnboarded,
-      buyerPaid: users.buyerPaid,
-    })
-    .from(buyerProfiles)
-    .leftJoin(users, eq(buyerProfiles.userId, users.id))
-    .orderBy(desc(buyerProfiles.createdAt));
+  const [
+    buyers,
+    sellers,
+    onboardedBuyerUsers,
+    buyerAccessRows,
+    buyerApps,
+    uploadedDocs,
+  ] = await Promise.all([
+    db
+      .select({
+        id: buyerProfiles.id,
+        userId: buyerProfiles.userId,
+        buyerType: buyerProfiles.buyerType,
+        businessName: buyerProfiles.businessName,
+        state: buyerProfiles.state,
+        district: buyerProfiles.district,
+        pinCode: buyerProfiles.pinCode,
+        address: buyerProfiles.address,
+        aadhaarNumber: buyerProfiles.aadhaarNumber,
+        categoryDetails: buyerProfiles.categoryDetails,
+        sellerSlotsLimit: buyerProfiles.sellerSlotsLimit,
+        planExpiresAt: buyerProfiles.planExpiresAt,
+        createdAt: buyerProfiles.createdAt,
+        updatedAt: buyerProfiles.updatedAt,
+        userName: users.name,
+        userEmail: users.email,
+        userMobile: users.mobile,
+        userRole: users.role,
+        userIsVerified: users.isVerified,
+        userCreatedAt: users.createdAt,
+        buyerOnboarded: users.buyerOnboarded,
+        buyerPaid: users.buyerPaid,
+      })
+      .from(buyerProfiles)
+      .leftJoin(users, eq(buyerProfiles.userId, users.id))
+      .orderBy(desc(buyerProfiles.createdAt)),
 
-  const sellers = await db
-    .select({
-      id: sellerProfiles.id,
-      userId: sellerProfiles.userId,
-      sellerType: sellerProfiles.sellerType,
-      businessName: sellerProfiles.businessName,
-      state: sellerProfiles.state,
-      district: sellerProfiles.district,
-      pinCode: sellerProfiles.pinCode,
-      farmAddress: sellerProfiles.farmAddress,
-      aadhaarNumber: sellerProfiles.aadhaarNumber,
-      categoryDetails: sellerProfiles.categoryDetails,
-      createdAt: sellerProfiles.createdAt,
-      updatedAt: sellerProfiles.updatedAt,
-      userName: users.name,
-      userEmail: users.email,
-      userMobile: users.mobile,
-      userRole: users.role,
-      buyerOnboarded: users.buyerOnboarded,
-    })
-    .from(sellerProfiles)
-    .leftJoin(users, eq(sellerProfiles.userId, users.id))
-    .orderBy(desc(sellerProfiles.createdAt));
+    db
+      .select({
+        id: sellerProfiles.id,
+        userId: sellerProfiles.userId,
+        sellerType: sellerProfiles.sellerType,
+        businessName: sellerProfiles.businessName,
+        state: sellerProfiles.state,
+        district: sellerProfiles.district,
+        pinCode: sellerProfiles.pinCode,
+        farmAddress: sellerProfiles.farmAddress,
+        aadhaarNumber: sellerProfiles.aadhaarNumber,
+        categoryDetails: sellerProfiles.categoryDetails,
+        createdAt: sellerProfiles.createdAt,
+        updatedAt: sellerProfiles.updatedAt,
+        userName: users.name,
+        userEmail: users.email,
+        userMobile: users.mobile,
+        userRole: users.role,
+        buyerOnboarded: users.buyerOnboarded,
+      })
+      .from(sellerProfiles)
+      .leftJoin(users, eq(sellerProfiles.userId, users.id))
+      .orderBy(desc(sellerProfiles.createdAt)),
 
-  const onboardedBuyerUsers = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      mobile: users.mobile,
-      role: users.role,
-      buyerOnboarded: users.buyerOnboarded,
-      buyerPaid: users.buyerPaid,
-      createdAt: users.createdAt,
-    })
-    .from(users)
-    .where(or(eq(users.buyerOnboarded, true), eq(users.buyerPaid, true)))
-    .orderBy(desc(users.createdAt));
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        mobile: users.mobile,
+        role: users.role,
+        buyerOnboarded: users.buyerOnboarded,
+        buyerPaid: users.buyerPaid,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(or(eq(users.buyerOnboarded, true), eq(users.buyerPaid, true)))
+      .orderBy(desc(users.createdAt)),
 
-  const buyerAccessRows = await db
-    .select({
-      buyerId: buyerSellerAccess.buyerId,
-      sellerId: buyerSellerAccess.sellerId,
-      createdAt: buyerSellerAccess.createdAt,
-    })
-    .from(buyerSellerAccess)
-    .catch(() => []);
+    db
+      .select({
+        buyerId: buyerSellerAccess.buyerId,
+        sellerId: buyerSellerAccess.sellerId,
+        createdAt: buyerSellerAccess.createdAt,
+      })
+      .from(buyerSellerAccess)
+      .catch(() => []),
 
-  const buyerApps = await db
-    .select({
-      id: applications.id,
-      userId: applications.userId,
-      subType: applications.subType,
-      profilePayload: applications.profilePayload,
-      adminComments: applications.adminComments,
-      overallStatus: applications.overallStatus,
-      documents: applications.documents,
-      submittedAt: applications.submittedAt,
-      updatedAt: applications.updatedAt,
-    })
-    .from(applications)
-    .where(eq(applications.role, 'BUYER'))
-    .orderBy(desc(applications.submittedAt))
-    .catch(() => []);
+    db
+      .select({
+        id: applications.id,
+        userId: applications.userId,
+        subType: applications.subType,
+        profilePayload: applications.profilePayload,
+        adminComments: applications.adminComments,
+        overallStatus: applications.overallStatus,
+        documents: applications.documents,
+        submittedAt: applications.submittedAt,
+        updatedAt: applications.updatedAt,
+      })
+      .from(applications)
+      .where(eq(applications.role, 'BUYER'))
+      .orderBy(desc(applications.submittedAt))
+      .catch(() => []),
 
-  const uploadedDocs = await db
-    .select({
-      id: documents.id,
-      userId: documents.userId,
-      sellerProfileId: documents.sellerProfileId,
-      documentType: documents.documentType,
-      fileName: documents.fileName,
-      fileUrl: documents.fileUrl,
-      storagePath: documents.storagePath,
-      mimeType: documents.mimeType,
-      fileSize: documents.fileSize,
-      status: documents.status,
-      createdAt: documents.createdAt,
-    })
-    .from(documents)
-    .orderBy(desc(documents.createdAt))
-    .catch(() => []);
+    db
+      .select({
+        id: documents.id,
+        userId: documents.userId,
+        sellerProfileId: documents.sellerProfileId,
+        documentType: documents.documentType,
+        fileName: documents.fileName,
+        fileUrl: documents.fileUrl,
+        storagePath: documents.storagePath,
+        mimeType: documents.mimeType,
+        fileSize: documents.fileSize,
+        status: documents.status,
+        createdAt: documents.createdAt,
+      })
+      .from(documents)
+      .orderBy(desc(documents.createdAt))
+      .catch(() => []),
+  ]);
 
   return { buyers, sellers, onboardedBuyerUsers, buyerAccessRows, buyerApps, uploadedDocs };
 };
@@ -578,81 +587,83 @@ export const updateBuyerById = async (id, updateData = {}) => {
  * @returns {Promise<{ sellers: Array<object>, sellerApps: Array<object> }>}
  */
 export const findAllSellersWithUserDetails = async () => {
-  const sellers = await db
-    .select({
-      id: sellerProfiles.id,
-      userId: sellerProfiles.userId,
-      sellerType: sellerProfiles.sellerType,
-      businessName: sellerProfiles.businessName,
-      state: sellerProfiles.state,
-      district: sellerProfiles.district,
-      pinCode: sellerProfiles.pinCode,
-      farmAddress: sellerProfiles.farmAddress,
-      aadhaarNumber: sellerProfiles.aadhaarNumber,
-      categoryDetails: sellerProfiles.categoryDetails,
-      createdAt: sellerProfiles.createdAt,
-      updatedAt: sellerProfiles.updatedAt,
-      userName: users.name,
-      userEmail: users.email,
-      userMobile: users.mobile,
-      userRole: users.role,
-      userIsVerified: users.isVerified,
-      userCreatedAt: users.createdAt,
-      sellerOnboarded: users.sellerOnboarded,
-      sellerPaid: users.sellerPaid,
-    })
-    .from(sellerProfiles)
-    .leftJoin(users, eq(sellerProfiles.userId, users.id))
-    .orderBy(desc(sellerProfiles.createdAt));
+  const [sellers, sellerApps, onboardedSellerUsers, uploadedDocs] = await Promise.all([
+    db
+      .select({
+        id: sellerProfiles.id,
+        userId: sellerProfiles.userId,
+        sellerType: sellerProfiles.sellerType,
+        businessName: sellerProfiles.businessName,
+        state: sellerProfiles.state,
+        district: sellerProfiles.district,
+        pinCode: sellerProfiles.pinCode,
+        farmAddress: sellerProfiles.farmAddress,
+        aadhaarNumber: sellerProfiles.aadhaarNumber,
+        categoryDetails: sellerProfiles.categoryDetails,
+        createdAt: sellerProfiles.createdAt,
+        updatedAt: sellerProfiles.updatedAt,
+        userName: users.name,
+        userEmail: users.email,
+        userMobile: users.mobile,
+        userRole: users.role,
+        userIsVerified: users.isVerified,
+        userCreatedAt: users.createdAt,
+        sellerOnboarded: users.sellerOnboarded,
+        sellerPaid: users.sellerPaid,
+      })
+      .from(sellerProfiles)
+      .leftJoin(users, eq(sellerProfiles.userId, users.id))
+      .orderBy(desc(sellerProfiles.createdAt)),
 
-  const sellerApps = await db
-    .select({
-      id: applications.id,
-      userId: applications.userId,
-      subType: applications.subType,
-      profilePayload: applications.profilePayload,
-      adminComments: applications.adminComments,
-      overallStatus: applications.overallStatus,
-      documents: applications.documents,
-      submittedAt: applications.submittedAt,
-      updatedAt: applications.updatedAt,
-    })
-    .from(applications)
-    .where(eq(applications.role, 'SELLER'))
-    .orderBy(desc(applications.submittedAt));
+    db
+      .select({
+        id: applications.id,
+        userId: applications.userId,
+        subType: applications.subType,
+        profilePayload: applications.profilePayload,
+        adminComments: applications.adminComments,
+        overallStatus: applications.overallStatus,
+        documents: applications.documents,
+        submittedAt: applications.submittedAt,
+        updatedAt: applications.updatedAt,
+      })
+      .from(applications)
+      .where(eq(applications.role, 'SELLER'))
+      .orderBy(desc(applications.submittedAt)),
 
-  const onboardedSellerUsers = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      mobile: users.mobile,
-      role: users.role,
-      isVerified: users.isVerified,
-      sellerOnboarded: users.sellerOnboarded,
-      sellerPaid: users.sellerPaid,
-      createdAt: users.createdAt,
-    })
-    .from(users)
-    .where(or(eq(users.sellerOnboarded, true), eq(users.sellerPaid, true)))
-    .orderBy(desc(users.createdAt));
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        mobile: users.mobile,
+        role: users.role,
+        isVerified: users.isVerified,
+        sellerOnboarded: users.sellerOnboarded,
+        sellerPaid: users.sellerPaid,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(or(eq(users.sellerOnboarded, true), eq(users.sellerPaid, true)))
+      .orderBy(desc(users.createdAt)),
 
-  const uploadedDocs = await db
-    .select({
-      id: documents.id,
-      userId: documents.userId,
-      sellerProfileId: documents.sellerProfileId,
-      documentType: documents.documentType,
-      fileName: documents.fileName,
-      fileUrl: documents.fileUrl,
-      storagePath: documents.storagePath,
-      mimeType: documents.mimeType,
-      fileSize: documents.fileSize,
-      status: documents.status,
-      createdAt: documents.createdAt,
-    })
-    .from(documents)
-    .orderBy(desc(documents.createdAt));
+    db
+      .select({
+        id: documents.id,
+        userId: documents.userId,
+        sellerProfileId: documents.sellerProfileId,
+        documentType: documents.documentType,
+        fileName: documents.fileName,
+        fileUrl: documents.fileUrl,
+        storagePath: documents.storagePath,
+        mimeType: documents.mimeType,
+        fileSize: documents.fileSize,
+        status: documents.status,
+        createdAt: documents.createdAt,
+      })
+      .from(documents)
+      .orderBy(desc(documents.createdAt)),
+  ]);
 
   return { sellers, sellerApps, onboardedSellerUsers, uploadedDocs };
 };

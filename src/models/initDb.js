@@ -539,7 +539,7 @@ export const initAllTables = async () => {
           'Primary agricultural produce obtained directly from farming and cultivation.',
           'SELLER_ANNUAL',
           '["Paddy / Rice", "Banana", "Mango", "Tomato", "Onion", "Coconut", "Turmeric", "Millets", "Groundnut", "Vegetables", "Fruits"]'::jsonb,
-          '["LAND_PROOF"]'::jsonb,
+          '[{"type":"ID_PROOF","required":true},{"type":"LAND_PROOF","required":true}]'::jsonb,
           '[
             {"key":"variety","label":"Variety / Cultivar","type":"text","required":true},
             {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Grade A","Grade B","Grade C"],"required":true},
@@ -554,7 +554,7 @@ export const initAllTables = async () => {
           'Certified organic agricultural and food products.',
           'SELLER_ANNUAL',
           '["Certified Organic Vegetables", "NPOP Spices", "Native Heritage Rice", "Country Jaggery & Palm Sugar"]'::jsonb,
-          '["ORGANIC_CERTIFICATE"]'::jsonb,
+          '[{"type":"ID_PROOF","required":true},{"type":"ORGANIC_CERTIFICATE","required":true}]'::jsonb,
           '[
             {"key":"variety","label":"Variety","type":"text","required":true},
             {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Grade A","Grade B","Grade C"],"required":true},
@@ -570,7 +570,7 @@ export const initAllTables = async () => {
           'Agricultural products sourced as inputs for processing or manufacturing.',
           'SELLER_ANNUAL',
           '["Oilseeds & Copra", "Raw Spices & Pepper", "Dry Chillies", "Raw Cotton & Agro Fibres", "Sugarcane Stalks"]'::jsonb,
-          '["GST_CERTIFICATE"]'::jsonb,
+          '[{"type":"ID_PROOF","required":true},{"type":"GST_CERTIFICATE","required":true}]'::jsonb,
           '[
             {"key":"variety","label":"Variety","type":"text","required":false},
             {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Grade A","Grade B","Grade C"],"required":true},
@@ -586,7 +586,7 @@ export const initAllTables = async () => {
           'Flours, starches, natural colours, spices, and ingredients derived from agri produce.',
           'SELLER_ANNUAL',
           '["Cold Pressed Oils", "Flours & Mixes", "Spice Powders & Masalas", "Natural Tapioca Starch", "Herbal Extracts"]'::jsonb,
-          '["FSSAI_LICENSE"]'::jsonb,
+          '[{"type":"ID_PROOF","required":true},{"type":"FSSAI_LICENSE","required":true}]'::jsonb,
           '[
             {"key":"qualityGrade","label":"Quality Grade","type":"select","options":["Food Grade","Export Grade","Industrial Grade"],"required":true},
             {"key":"processingDetails","label":"Processing Method","type":"textarea","required":true},
@@ -601,7 +601,7 @@ export const initAllTables = async () => {
           'Finished, processed, or packaged food and value-added agricultural products.',
           'SELLER_ANNUAL',
           '["Millet Pasta & Noodles", "Traditional Pickles", "Banana & Tapioca Chips", "Fruit Jams & Concentrates", "Herbal Health Mixes"]'::jsonb,
-          '["FSSAI_LICENSE"]'::jsonb,
+          '[{"type":"ID_PROOF","required":true},{"type":"FSSAI_LICENSE","required":true}]'::jsonb,
           '[
             {"key":"processingDetails","label":"Processing Details","type":"textarea","required":true},
             {"key":"manufacturingDetails","label":"Manufacturing Details","type":"textarea","required":true},
@@ -616,10 +616,16 @@ export const initAllTables = async () => {
         description = EXCLUDED.description,
         plan_id = EXCLUDED.plan_id,
         subcategories = EXCLUDED.subcategories,
-        required_documents = EXCLUDED.required_documents,
         form_schema = EXCLUDED.form_schema,
         sort_order = EXCLUDED.sort_order,
         updated_at = NOW();
+
+      -- Ensure every Seller category has mandatory ID_PROOF JSON stored in required_documents
+      UPDATE public.product_categories
+      SET required_documents = '[{"type":"ID_PROOF","required":true}]'::jsonb
+      WHERE required_documents IS NULL
+         OR jsonb_typeof(required_documents) <> 'array'
+         OR jsonb_array_length(required_documents) = 0;
 
       -- Seed default onboarding_schema (compliance questions only, no product fields) for core categories
       UPDATE public.product_categories SET onboarding_schema = '[
@@ -859,7 +865,7 @@ export const initAllTables = async () => {
           'Direct household and personal consumers buying fresh farm produce.',
           'BUYER_ANNUAL',
           '["Fresh Vegetables", "Fruits", "Rice & Cereals", "Millets & Pulses", "Spices & Condiments", "Coconut & Oilseeds", "Dairy Products", "Organic Produce"]'::jsonb,
-          '[]'::jsonb,
+          '[{"type":"ID_PROOF","required":true}]'::jsonb,
           '[]'::jsonb,
           FALSE,
           1,
@@ -871,7 +877,7 @@ export const initAllTables = async () => {
           'Commercial wholesalers, traders, and distribution networks.',
           'BUYER_ANNUAL',
           '["Mandi Wholesale Commission Agent", "Commercial Grain Merchant", "Vegetable & Fruit Wholesaler", "Commodity Exporter", "Food Distribution Network"]'::jsonb,
-          '[]'::jsonb,
+          '[{"type":"ID_PROOF","required":true}]'::jsonb,
           '[]'::jsonb,
           TRUE,
           2,
@@ -883,7 +889,7 @@ export const initAllTables = async () => {
           'Food, textile, starch, cattle feed, and bio-product manufacturers sourcing agri raw materials.',
           'BUYER_ANNUAL',
           '["Food & Beverage", "Textiles & Cotton", "Animal & Cattle Feed", "Herbal & Ayurvedic Extracts", "Starch & Derivatives", "Bio-Energy"]'::jsonb,
-          '[]'::jsonb,
+          '[{"type":"ID_PROOF","required":true}]'::jsonb,
           '[{"key":"manufacturing_category","label":"Manufacturing Category","type":"select","required":false,"options":["Food & Beverage","Textiles & Cotton","Animal & Cattle Feed","Herbal & Ayurvedic Extracts","Starch & Derivatives","Bio-Energy"]}]'::jsonb,
           TRUE,
           3,
@@ -895,7 +901,7 @@ export const initAllTables = async () => {
           'Food processing units, rice/oil mills, hotels, and catering operations.',
           'BUYER_ANNUAL',
           '["Hotels, Restaurants & Catering (HoReCa)", "Cloud Kitchen", "Rice & Oil Milling Units", "Pickle & Food Processing Unit"]'::jsonb,
-          '[]'::jsonb,
+          '[{"type":"ID_PROOF","required":true}]'::jsonb,
           '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false}]'::jsonb,
           TRUE,
           4,
@@ -907,7 +913,7 @@ export const initAllTables = async () => {
           'Commercial bakeries, confectionery, and specialty food makers.',
           'BUYER_ANNUAL',
           '["Commercial Bakery", "Millet & Organic Snacks", "Confectionery & Sweets", "Ready-to-Eat Food Makers"]'::jsonb,
-          '[]'::jsonb,
+          '[{"type":"ID_PROOF","required":true}]'::jsonb,
           '[{"key":"fssai_license_number","label":"FSSAI License Number","type":"text","required":false}]'::jsonb,
           TRUE,
           5,
@@ -919,7 +925,7 @@ export const initAllTables = async () => {
           'Supermarkets, retail fruit & vegetable outlets, and local grocery merchants.',
           'BUYER_ANNUAL',
           '["Retail Grocery / Supermarket", "Vegetable & Fruit Retail Outlet", "Organic Specialty Store", "Online Direct Reseller", "Neighborhood Kirana Store"]'::jsonb,
-          '[]'::jsonb,
+          '[{"type":"ID_PROOF","required":true}]'::jsonb,
           '[{"key":"reseller_type","label":"Reseller Type","type":"select","required":false,"options":["Mandi Wholesale Commission Agent","Retail Grocery / Supermarket","Vegetable Vendor Group","Mobile Delivery Van"]}]'::jsonb,
           TRUE,
           6,
@@ -931,13 +937,20 @@ export const initAllTables = async () => {
           'Hostels, educational trusts, corporate canteens, NGOs, and government buyers.',
           'BUYER_ANNUAL',
           '["School & College Hostels", "Corporate Mess & Canteens", "Hospital & Healthcare Mess", "Government Procurement Agencies"]'::jsonb,
-          '[]'::jsonb,
+          '[{"type":"ID_PROOF","required":true}]'::jsonb,
           '[{"key":"applicant_category_sector","label":"Applicant Category / Sector","type":"text","required":false},{"key":"purpose_of_agricultural_purchase","label":"Purpose of Agricultural Purchase","type":"text","required":false}]'::jsonb,
           TRUE,
           7,
           TRUE
         )
       ON CONFLICT (id) DO NOTHING;
+
+      -- Ensure every Buyer category has mandatory ID_PROOF JSON stored in required_documents
+      UPDATE public.buyer_categories
+      SET required_documents = '[{"type":"ID_PROOF","required":true}]'::jsonb
+      WHERE required_documents IS NULL
+         OR jsonb_typeof(required_documents) <> 'array'
+         OR jsonb_array_length(required_documents) = 0;
 
       -- One-time seed of baseline buyer onboarding_schema if all built-in rows are still empty
       DO $$
@@ -1011,6 +1024,8 @@ export const initAllTables = async () => {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+
+      DROP TABLE IF EXISTS public.pending_registrations CASCADE;
     `);
 
     console.log('[DATABASE] Migration completed successfully in Supabase.');

@@ -11,6 +11,56 @@ import {
 
 export const isBuyerRole = (role = 'seller') => String(role || 'seller').trim().toLowerCase() === 'buyer';
 
+/**
+ * Normalizes category required_documents into unique { type, required } entries,
+ * ensuring ID_PROOF (required: true) is always present for Seller & Buyer categories.
+ */
+export const normalizeCategoryRequiredDocs = (docs = [], enforceIdProof = true) => {
+  const list = Array.isArray(docs) ? docs : [];
+  const seen = new Set();
+  const normalized = [];
+
+  for (const item of list) {
+    const rawType =
+      item && typeof item === 'object'
+        ? item.type || item.documentType || item.code || ''
+        : item || '';
+    const type = String(rawType)
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!type || seen.has(type)) continue;
+    seen.add(type);
+    const required =
+      enforceIdProof && type === 'ID_PROOF'
+        ? true
+        : item && typeof item === 'object'
+          ? Boolean(item.required)
+          : true;
+    normalized.push({ type, required });
+  }
+
+  if (enforceIdProof && !seen.has('ID_PROOF')) {
+    normalized.unshift({ type: 'ID_PROOF', required: true });
+  }
+
+  return normalized;
+};
+
+const syncExistingTableRequiredDocs = async (table, rowsMap) => {
+  for (const row of rowsMap.values()) {
+    const rawDocs = Array.isArray(row.requiredDocuments) ? row.requiredDocuments : [];
+    const normalizedDocs = normalizeCategoryRequiredDocs(rawDocs, true);
+    if (JSON.stringify(rawDocs) !== JSON.stringify(normalizedDocs)) {
+      await db
+        .update(table)
+        .set({ requiredDocuments: normalizedDocs })
+        .where(eq(table.id, row.id));
+    }
+  }
+};
+
 const resolveCategoryTable = (role = 'seller') =>
   isBuyerRole(role) ? buyerCategories : productCategories;
 
@@ -74,6 +124,12 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
       }
     }
 
+    // Ensure every surviving buyer_categories row always stores ID_PROOF (required: true) JSON
+    await syncExistingTableRequiredDocs(buyerCategories, keepByName);
+
+    // Ensure every surviving buyer_categories row always stores ID_PROOF (required: true) JSON
+    await syncExistingTableRequiredDocs(buyerCategories, keepByName);
+
     // 2. Deduplicate product_categories by LOWER(TRIM(name))
     const pRows = await db.select().from(productCategories);
     const keepProdByName = new Map();
@@ -96,6 +152,9 @@ const ensureCategoryDeduplicationAndIndexes = async () => {
         keepProdByName.set(nKey, row);
       }
     }
+
+    // Ensure every surviving product_categories row also stores ID_PROOF (required: true) JSON
+    await syncExistingTableRequiredDocs(productCategories, keepProdByName);
 
     // 3. Drop legacy code columns/indexes and keep case-insensitive unique indexes on name
     await db.execute(sql`

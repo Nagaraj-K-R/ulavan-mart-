@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { verifyToken } from '../middleware/auth.middleware.js';
+import { verifyToken, verifyAdmin } from '../middleware/auth.middleware.js';
 import { changePassword } from '../controllers/auth.controller.js';
 
 import {
@@ -50,10 +50,10 @@ router.post('/mobile/verify-otp', verifyToken, verifySellerPhoneOtp);
 router.post('/change-password', verifyToken, changePassword);
 router.put('/change-password', verifyToken, changePassword);
 
-// Route: All Sellers Query (for Admin Portal)
+// Route: All Sellers Query (strictly Admin JWT protected)
 // Endpoints: GET /api/v1/seller/all & GET /api/v1/seller/sellers
-router.get('/all', getAllSellers);
-router.get('/sellers', getAllSellers);
+router.get('/all', verifyAdmin, getAllSellers);
+router.get('/sellers', verifyAdmin, getAllSellers);
 
 
 export default router;

@@ -48,6 +48,29 @@ export const verifyToken = (req, res, next) => {
   }
 };
 
+export const isAdminUser = (user) => {
+  if (!user || typeof user !== 'object') return false;
+  if (user.isAdmin === true) return true;
+  const role = String(user.role || '').trim().toUpperCase();
+  return ['ADMIN', 'SUPER_ADMIN', 'ADMINISTRATOR'].includes(role);
+};
+
+/**
+ * Middleware: Verify Administrator JWT Bearer Token
+ * Strictly allows only authenticated Administrator accounts.
+ */
+export const verifyAdmin = (req, res, next) => {
+  return verifyToken(req, res, () => {
+    if (!isAdminUser(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Administrator privileges required.',
+      });
+    }
+    return next();
+  });
+};
+
 /**
  * Middleware: Optional JWT Bearer Token
  * Attaches req.user if a valid token is provided, but allows the request through if absent.

@@ -258,6 +258,107 @@ export const updateAdminPlan = async (req, res) => {
 };
 
 /**
+ * Controller: Fetch Authenticated Administrator Profile
+ * @route GET /api/v1/admin/me
+ */
+export const getAdminMe = async (req, res) => {
+  try {
+    const result = await adminService.getAdminMeService(req.user || null);
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch admin profile.',
+    });
+  }
+};
+
+/**
+ * Controller: Fetch Live Database Overview Metrics & Persistent Audit Logs
+ * @route GET /api/v1/admin/overview
+ */
+export const getAdminOverview = async (_req, res) => {
+  try {
+    const [enquiriesCount, rawLogs] = await Promise.all([
+      autoBotService.getLiveEnquiriesCount(),
+      autoBotService.getBotAuditLogs(100),
+    ]);
+    const auditLogs = rawLogs.map((log) => {
+      const actorCheck = Array.isArray(log.checks)
+        ? log.checks.find((c) => c?.check === 'actor')
+        : null;
+      return {
+        id: log.id,
+        date: log.createdAt
+          ? new Date(log.createdAt).toLocaleString('en-IN', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '',
+        admin: actorCheck?.label || (String(log.id || '').startsWith('BOT_') ? 'Auto-Approval Bot' : 'Administrator'),
+        action: log.entityName || `${log.entityType || 'System'} ${log.decision || ''}`.trim(),
+        details: log.reason || '',
+        createdAt: log.createdAt,
+      };
+    });
+    return res.status(200).json({
+      success: true,
+      enquiriesCount,
+      auditLogs,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to load database overview.',
+    });
+  }
+};
+
+/**
+ * Controller: Persist an Admin Action into public.bot_audit_logs
+ * @route POST /api/v1/admin/audit-logs
+ */
+export const createAdminAuditLog = async (req, res) => {
+  try {
+    const { action, details, entityId, entityType } = req.body || {};
+    const adminEmail = req.user?.email || 'Administrator';
+    const created = await autoBotService.recordAdminAuditLog({
+      entityType: entityType || 'ADMIN_ACTION',
+      entityId: entityId || '',
+      entityName: String(action || 'System Event').trim(),
+      decision: 'LOGGED',
+      reason: String(details || '').trim(),
+      adminEmail,
+    });
+    return res.status(201).json({
+      success: true,
+      log: {
+        id: created.id,
+        date: new Date(created.createdAt).toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        admin: adminEmail,
+        action: created.entityName,
+        details: created.reason,
+        createdAt: created.createdAt,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      message: err.message || 'Failed to persist audit log.',
+    });
+  }
+};
+
+/**
  * Controller: Change Password for Authenticated Administrator
  * @route PUT /api/v1/admin/change-password
  */

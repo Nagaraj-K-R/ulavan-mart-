@@ -1924,6 +1924,39 @@ export const updateAdminPlanService = async (planId, payload = {}) => {
 const ADMIN_BCRYPT_ROUNDS = 10;
 
 /**
+ * Service: Fetch authenticated Administrator profile from public.admin_users
+ */
+export const getAdminMeService = async (authUser = null) => {
+  if (!authUser?.id) {
+    const error = new Error('Administrator authentication required.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const admin = await adminRepository.findById(authUser.id);
+  if (!admin) {
+    const error = new Error('Administrator account not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (!admin.isActive) {
+    const error = new Error('Access denied. Administrator account is deactivated.');
+    error.statusCode = 403;
+    throw error;
+  }
+
+  return {
+    success: true,
+    user: {
+      id: admin.id,
+      email: admin.email,
+      role: admin.role,
+    },
+  };
+};
+
+/**
  * Service: Change Password for Authenticated Administrator
  * @param {object} input
  * @param {object|null} [input.authUser] - Decoded JWT payload if present

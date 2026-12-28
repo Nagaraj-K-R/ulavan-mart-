@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { verifyAdmin } from '../middleware/auth.middleware.js';
 import {
   bannerMediaUpload,
   uploadBannerMedia,
@@ -20,17 +21,17 @@ const router = Router();
 router.get('/', listPublicHeroBanners);
 router.get('/media/:filename', serveBannerMedia);
 
-// Admin CRUD & Media Upload endpoints (mounted on both /hero-banners and /admin/hero-banners)
-router.get('/admin/all', listAdminHeroBanners);
-router.post('/upload', bannerMediaUpload.single('file'), uploadBannerMedia);
-router.put('/default/:slot', updateDefaultSlideHandler);
-router.delete('/default/:slot', resetDefaultSlideHandler);
-router.put('/page-theme', updatePageThemeHandler);
-router.delete('/page-theme', resetPageThemeHandler);
-router.post('/', createHeroBannerHandler);
-router.put('/:id', updateHeroBannerHandler);
-router.patch('/:id', updateHeroBannerHandler);
-router.delete('/:id', deleteHeroBannerHandler);
+// Admin CRUD & Media Upload endpoints (strictly Admin JWT protected)
+router.get('/admin/all', verifyAdmin, listAdminHeroBanners);
+router.post('/upload', verifyAdmin, bannerMediaUpload.single('file'), uploadBannerMedia);
+router.put('/default/:slot', verifyAdmin, updateDefaultSlideHandler);
+router.delete('/default/:slot', verifyAdmin, resetDefaultSlideHandler);
+router.put('/page-theme', verifyAdmin, updatePageThemeHandler);
+router.delete('/page-theme', verifyAdmin, resetPageThemeHandler);
+router.post('/', verifyAdmin, createHeroBannerHandler);
+router.put('/:id', verifyAdmin, updateHeroBannerHandler);
+router.patch('/:id', verifyAdmin, updateHeroBannerHandler);
+router.delete('/:id', verifyAdmin, deleteHeroBannerHandler);
 
 export default router;
 

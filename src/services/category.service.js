@@ -4,35 +4,11 @@ import { db } from '../config/db.js';
 import { products, buyerProfiles } from '../models/schema.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 
-const normalizeRequiredDocuments = (docs = []) => {
-  if (!Array.isArray(docs)) return [];
-  const seen = new Set();
-  const normalized = [];
-
-  for (const item of docs) {
-    if (item && typeof item === 'object') {
-      const type = String(item.type || item.documentType || item.code || '')
-        .trim()
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '');
-      if (!type || seen.has(type)) continue;
-      seen.add(type);
-      normalized.push({ type, required: Boolean(item.required) });
-    } else {
-      const type = String(item || '')
-        .trim()
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '');
-      if (!type || seen.has(type)) continue;
-      seen.add(type);
-      normalized.push(type);
-    }
-  }
-
-  return normalized;
-};
+const normalizeRequiredDocuments = (docs = [], role = 'seller') =>
+  categoryRepository.normalizeCategoryRequiredDocs(
+    docs,
+    role === 'buyer' || role === 'seller'
+  );
 
 /**
  * Normalizes dynamic form_schema or onboarding_schema array submitted by Admin
@@ -159,7 +135,7 @@ export const createCategoryService = async (payload = {}, roleInput) => {
     ? payload.subcategories.map((s) => String(s).trim()).filter(Boolean)
     : [];
 
-  const requiredDocuments = normalizeRequiredDocuments(payload.requiredDocuments);
+  const requiredDocuments = normalizeRequiredDocuments(payload.requiredDocuments, role);
 
   const onboardingSchema = normalizeFormSchema(payload.onboardingSchema);
   const insertData = {
@@ -226,7 +202,7 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
     updates.subcategories = payload.subcategories.map((s) => String(s).trim()).filter(Boolean);
   }
   if (Array.isArray(payload.requiredDocuments)) {
-    updates.requiredDocuments = normalizeRequiredDocuments(payload.requiredDocuments);
+    updates.requiredDocuments = normalizeRequiredDocuments(payload.requiredDocuments, role);
   }
   if (role === 'seller' && Array.isArray(payload.formSchema)) {
     updates.formSchema = normalizeFormSchema(payload.formSchema);

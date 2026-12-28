@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { verifyToken } from '../middleware/auth.middleware.js';
+import { verifyToken, verifyAdmin } from '../middleware/auth.middleware.js';
 import {
   getMarketplace,
   getBuyerAccess,
@@ -36,8 +36,8 @@ router.put('/profile', verifyToken, updateBuyerProfile);
 // Buyer Enquiries
 router.get('/enquiries', verifyToken, getBuyerEnquiries);
 
-// All Buyers Query (Admin / Platform access)
-router.get('/all', getAllBuyers);
-router.get('/buyers', getAllBuyers);
+// All Buyers Query (strictly Admin JWT protected)
+router.get('/all', verifyAdmin, getAllBuyers);
+router.get('/buyers', verifyAdmin, getAllBuyers);
 
 export default router;

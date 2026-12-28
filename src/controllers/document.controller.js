@@ -1,5 +1,6 @@
 import * as documentService from '../services/document.service.js';
 import { assertAuthenticated } from '../utils/authGuard.js';
+import { isAdminUser } from '../middleware/auth.middleware.js';
 
 /**
  * Controller: Upload KYC or Bank Document to Supabase Storage (Gate 2 Guarded)
@@ -33,6 +34,13 @@ export const uploadDocument = async (req, res, next) => {
 export const getUserDocuments = async (req, res) => {
   try {
     const { userId } = req.params;
+    const authUser = assertAuthenticated(req);
+    if (!isAdminUser(authUser) && authUser.id !== userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. You can only access your own documents.',
+      });
+    }
     const docs = await documentService.getUserDocumentsService(userId);
     return res.status(200).json({
       success: true,
@@ -56,10 +64,19 @@ export const viewDocument = async (req, res) => {
   try {
     const { id } = req.params;
     const { userId, path: storagePath } = req.query;
+    const authUser = assertAuthenticated(req);
+    const adminAccess = isAdminUser(authUser);
+
+    if (!adminAccess && userId && String(userId).trim() !== authUser.id) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. You can only view your own documents.',
+      });
+    }
 
     const { buffer, mimeType, fileName } = await documentService.viewDocumentService({
       documentId: id,
-      userId,
+      userId: adminAccess ? userId : authUser.id,
       storagePath,
     });
 
