@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -433,48 +433,48 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
   return (
     <div className="space-y-5 animate-in fade-in duration-150">
       {/* Top KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Total Buyers</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{totalBuyersCount}</div>
-            <div className="text-[11px] text-gray-400">Active &amp; registered</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Total Buyers</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{totalBuyersCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">Active &amp; registered</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Active Buyers</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{activeBuyersCount}</div>
-            <div className="text-[11px] text-gray-400">{activePct}% active</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Active Buyers</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{activeBuyersCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">{activePct}% active</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[#F5F5F0] border border-[#E6E6DE] text-[#6B7262] flex items-center justify-center shrink-0">
-            <CreditCard className="w-5 h-5" />
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#F5F5F0] border border-[#E6E6DE] text-[#6B7262] flex items-center justify-center shrink-0">
+            <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Pending Payment</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{pendingPaymentCount}</div>
-            <div className="text-[11px] text-gray-400">Awaiting clearance</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Pending Payment</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{pendingPaymentCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">Awaiting clearance</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Verified</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{verifiedBuyersCount}</div>
-            <div className="text-[11px] text-gray-400">{verifiedPct}% verified</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Verified</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{verifiedBuyersCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">{verifiedPct}% verified</div>
           </div>
         </div>
       </div>
@@ -570,8 +570,122 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
           </div>
         ) : (
           <>
-            <div className="w-full">
-              <table className="w-full table-fixed text-left border-collapse">
+            {/* Mobile Quick Status Pills */}
+            <div className="md:hidden flex items-center gap-2 px-3.5 py-2.5 bg-white border-b border-gray-100 overflow-x-auto">
+              {[
+                { key: "All", label: `All ${buyers.length}` },
+                { key: "Active", label: `Active ${activeBuyersCount}` },
+                { key: "Approved", label: `Approved ${buyers.filter((b) => b.status === "Approved").length}` },
+              ].map((pill) => {
+                const active = statusFilter === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(pill.key);
+                      setCurrentPage(1);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${active
+                        ? "bg-[#B2F73E] text-[#142D1B] shadow-2xs"
+                        : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50"
+                      }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="md:hidden p-3 space-y-2.5 bg-[#F8FAF7]/70">
+              {paginatedBuyers.map((buyer) => {
+                const isSubActive = String(buyer.subscriptionStatus || "").toLowerCase().includes("active");
+                const isApprovedOrActive = buyer.status === "Approved" || buyer.status === "Active";
+                const isSuspendedOrRejected = buyer.status === "Suspended" || buyer.status === "Rejected";
+                const metaParts = [
+                  buyer.email || buyer.contactName || null,
+                  buyer.district || buyer.operatingDistrict || null,
+                ].filter(Boolean);
+
+                return (
+                  <div
+                    key={buyer.id}
+                    onClick={() => setFullViewBuyer(buyer)}
+                    className="bg-white rounded-2xl border border-gray-200/85 p-3.5 shadow-2xs space-y-2.5 hover:border-emerald-200 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-gray-900 truncate">{buyer.name}</div>
+                        <div className="text-[11.5px] text-gray-500 truncate mt-0.5">
+                          {metaParts.join(" · ") || "—"}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isApprovedOrActive
+                            ? "bg-[#E2F5EA] text-[#1D7A47]"
+                            : isSuspendedOrRejected
+                              ? "bg-rose-50 text-rose-700"
+                              : "bg-[#E3EDFA] text-[#2F66B0]"
+                          }`}
+                      >
+                        {buyer.status || "Pending"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F1F5EC] text-[#3F5E36]">
+                          {buyer.sellersViewable || "0 / 10"}
+                        </span>
+                        <span
+                          className={`text-xs font-bold ${isSubActive ? "text-[#1D7A47]" : "text-gray-700"
+                            }`}
+                        >
+                          {buyer.subscriptionStatus || "Payment Pending"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedBuyer(buyer);
+                            setFullViewBuyer(buyer);
+                          }}
+                          className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-600 flex items-center justify-center cursor-pointer"
+                          aria-label="Inspect buyer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        {!autoBotEnabled && buyer.status !== "Approved" && buyer.status !== "Active" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveBuyer(buyer.id, buyer.name)}
+                            className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-[#1D7A47] flex items-center justify-center cursor-pointer"
+                            aria-label="Approve buyer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : !autoBotEnabled ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRejectBuyer(buyer.id, buyer.name)}
+                            className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-rose-600 flex items-center justify-center cursor-pointer"
+                            aria-label="Reject buyer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[760px] table-fixed text-left border-collapse">
                 <thead>
                   <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
                     <th className="py-3.5 pl-4 pr-2 w-[10%]">ID</th>
@@ -652,11 +766,10 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                         <td className="py-4 px-2 align-middle">
                           <span
                             title={buyer.subscriptionStatus || "Payment Pending"}
-                            className={`inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                              isSubActive
+                            className={`inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-semibold ${isSubActive
                                 ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
                                 : "bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]"
-                            }`}
+                              }`}
                           >
                             {buyer.subscriptionStatus || "Payment Pending"}
                           </span>
@@ -665,13 +778,12 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                         {/* STATUS */}
                         <td className="py-4 px-2 align-middle">
                           <span
-                            className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${
-                              isApprovedOrActive
+                            className={`inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${isApprovedOrActive
                                 ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
                                 : isSuspendedOrRejected
                                   ? "bg-rose-50 text-rose-700 border border-rose-200"
                                   : "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
-                            }`}
+                              }`}
                           >
                             {buyer.status || "Pending"}
                           </span>
@@ -739,11 +851,10 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                     key={pageNum}
                     type="button"
                     onClick={() => setCurrentPage(pageNum)}
-                    className={`min-w-[28px] h-7 px-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                      pageNum === safePage
+                    className={`min-w-[28px] h-7 px-2 rounded-lg text-xs transition-colors cursor-pointer ${pageNum === safePage
                         ? "bg-white border border-gray-300 text-gray-900 font-bold shadow-2xs"
                         : "text-gray-500 hover:bg-gray-100"
-                    }`}
+                      }`}
                   >
                     {pageNum}
                   </button>
@@ -767,8 +878,8 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
       {/* 🚀 BUYER FULL VIEW CARD MODAL (MATCHING SELLER DOSSIER)  */}
       {/* ======================================================== */}
       {fullViewBuyer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-2xl max-w-2xl w-full p-6 sm:p-7 space-y-5 animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200 shadow-2xl max-w-2xl w-full p-4 sm:p-7 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-gray-100 pb-4">
               <div className="space-y-1">
@@ -786,7 +897,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                   >
                     &bull; {fullViewBuyer.status}
                   </span>
-                  <span className="text-[11px] font-mono text-gray-400">
+                  <span className="text-[11px] font-mono text-gray-400 truncate">
                     {fullViewBuyer.id}
                   </span>
                 </div>
@@ -798,7 +909,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
               <button
                 type="button"
                 onClick={() => setFullViewBuyer(null)}
-                className="p-1.5 rounded-xl text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
+                className="p-1.5 rounded-xl text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1205,18 +1316,17 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                   : parsed.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
               }
               return (
-                <div className="p-4 rounded-2xl bg-gray-50/90 border border-gray-200/80 space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="p-3 sm:p-4 rounded-2xl bg-gray-50/90 border border-gray-200/80 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="font-black text-[#174B35] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                       <CreditCard className="w-4 h-4 text-[#174B35]" />
                       <span>Payment &amp; Reveal Quota ({fullViewBuyer.sellersViewable || "0 / 10"})</span>
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        isPaid
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isPaid
                           ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
                           : "bg-amber-100 text-amber-800 border border-amber-200"
-                      }`}
+                        }`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-current" />
                       <span>{isPaid ? "Payment Verified" : "Payment Pending"}</span>
@@ -1350,20 +1460,18 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
       {buyerApprovalPopup && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
           <div
-            className={`w-full ${
-              buyerApprovalPopup.mode === "confirm" && buyerApprovalPopup.action === "CREATE_NEW"
+            className={`w-full ${buyerApprovalPopup.mode === "confirm" && buyerApprovalPopup.action === "CREATE_NEW"
                 ? "max-w-lg text-left"
                 : "max-w-md text-center"
-            } rounded-2xl bg-white border border-gray-200 shadow-2xl p-6 space-y-4 my-auto animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto`}
+              } rounded-2xl bg-white border border-gray-200 shadow-2xl p-6 space-y-4 my-auto animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto`}
           >
             <div
-              className={`w-12 h-12 rounded-full mx-auto flex items-center justify-center ${
-                buyerApprovalPopup.mode === "error"
+              className={`w-12 h-12 rounded-full mx-auto flex items-center justify-center ${buyerApprovalPopup.mode === "error"
                   ? "bg-red-100 text-red-600"
                   : buyerApprovalPopup.action === "REJECT" && buyerApprovalPopup.mode === "confirm"
                     ? "bg-amber-100 text-amber-700"
                     : "bg-emerald-100 text-[#174B35]"
-              }`}
+                }`}
             >
               {buyerApprovalPopup.mode === "error" ? (
                 <AlertCircle className="w-6 h-6" />
@@ -1550,11 +1658,10 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                     type="button"
                     disabled={Boolean(resolvingBuyerOtherId)}
                     onClick={() => handleResolveBuyerOther(buyerApprovalPopup)}
-                    className={`px-5 py-2 rounded-xl text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer disabled:opacity-60 ${
-                      buyerApprovalPopup.action === "REJECT"
+                    className={`px-5 py-2 rounded-xl text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer disabled:opacity-60 ${buyerApprovalPopup.action === "REJECT"
                         ? "bg-red-600 hover:bg-red-700"
                         : "bg-[#174B35] hover:bg-[#103A29]"
-                    }`}
+                      }`}
                   >
                     {resolvingBuyerOtherId
                       ? "Saving..."

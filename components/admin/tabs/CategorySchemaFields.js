@@ -382,7 +382,7 @@ export function OnboardingSchemaBuilder({ role = "seller", fields = [], setField
                     const val = e.target.value;
                     setFields((prev) => prev.map((f, i) => (i === idx ? { ...f, label: val } : f)));
                   }}
-                  className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                  className="col-span-12 sm:col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
                 />
                 <select
                   value={field.type}
@@ -390,7 +390,7 @@ export function OnboardingSchemaBuilder({ role = "seller", fields = [], setField
                     const val = e.target.value;
                     setFields((prev) => prev.map((f, i) => (i === idx ? { ...f, type: val } : f)));
                   }}
-                  className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                  className="col-span-6 sm:col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
                 >
                   <option value="text">Text</option>
                   <option value="yesno">Yes / No</option>
@@ -399,7 +399,7 @@ export function OnboardingSchemaBuilder({ role = "seller", fields = [], setField
                   <option value="date">Date</option>
                   <option value="textarea">Long Text</option>
                 </select>
-                <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
+                <label className="col-span-4 sm:col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(field.required)}
@@ -415,7 +415,7 @@ export function OnboardingSchemaBuilder({ role = "seller", fields = [], setField
                 <button
                   type="button"
                   onClick={() => setFields((prev) => prev.filter((_, i) => i !== idx))}
-                  className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
+                  className="col-span-2 sm:col-span-1 flex justify-end text-rose-500 hover:text-rose-700 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -524,7 +524,7 @@ export function FormSchemaBuilder({ fields = [], setFields, emptyHint }) {
                       prev.map((f, i) => (i === idx ? { ...f, label: val } : f))
                     );
                   }}
-                  className="col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                  className="col-span-12 sm:col-span-5 px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
                 />
                 <select
                   value={field.type}
@@ -534,7 +534,7 @@ export function FormSchemaBuilder({ fields = [], setFields, emptyHint }) {
                       prev.map((f, i) => (i === idx ? { ...f, type: val } : f))
                     );
                   }}
-                  className="col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                  className="col-span-6 sm:col-span-4 px-2 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
                 >
                   <option value="text">Text</option>
                   <option value="number">Number</option>
@@ -542,7 +542,7 @@ export function FormSchemaBuilder({ fields = [], setFields, emptyHint }) {
                   <option value="textarea">Textarea</option>
                   <option value="date">Date</option>
                 </select>
-                <label className="col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
+                <label className="col-span-4 sm:col-span-2 flex items-center gap-1 text-[11px] font-semibold text-gray-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(field.required)}

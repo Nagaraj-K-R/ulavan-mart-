@@ -469,13 +469,13 @@ export default function HeroBannersTab({ onNotify }) {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
+      <div className="bg-white rounded-2xl border border-gray-200 p-3.5 sm:p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-lg font-extrabold text-gray-900">
+            <h2 className="text-base sm:text-lg font-extrabold text-gray-900">
               {form.id ? "Edit Hero Banner Slide" : "Add Extra Hero Banner Slide (4th+ Slide)"}
             </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
               Appears automatically after the 3 default slides in the Buyer Home Hero Carousel. Supports background image + side Image / GIF / auto-playing Video.
             </p>
           </div>
@@ -492,7 +492,7 @@ export default function HeroBannersTab({ onNotify }) {
 
         {/* Live Preview */}
         <div
-          className="relative overflow-hidden rounded-2xl border border-gray-200 mb-5 min-h-[210px] flex items-center justify-between gap-6 px-8 py-5"
+          className="relative overflow-hidden rounded-2xl border border-gray-200 mb-5 min-h-[210px] flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6 px-4 sm:px-8 py-5"
           style={{
             background: form.bgImageUrl && !isVideoUrl(form.bgImageUrl)
               ? `url("${form.bgImageUrl}") center/cover no-repeat`
@@ -510,7 +510,7 @@ export default function HeroBannersTab({ onNotify }) {
             />
           )}
           <div
-            className={`relative z-10 flex-1 flex flex-col justify-center px-2 ${
+            className={`relative z-10 w-full sm:flex-1 flex flex-col justify-center px-1 sm:px-2 ${
               form.textAlign === "left"
                 ? "text-left items-start"
                 : form.textAlign === "right"
@@ -519,27 +519,27 @@ export default function HeroBannersTab({ onNotify }) {
             }`}
           >
             <div
-              className="text-2xl sm:text-3xl font-black tracking-tight drop-shadow-sm"
+              className="text-xl sm:text-3xl font-black tracking-tight drop-shadow-sm break-words"
               style={{ color: form.textColor || "#FFFFFF" }}
             >
               {form.title || "MERRY CHRISTMAS"}
             </div>
             <div
-              className="text-sm mt-1.5 opacity-95 font-medium drop-shadow-xs"
+              className="text-xs sm:text-sm mt-1.5 opacity-95 font-medium drop-shadow-xs"
               style={{ color: form.textColor || "#FFFFFF" }}
             >
               {form.subtitle || "winter harvest from 85+ Verified FPOs"}
             </div>
             <button
               type="button"
-              className="mt-4 px-5 py-2 rounded-xl bg-white text-gray-900 text-xs font-bold shadow-sm"
+              className="mt-3.5 sm:mt-4 px-4 sm:px-5 py-2 rounded-xl bg-white text-gray-900 text-xs font-bold shadow-sm"
             >
               {form.ctaText || "Christmas Store →"}
             </button>
           </div>
 
           {form.sideMediaUrl ? (
-            <div className="relative z-10 w-[180px] sm:w-[230px] h-[160px] rounded-xl overflow-hidden bg-white/10 backdrop-blur-xs flex items-center justify-center shrink-0">
+            <div className="relative z-10 w-full sm:w-[180px] md:w-[230px] h-[140px] sm:h-[160px] rounded-xl overflow-hidden bg-white/10 backdrop-blur-xs flex items-center justify-center shrink-0">
               {form.sideMediaType === "video" ? (
                 <video
                   src={form.sideMediaUrl}
@@ -558,7 +558,7 @@ export default function HeroBannersTab({ onNotify }) {
               )}
             </div>
           ) : (
-            <div className="relative z-10 w-[180px] h-[150px] rounded-xl border-2 border-dashed border-white/40 flex flex-col items-center justify-center text-white/80 text-xs text-center p-3 shrink-0">
+            <div className="relative z-10 w-full sm:w-[180px] h-[120px] sm:h-[150px] rounded-xl border-2 border-dashed border-white/40 flex flex-col items-center justify-center text-white/80 text-xs text-center p-3 shrink-0">
               <Film className="w-6 h-6 mb-1" />
               Side Image / GIF / Video Preview
             </div>
@@ -606,7 +606,7 @@ export default function HeroBannersTab({ onNotify }) {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-gray-700 mb-1">
                 Filter Category (Optional)
@@ -669,7 +669,7 @@ export default function HeroBannersTab({ onNotify }) {
 
           {/* Background Media (Back Side - Image / GIF / Video) */}
           <div className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                 <ImageIcon className="w-4 h-4 text-emerald-700" />
                 1. Background Media (Image / GIF / Video)
@@ -696,7 +696,7 @@ export default function HeroBannersTab({ onNotify }) {
 
           {/* Right Side Media (Image / GIF / Video) */}
           <div className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                 <Film className="w-4 h-4 text-emerald-700" />
                 2. Right Side Media (Image / GIF / Video)
@@ -712,18 +712,18 @@ export default function HeroBannersTab({ onNotify }) {
                 />
               </label>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 value={form.sideMediaUrl}
                 onChange={(e) => setForm({ ...form, sideMediaUrl: e.target.value })}
                 placeholder="Or paste Image / GIF / Video URL"
-                className="flex-1 px-3 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
+                className="w-full sm:flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
               />
               <select
                 value={form.sideMediaType}
                 onChange={(e) => setForm({ ...form, sideMediaType: e.target.value })}
-                className="px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs bg-white font-semibold"
+                className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs bg-white font-semibold shrink-0"
               >
                 <option value="image">Image</option>
                 <option value="gif">GIF</option>
@@ -746,7 +746,7 @@ export default function HeroBannersTab({ onNotify }) {
             <button
               type="submit"
               disabled={saving || uploadingBg || uploadingSide}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#133C26] text-white text-sm font-bold hover:bg-[#1b5235] disabled:opacity-60 cursor-pointer"
+              className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#133C26] text-white text-sm font-bold hover:bg-[#1b5235] disabled:opacity-60 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{saving ? "Saving..." : form.id ? "Update Banner" : "Save & Publish Banner"}</span>
@@ -756,7 +756,7 @@ export default function HeroBannersTab({ onNotify }) {
       </div>
 
       {/* Unified Hero Banner Slides (Default 1-3 + Custom Published Banners) */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
+      <div className="bg-white rounded-2xl border border-gray-200 p-3.5 sm:p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h3 className="text-base font-extrabold text-gray-900">
@@ -826,10 +826,10 @@ export default function HeroBannersTab({ onNotify }) {
                 const isEditing = editingDefaultSlot === meta.slot;
                 return (
                   <div key={item.key} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-                    <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        {orderBadge}
-                        <div className="w-24 h-14 rounded-lg overflow-hidden bg-gray-900 border border-gray-200 shrink-0">
+                    <div className="p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                        <div className="hidden sm:block">{orderBadge}</div>
+                        <div className="w-20 h-14 sm:w-24 sm:h-14 rounded-lg overflow-hidden bg-gray-900 border border-gray-200 shrink-0">
                           {isVid ? (
                             <video src={mediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
                           ) : (
@@ -857,7 +857,9 @@ export default function HeroBannersTab({ onNotify }) {
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap pt-2.5 border-t border-gray-100 lg:border-t-0 lg:pt-0 shrink-0">
+                        <div className="sm:hidden">{orderBadge}</div>
+                        <div className="flex items-center gap-2 flex-wrap">
                         <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-bold cursor-pointer hover:bg-gray-50">
                           <Upload className="w-3.5 h-3.5" />
                           <span>{uploadingSlot === meta.slot ? "Uploading..." : "Upload"}</span>
@@ -890,6 +892,7 @@ export default function HeroBannersTab({ onNotify }) {
                             <span>Reset</span>
                           </button>
                         )}
+                        </div>
                       </div>
                     </div>
 
@@ -977,11 +980,11 @@ export default function HeroBannersTab({ onNotify }) {
               const isThumbVid = isVideoUrl(thumbUrl);
               return (
                 <div key={item.key} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-                  <div className="p-3.5 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      {orderBadge}
+                  <div className="p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                      <div className="hidden sm:block">{orderBadge}</div>
                       <div
-                        className="w-24 h-14 rounded-lg overflow-hidden border border-gray-200 shrink-0 relative flex items-center justify-center"
+                        className="w-20 h-14 sm:w-24 sm:h-14 rounded-lg overflow-hidden border border-gray-200 shrink-0 relative flex items-center justify-center"
                         style={{
                           background: thumbUrl && !isThumbVid
                             ? `url("${thumbUrl}") center/cover no-repeat`
@@ -1018,7 +1021,9 @@ export default function HeroBannersTab({ onNotify }) {
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap pt-2.5 border-t border-gray-100 lg:border-t-0 lg:pt-0 shrink-0">
+                      <div className="sm:hidden">{orderBadge}</div>
+                      <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={() => handleToggleActive(b)}
@@ -1052,6 +1057,7 @@ export default function HeroBannersTab({ onNotify }) {
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Delete</span>
                       </button>
+                      </div>
                     </div>
                   </div>
                 </div>

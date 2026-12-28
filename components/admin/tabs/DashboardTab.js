@@ -108,14 +108,14 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => {
               if (onNavigateTab) onNavigateTab("sellers");
               if (onNotify) onNotify("Navigated to Sellers review");
             }}
-            className="px-4 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
+            className="flex-1 sm:flex-none justify-center px-4 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
           >
             <span>Review Sellers</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -126,7 +126,7 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
               if (onNavigateTab) onNavigateTab("products");
               if (onNotify) onNotify("Navigated to Products review");
             }}
-            className="px-4 py-2 rounded-xl bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 text-xs font-bold transition-all shadow-2xs cursor-pointer"
+            className="flex-1 sm:flex-none justify-center px-4 py-2 rounded-xl bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 text-xs font-bold transition-all shadow-2xs cursor-pointer"
           >
             Review Products
           </button>
@@ -134,14 +134,16 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
       </div>
 
       {/* Top 5 Metric Cards with Mini Sparklines */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-        {topCards.map((card) => {
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+        {topCards.map((card, idx) => {
           const Icon = card.icon;
           return (
             <div
               key={card.label}
               onClick={() => navigate(card.tab, card.label)}
-              className="group p-4 rounded-2xl bg-white border border-gray-200/80 shadow-2xs hover:border-[#1D7A47]/50 hover:shadow-sm transition-all flex flex-col justify-between cursor-pointer"
+              className={`group p-3.5 sm:p-4 rounded-2xl bg-white border border-gray-200/80 shadow-2xs hover:border-[#1D7A47]/50 hover:shadow-sm transition-all flex flex-col justify-between cursor-pointer ${
+                idx === topCards.length - 1 ? "col-span-2 sm:col-span-1" : ""
+              }`}
             >
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-xs font-bold text-gray-700 group-hover:text-[#174B35] transition-colors truncate">
@@ -301,9 +303,9 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
             Subscription &amp; Payment Breakdown
           </h4>
 
-          <div className="grid grid-cols-12 gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-3 items-end">
             {/* Stacked Bar Graphic */}
-            <div className="col-span-5 flex items-end justify-center gap-2.5 h-32 pb-1">
+            <div className="sm:col-span-5 flex items-end justify-center gap-2.5 h-28 sm:h-32 pb-1">
               <div className="w-5 flex flex-col gap-1">
                 <div className="h-5 rounded-sm bg-[#65B741]" />
                 <div className="h-10 rounded-sm bg-[#174B35]" />
@@ -322,7 +324,7 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
             </div>
 
             {/* Breakdown Metrics */}
-            <div className="col-span-7 space-y-2.5">
+            <div className="sm:col-span-7 space-y-2.5">
               <div
                 onClick={() => navigate("payments", "Total Payments")}
                 className="cursor-pointer group"

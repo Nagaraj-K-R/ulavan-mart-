@@ -642,9 +642,190 @@ export default function CategoriesTab({ onNotify }) {
             </div>
           </div>
 
-          {/* Categories Table View */}
-          <div className="w-full">
-            <table className="w-full table-fixed text-left border-collapse">
+          {/* Categories Mobile Card List */}
+          <div className="md:hidden p-3 space-y-2.5 bg-[#F8FAF7]/70">
+            {filteredCategories.length === 0 ? (
+              <div className="p-8 text-center text-xs text-gray-500 bg-white rounded-2xl border border-gray-200/80">
+                No categories found matching &quot;{searchTerm}&quot;.
+              </div>
+            ) : (
+              filteredCategories.map((cat, idx) => {
+                const isActive = cat.status === "Active";
+                const requiresBiz = cat.requiresBusinessName !== false;
+                const docEntries = activeRole === "seller" ? toEditableDocEntries(cat.requiredDocuments) : [];
+                const kgVal = cat.maxKg ?? cat.max_kg ?? null;
+
+                return (
+                  <div
+                    key={cat.id}
+                    className="bg-white rounded-2xl border border-gray-200/85 p-3.5 shadow-2xs space-y-2.5"
+                  >
+                    {/* Header: Icon, Name & Status */}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0 overflow-hidden">
+                          {cat.imageUrl ? (
+                            <img
+                              src={cat.imageUrl}
+                              alt={cat.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Layers className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-gray-900 truncate">{cat.name}</div>
+                          {cat.description && (
+                            <div className="text-[11px] text-gray-500 truncate">{cat.description}</div>
+                          )}
+                          {activeRole === "seller" && Array.isArray(cat.formSchema) && cat.formSchema.length > 0 && (
+                            <span className="text-[10px] font-semibold text-[#174B35]">
+                              {cat.formSchema.length} product {cat.formSchema.length === 1 ? "field" : "fields"}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <span
+                        className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          isActive
+                            ? "bg-[#E2F5EA] text-[#1D7A47]"
+                            : "bg-gray-100 text-gray-500"
+                        }`}
+                      >
+                        {cat.status}
+                      </span>
+                    </div>
+
+                    {/* Buyer Registration Type & Max Kg */}
+                    {activeRole === "buyer" && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                            requiresBiz
+                              ? "bg-[#E3EDFA] text-[#2F66B0] border border-[#CCDCF4]"
+                              : "bg-[#F3F4F6] text-[#4B5563] border border-[#E5E7EB]"
+                          }`}
+                        >
+                          {requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#174B35] border border-emerald-200 text-[10.5px] font-bold">
+                          {kgVal && Number(kgVal) > 0 ? `Max: ${kgVal} kg` : "Max: Unlimited"}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Subcategories */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {cat.subcategories && cat.subcategories.length > 0 ? (
+                        cat.subcategories.map((sub, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F5F6F2] border border-[#E5E6DC] text-[#4E5A36]"
+                          >
+                            {sub}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-[11px] text-gray-400 italic">No subcategories defined</span>
+                      )}
+                    </div>
+
+                    {/* Seller Docs + Buyer Home Toggle */}
+                    {activeRole === "seller" && (
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                        <div className="flex flex-wrap gap-1">
+                          {docEntries.length > 0 ? (
+                            docEntries.map((doc) => (
+                              <span
+                                key={doc.type}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                  doc.required
+                                    ? "bg-[#E8F5ED] text-[#1D7A47] border-[#CBEAD7]"
+                                    : "bg-gray-100 text-gray-600 border-gray-200"
+                                }`}
+                              >
+                                <span>{doc.type}</span>
+                                <span className="opacity-70 text-[9px] uppercase">
+                                  {doc.required ? "Req" : "Opt"}
+                                </span>
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[11px] text-gray-400 italic">No documents</span>
+                          )}
+                        </div>
+
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-lg bg-gray-50 border border-gray-200/80">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(cat.showOnBuyerHome)}
+                            onChange={() => handleToggleBuyerHome(cat)}
+                            className="w-3.5 h-3.5 accent-[#174B35] rounded cursor-pointer"
+                          />
+                          <span className={`text-[11px] font-bold ${cat.showOnBuyerHome ? "text-[#174B35]" : "text-gray-400"}`}>
+                            Buyer Home: {cat.showOnBuyerHome ? "Show" : "Hide"}
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    {/* Actions Row */}
+                    <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(cat)}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Edit2 className="w-3 h-3 text-gray-500" />
+                          <span>Edit</span>
+                        </button>
+
+                        <div className="inline-flex rounded-lg border border-gray-200 bg-white overflow-hidden">
+                          <button
+                            type="button"
+                            title="Move Up"
+                            disabled={idx === 0}
+                            onClick={() => handleReorder(cat.id, "up")}
+                            className="p-1.5 hover:bg-gray-50 text-gray-600 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Move Down"
+                            disabled={idx === filteredCategories.length - 1}
+                            onClick={() => handleReorder(cat.id, "down")}
+                            className="p-1.5 hover:bg-gray-50 text-gray-600 border-l border-gray-200 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggle(cat.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
+                            : "bg-[#E2F5EA] hover:bg-emerald-100 text-[#1D7A47] border-[#CBEAD7]"
+                        }`}
+                      >
+                        {isActive ? "Deactivate" : "Activate"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Categories Table View (Desktop) */}
+          <div className="hidden md:block w-full overflow-x-auto">
+            <table className="w-full min-w-[780px] table-fixed text-left border-collapse">
               <thead>
                 <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
                   <th className={`py-3.5 pl-4 pr-2 ${activeRole === "buyer" ? "w-[18%]" : "w-[20%]"}`}>Category</th>
@@ -885,44 +1066,44 @@ export default function CategoriesTab({ onNotify }) {
       {/* MODAL 1: CREATE NEW CATEGORY                              */}
       {/* ======================================================== */}
       {showAddCatModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-5 bg-black/60 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
-          <div className="relative bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 duration-200 my-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-black/60 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="relative bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 duration-200">
             {/* Top Green Accent Ribbon */}
-            <div className="h-2 w-full bg-gradient-to-r from-[#174B35] via-emerald-500 to-[#174B35]" />
+            <div className="h-1.5 sm:h-2 w-full bg-gradient-to-r from-[#174B35] via-emerald-500 to-[#174B35] shrink-0" />
 
-            <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-[#174B35] shadow-xs">
-                  <Layers className="w-5 h-5" />
+            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-gray-100 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-[#174B35] shadow-xs shrink-0">
+                  <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-gray-900 tracking-tight flex items-center gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-black text-gray-900 tracking-tight flex items-center flex-wrap gap-1.5 sm:gap-2">
                     <span>Create New Category</span>
                     <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-[#174B35]">
                       Taxonomy
                     </span>
                   </h3>
-                  <p className="text-xs text-gray-500 font-medium">
-                    Adds a new category directly to Onboarding Forms &amp; Marketplace
+                  <p className="text-[11px] sm:text-xs text-gray-500 font-medium truncate">
+                    Adds a new category to Onboarding Forms &amp; Marketplace
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddCatModal(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-900 flex items-center justify-center transition-all cursor-pointer"
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-900 flex items-center justify-center transition-all cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateCategory} className="p-6 space-y-4.5 text-xs max-h-[78vh] overflow-y-auto">
+            <form onSubmit={handleCreateCategory} className="p-4 sm:p-6 space-y-3.5 sm:space-y-4 text-xs overflow-y-auto flex-1">
               {/* Target Role Selector */}
-              <div>
-                <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-gray-50/70 border border-gray-200/80">
+                <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-2">
                   Target Onboarding Form <span className="text-rose-500">*</span>
                 </label>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -934,13 +1115,13 @@ export default function CategoriesTab({ onNotify }) {
                         ]);
                       }
                     }}
-                    className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${newCatRole === "seller"
+                    className={`py-2 px-2.5 sm:px-3 rounded-xl font-bold flex items-center justify-center gap-1.5 border text-[11.5px] sm:text-xs transition-all cursor-pointer ${newCatRole === "seller"
                       ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
                       : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
                       }`}
                   >
-                    <Store className="w-4 h-4" />
-                    <span>Seller Category</span>
+                    <Store className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="truncate">Seller Category</span>
                   </button>
                   <button
                     type="button"
@@ -950,18 +1131,19 @@ export default function CategoriesTab({ onNotify }) {
                       setNewCatDocs(newCatRole === "seller" ? [{ type: "ID_PROOF", required: true }] : []);
                       setNewCatRequiresBusinessName(true);
                     }}
-                    className={`py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border text-xs transition-all cursor-pointer ${newCatRole === "buyer"
+                    className={`py-2 px-2.5 sm:px-3 rounded-xl font-bold flex items-center justify-center gap-1.5 border text-[11.5px] sm:text-xs transition-all cursor-pointer ${newCatRole === "buyer"
                       ? "bg-[#174B35] text-white border-[#174B35] shadow-sm"
                       : "bg-white hover:bg-gray-50 text-gray-700 border-gray-200"
                       }`}
                   >
-                    <Users className="w-4 h-4" />
-                    <span>Buyer Category</span>
+                    <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="truncate">Buyer Category</span>
                   </button>
                 </div>
               </div>
 
-              {/* Category Name */}
+              {/* Category Name & Description Card */}
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-gray-50/70 border border-gray-200/80 space-y-3">
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">
                   Category Name <span className="text-rose-500">*</span>
@@ -996,6 +1178,7 @@ export default function CategoriesTab({ onNotify }) {
                   onChange={(e) => setNewCatDescription(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-xs bg-white border border-gray-300 hover:border-gray-400 rounded-xl text-gray-900 font-medium placeholder:text-gray-400 placeholder:font-normal focus:bg-white focus:outline-none focus:border-[#174B35] focus:ring-4 focus:ring-emerald-600/10 transition-all shadow-2xs leading-relaxed"
                 />
+              </div>
               </div>
 
               {/* Business / Organization Name Toggle + Max Quantity (kg) (Buyer only) */}
@@ -1101,7 +1284,7 @@ export default function CategoriesTab({ onNotify }) {
               )}
 
               {/* Form Buttons */}
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 pt-3 border-t border-gray-100">
                 <button
                   type="button"
                   disabled={creatingCat}
@@ -1109,14 +1292,14 @@ export default function CategoriesTab({ onNotify }) {
                     setCreateError("");
                     setShowAddCatModal(false);
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creatingCat}
-                  className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{creatingCat ? "Saving to Database..." : "Create Category"}</span>
@@ -1249,33 +1432,34 @@ export default function CategoriesTab({ onNotify }) {
       {/* MODAL 3: EDIT CATEGORY                                    */}
       {/* ======================================================== */}
       {showEditCatModal && editingCategory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-5 bg-black/60 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
-          <div className="relative bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 duration-200 my-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 bg-black/60 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="relative bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 duration-200">
             {/* Top Green Accent Ribbon */}
-            <div className="h-2 w-full bg-gradient-to-r from-[#174B35] via-emerald-500 to-[#174B35]" />
+            <div className="h-1.5 sm:h-2 w-full bg-gradient-to-r from-[#174B35] via-emerald-500 to-[#174B35] shrink-0" />
 
-            <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-[#174B35] shadow-xs">
-                  <Edit2 className="w-5 h-5" />
+            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-gray-100 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-[#174B35] shadow-xs shrink-0">
+                  <Edit2 className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-base sm:text-lg font-black text-gray-900 tracking-tight">Edit Category</h3>
-                  <p className="text-xs text-gray-500 font-medium">
-                    Update taxonomy and subcategories for &quot;{editingCategory.name}&quot;
+                  <p className="text-[11px] sm:text-xs text-gray-500 font-medium truncate">
+                    Update taxonomy &amp; fields for &quot;{editingCategory.name}&quot;
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowEditCatModal(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-900 flex items-center justify-center transition-all cursor-pointer"
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 hover:text-gray-900 flex items-center justify-center transition-all cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="p-6 space-y-4 text-xs max-h-[78vh] overflow-y-auto">
+            <form onSubmit={handleSaveEdit} className="p-4 sm:p-6 space-y-3.5 sm:space-y-4 text-xs overflow-y-auto flex-1">
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-gray-50/70 border border-gray-200/80 space-y-3">
               <div>
                 <label className="block text-[11px] font-bold text-gray-800 tracking-wide uppercase mb-1.5">Category Name</label>
                 <input
@@ -1302,6 +1486,7 @@ export default function CategoriesTab({ onNotify }) {
                   }
                   className="w-full px-3.5 py-2.5 text-xs bg-white border border-gray-300 hover:border-gray-400 rounded-xl text-gray-900 font-medium placeholder:text-gray-400 placeholder:font-normal focus:bg-white focus:outline-none focus:border-[#174B35] focus:ring-4 focus:ring-emerald-600/10 transition-all shadow-2xs leading-relaxed"
                 />
+              </div>
               </div>
 
               {/* Category Image (Seller only - shown on Buyer Side Display) */}
@@ -1433,19 +1618,19 @@ export default function CategoriesTab({ onNotify }) {
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 pt-3 border-t border-gray-100">
                 <button
                   type="button"
                   disabled={savingEditCat}
                   onClick={() => setShowEditCatModal(false)}
-                  className="px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer disabled:opacity-50"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingEditCat}
-                  className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold shadow-md hover:shadow-emerald-950/20 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
                   <span>{savingEditCat ? "Saving..." : "Save Changes"}</span>

@@ -103,8 +103,31 @@ export default function AuditLogTab({ logs = [], onNotify }) {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+          <>
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-gray-100">
+              {filteredLogs.map((log) => (
+                <div key={log.id} className="p-4 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#E8F0E3] text-[#174B35] border border-[#729B59]/30">
+                      {log.action}
+                    </span>
+                    <span className="text-[11px] text-gray-500 whitespace-nowrap">{log.date}</span>
+                  </div>
+                  <p className="text-gray-700 font-medium leading-relaxed">{log.details}</p>
+                  <div className="flex items-center justify-between text-[11px] text-gray-500 pt-0.5">
+                    <span className="inline-flex items-center gap-1 font-semibold text-gray-700">
+                      <User className="w-3 h-3 text-[#174B35]" />
+                      {log.admin}
+                    </span>
+                    <span className="font-mono text-[10px] text-gray-400">{log.id}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-gray-50/80 border-b border-gray-200/80 text-gray-500 font-bold uppercase tracking-wider text-[11px]">
                   <th className="py-3.5 pl-6 pr-4 w-[20%]">Timestamp</th>
@@ -139,6 +162,7 @@ export default function AuditLogTab({ logs = [], onNotify }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         <div className="p-3.5 bg-gray-50/80 border-t border-gray-100 text-[11px] text-gray-500 flex items-center justify-between px-6">

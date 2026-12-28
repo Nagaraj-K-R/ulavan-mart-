@@ -713,8 +713,8 @@ export default function ProductsTab({
               })}
             </div>
           ) : (
-            <div className="w-full">
-              <table className="w-full table-fixed text-left border-collapse">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full min-w-[820px] table-fixed text-left border-collapse">
                 <thead>
                   <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
                     <th className="py-3.5 pl-4 pr-2 w-[8%]">ID</th>

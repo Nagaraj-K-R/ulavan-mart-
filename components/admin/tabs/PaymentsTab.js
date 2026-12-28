@@ -142,8 +142,46 @@ export default function PaymentsTab({ transactions = [], onNotify }) {
             </p>
           </div>
         ) : (
-          <div className="w-full">
-            <table className="w-full table-fixed text-left border-collapse">
+          <>
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-gray-100">
+              {filteredTransactions.map((txn) => (
+                <div key={txn.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-gray-900 truncate">{txn.user}</div>
+                      <div className="text-[11px] font-mono text-gray-500 truncate mt-0.5">{txn.id}</div>
+                    </div>
+                    <span className="text-sm font-extrabold text-[#1B5E3A] whitespace-nowrap shrink-0">
+                      {txn.amount}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F5F6F2] text-[#4E5A36] border border-[#E5E6DC]">
+                        {txn.type || "Membership"}
+                      </span>
+                      <span className="text-[11px] text-gray-600 truncate max-w-[180px]">{txn.plan}</span>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                        txn.status === "Success"
+                          ? "bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]"
+                          : txn.status === "Pending"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : "bg-rose-50 text-rose-700 border border-rose-200"
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                      <span>{txn.status || "Success"}</span>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[720px] table-fixed text-left border-collapse">
               <thead>
                 <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
                   <th className="py-3.5 pl-5 pr-2 w-[18%]">Txn ID</th>
@@ -199,6 +237,7 @@ export default function PaymentsTab({ transactions = [], onNotify }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         <div className="py-3.5 px-5 bg-white border-t border-gray-100 text-xs text-gray-500 flex items-center justify-between flex-wrap gap-2">

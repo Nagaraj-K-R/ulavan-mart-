@@ -189,17 +189,17 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
   const botOn = Boolean(settings.autoApprovalBotEnabled);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-150">
-      <div className="bg-white p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-[#174B35] shadow-xs">
-            <Settings className="w-5 h-5" />
+    <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-150">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex items-center justify-between">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-[#174B35] shadow-xs shrink-0">
+            <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm sm:text-base font-black text-gray-900">
               Platform Governance &amp; Security Settings
             </h3>
-            <p className="text-xs text-gray-500 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
               Control platform verification policies, Unattended Auto-Approval Bot, and administrative access
             </p>
           </div>
@@ -207,8 +207,8 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
       </div>
 
       {/* Admin Account & Change Password */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-6 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200/90 shadow-2xs p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5">
             <User className="w-5 h-5 text-[#174B35]" />
             <h4 className="text-sm sm:text-base font-black text-gray-900">Admin Account</h4>
@@ -229,7 +229,7 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
           </div>
         </div>
 
-        <form onSubmit={handleChangePassword} className="bg-white rounded-3xl border border-gray-200/90 shadow-2xs p-6 space-y-4">
+        <form onSubmit={handleChangePassword} className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200/90 shadow-2xs p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5">
             <Lock className="w-5 h-5 text-[#174B35]" />
             <h4 className="text-sm sm:text-base font-black text-gray-900">Change Password</h4>
@@ -445,16 +445,16 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
           </div>
         </div>
 
-        <div className="pt-4 border-t border-gray-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-2">
             <input
               type="checkbox"
               id="requirePatta"
               checked={settings.requirePattaVerification}
               onChange={(e) => setSettings({ ...settings, requirePattaVerification: e.target.checked })}
-              className="rounded text-[#174B35] focus:ring-[#174B35] cursor-pointer"
+              className="rounded text-[#174B35] focus:ring-[#174B35] cursor-pointer mt-0.5 sm:mt-0 shrink-0"
             />
-            <label htmlFor="requirePatta" className="text-xs font-bold text-gray-700 cursor-pointer">
+            <label htmlFor="requirePatta" className="text-xs font-bold text-gray-700 cursor-pointer leading-snug">
               Enforce mandatory Patta / Chitta document review before cultivator activation
             </label>
           </div>
@@ -462,7 +462,7 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
           <button
             type="submit"
             disabled={saving}
-            className="px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
           >
             <Check className="w-4 h-4" />
             <span>{saving ? "Saving..." : "Save Settings"}</span>

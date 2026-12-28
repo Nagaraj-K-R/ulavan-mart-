@@ -21,11 +21,11 @@ export default function AdminHeader({
             <Menu className="w-5 h-5" />
           </button>
 
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900 tracking-tight flex items-center gap-2">
-              <span>{activeTitle}</span>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-gray-900 tracking-tight flex items-center flex-wrap gap-1.5 sm:gap-2">
+              <span className="truncate">{activeTitle}</span>
               {pendingCount > 0 && activeTitle === "Dashboard" && (
-                <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-full animate-pulse">
+                <span className="text-[10px] sm:text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-full animate-pulse whitespace-nowrap">
                   {pendingCount} Pending Reviews
                 </span>
               )}

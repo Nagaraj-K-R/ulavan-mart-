@@ -399,48 +399,48 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
   return (
     <div className="space-y-5 animate-in fade-in duration-150">
       {/* Top KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <Store className="w-5 h-5" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <Store className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Total Sellers</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{totalSellersCount}</div>
-            <div className="text-[11px] text-gray-400">Active &amp; registered</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Total Sellers</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{totalSellersCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">Active &amp; registered</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Approved</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{approvedCount}</div>
-            <div className="text-[11px] text-gray-400">{approvedPct}% verified</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Approved</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{approvedCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">{approvedPct}% verified</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 text-sky-600 flex items-center justify-center shrink-0">
-            <Clock className="w-5 h-5" />
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-sky-50 border border-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">In Review</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{inReviewCount}</div>
-            <div className="text-[11px] text-gray-400">Requires review</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">In Review</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{inReviewCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">Requires review</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-gray-50 border border-gray-200/80 text-gray-600 flex items-center justify-center shrink-0">
-            <CreditCard className="w-5 h-5" />
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gray-50 border border-gray-200/80 text-gray-600 flex items-center justify-center shrink-0">
+            <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Pending Payment</div>
-            <div className="text-2xl font-extrabold text-gray-900 leading-tight">{pendingPaymentCount}</div>
-            <div className="text-[11px] text-gray-400">Awaiting clearance</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Pending Payment</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{pendingPaymentCount}</div>
+            <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">Awaiting clearance</div>
           </div>
         </div>
       </div>
@@ -536,8 +536,174 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
           </div>
         ) : (
           <>
-            <div className="w-full">
-              <table className="w-full table-fixed text-left border-collapse">
+            {/* Mobile Quick Status Pills */}
+            <div className="md:hidden flex items-center gap-2 px-3.5 py-2.5 bg-white border-b border-gray-100 overflow-x-auto">
+              {[
+                { key: "All", label: `All ${sellers.length}` },
+                { key: "Pending Review", label: `In review ${inReviewCount}` },
+                { key: "Approved", label: `Approved ${approvedCount}` },
+              ].map((pill) => {
+                const active = statusFilter === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(pill.key);
+                      setCurrentPage(1);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? "bg-[#B2F73E] text-[#142D1B] shadow-2xs"
+                        : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="md:hidden p-3 space-y-2.5 bg-[#F8FAF7]/70">
+              {paginatedSellers.map((seller) => {
+                const isApproved = seller.status === "Approved";
+                const isDetailsRequired = seller.status === "Details Required";
+                const isReview = seller.status === "Pending Review";
+                const isRejectedOrSuspended = seller.status === "Rejected" || seller.status === "Suspended";
+                const statusBadgeLabel = isApproved
+                  ? "Approved"
+                  : isDetailsRequired
+                    ? "Details required"
+                    : isReview
+                      ? "In review"
+                      : isRejectedOrSuspended
+                        ? seller.status
+                        : "Pending";
+                const attempts = Array.isArray(seller.paymentAttempts) ? seller.paymentAttempts : [];
+                const failedCount = attempts.filter((a) => String(a.status || "").toUpperCase() === "FAILED").length;
+                const isPaid = Boolean(seller.sellerPaid || seller.isPaid);
+                const paidAmt = seller.amount || seller.payment?.amount;
+                const onboardingStep = isPaid ? 3 : isApproved ? 2 : 1;
+                const barWidthPct = Math.round((onboardingStep / 3) * 100);
+                const metaParts = [
+                  seller.username || seller.contactName || null,
+                  seller.district || null,
+                  seller.sellerType || null,
+                  seller.categoryRequest?.status === "PENDING" ? "Other (category request)" : null,
+                ].filter(Boolean);
+
+                return (
+                  <div
+                    key={seller.id}
+                    onClick={() => openSellerDossier(seller)}
+                    className="bg-white rounded-2xl border border-gray-200/85 p-3.5 shadow-2xs space-y-2.5 hover:border-emerald-200 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-gray-900 truncate">{seller.businessName}</div>
+                        <div className="text-[11.5px] text-gray-500 truncate mt-0.5">
+                          {metaParts.join(" · ") || "—"}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          isApproved
+                            ? "bg-[#E2F5EA] text-[#1D7A47]"
+                            : isDetailsRequired
+                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                              : isReview
+                                ? "bg-[#E3EDFA] text-[#2F66B0]"
+                                : isRejectedOrSuspended
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-gray-100 text-gray-600"
+                        }`}
+                      >
+                        {statusBadgeLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPaymentModalSeller(seller);
+                        }}
+                        className={`text-xs font-bold cursor-pointer ${
+                          isPaid
+                            ? "text-gray-900"
+                            : isApproved
+                              ? "text-[#174B35]"
+                              : failedCount > 0
+                                ? "text-rose-700"
+                                : "text-gray-800"
+                        }`}
+                      >
+                        {isPaid
+                          ? `${paidAmt ? `₹${paidAmt} ` : ""}paid`
+                          : isApproved
+                            ? "Payment requested"
+                            : failedCount > 0
+                              ? `Failed (${failedCount})`
+                              : "Unpaid"}
+                      </button>
+
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <span className="text-[11px] font-medium text-gray-500 mr-0.5">
+                          Step {onboardingStep} of 3
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openSellerDossier(seller)}
+                          className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-gray-600 flex items-center justify-center cursor-pointer"
+                          aria-label="Inspect seller"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        {!autoBotEnabled && (
+                          <button
+                            type="button"
+                            disabled={seller.status === "Approved"}
+                            onClick={() => {
+                              if (seller.categoryRequest?.status === "PENDING") {
+                                openSellerDossier(seller);
+                                return;
+                              }
+                              handleUpdateStatus(seller.id, "Approved");
+                            }}
+                            className="w-7 h-7 rounded-lg border border-gray-200 bg-white text-[#1D7A47] disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                            aria-label="Approve seller"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="h-1.5 w-full rounded-full bg-gray-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          isApproved
+                            ? "bg-[#1D7A47]"
+                            : isDetailsRequired
+                              ? "bg-amber-600"
+                              : isReview
+                                ? "bg-[#2F66B0]"
+                                : isRejectedOrSuspended
+                                  ? "bg-rose-500"
+                                  : "bg-amber-500"
+                        }`}
+                        style={{ width: `${barWidthPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full min-w-[820px] table-fixed text-left border-collapse">
                 <thead>
                   <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
                     <th className="py-3.5 pl-4 pr-2 w-[9%]">ID</th>
@@ -965,12 +1131,12 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
       {/* 🚀 SELLER FULL VIEW CARD MODAL                           */}
       {/* ======================================================== */}
       {fullViewSeller && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-2xl max-w-2xl w-full p-6 sm:p-7 space-y-5 animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-200 shadow-2xl max-w-2xl w-full p-4 sm:p-7 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
-            <div className="flex items-start justify-between border-b border-gray-100 pb-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+            <div className="flex items-start justify-between gap-2 border-b border-gray-100 pb-3.5 sm:pb-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                       fullViewSeller.status === "Approved"
@@ -982,11 +1148,11 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   >
                     &bull; {fullViewSeller.status}
                   </span>
-                  <span className="text-[11px] font-mono text-gray-400">
+                  <span className="text-[11px] font-mono text-gray-400 truncate">
                     {fullViewSeller.id}
                   </span>
                 </div>
-                <h3 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                <h3 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight break-words">
                   {fullViewSeller.businessName}
                 </h3>
               </div>
@@ -994,36 +1160,36 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
               <button
                 type="button"
                 onClick={closeSellerDossier}
-                className="p-1.5 rounded-xl text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
+                className="p-1.5 rounded-xl text-gray-400 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Registration Details (User Account) */}
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3 text-xs">
+            <div className="p-3 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5 sm:space-y-3 text-xs">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-black text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                   <User className="w-4 h-4 text-[#174B35]" />
                   <span>Registration Details</span>
                 </span>
                 {fullViewSeller.applicationId && (
-                  <span className="px-2.5 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-[11px] font-bold text-slate-700">
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-[10.5px] font-bold text-slate-700">
                     {fullViewSeller.applicationId}
                   </span>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70 min-w-0">
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Username</span>
-                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.username || fullViewSeller.contactName || "—"}</span>
+                  <span className="font-bold text-gray-900 block mt-0.5 truncate">{fullViewSeller.username || fullViewSeller.contactName || "—"}</span>
                 </div>
-                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70 min-w-0">
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Mobile Number</span>
-                  <span className="font-bold text-gray-900 block mt-0.5">{fullViewSeller.phone || "—"}</span>
+                  <span className="font-bold text-gray-900 block mt-0.5 truncate">{fullViewSeller.phone || "—"}</span>
                 </div>
-                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70">
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70 col-span-2 sm:col-span-1 min-w-0">
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Submitted Date</span>
                   <span className="font-bold text-gray-900 block mt-0.5">
                     {fullViewSeller.applicationSubmittedAt
@@ -1031,8 +1197,8 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                       : fullViewSeller.registeredDate}
                   </span>
                 </div>
-                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70 sm:col-span-3">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase flex items-center gap-1">
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200/70 col-span-2 sm:col-span-3 min-w-0">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase flex items-center gap-1 flex-wrap">
                     <Mail className="w-3 h-3" />
                     <span>Email Address</span>
                     {fullViewSeller.emailVerified && (
@@ -1046,7 +1212,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
 
             {/* Custom "Other" Classification Review Audit Card */}
             {(fullViewSeller.categoryRequest || /\bother\b/i.test(String(fullViewSeller.sellerType || ""))) && (
-              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-300/80 space-y-3 text-xs">
+              <div className="p-3 sm:p-4 rounded-2xl bg-amber-50/70 border border-amber-300/80 space-y-2.5 sm:space-y-3 text-xs">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="font-black text-amber-950 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-amber-600" />
@@ -1395,7 +1561,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2">
                 {(!autoBotEnabled || Boolean(fullViewSeller.categoryRequest)) &&
                   fullViewSeller.status !== "Approved" && (
                   <button
@@ -1420,7 +1586,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                         ...(adminRemarkInput.trim() ? { adminComments: adminRemarkInput.trim() } : {}),
                       }));
                     }}
-                    className="px-5 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Check className="w-4 h-4" />
                     <span>Approve &amp; Request Payment</span>
@@ -1440,7 +1606,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                         ...(adminRemarkInput.trim() ? { adminComments: adminRemarkInput.trim() } : {}),
                       }));
                     }}
-                    className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 transition-colors cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold border border-red-200 transition-colors cursor-pointer"
                   >
                     Reject
                   </button>
@@ -1449,7 +1615,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                 <button
                   type="button"
                   onClick={closeSellerDossier}
-                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold cursor-pointer"
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold cursor-pointer"
                 >
                   Close
                 </button>
