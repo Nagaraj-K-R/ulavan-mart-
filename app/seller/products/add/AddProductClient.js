@@ -31,7 +31,7 @@ import {
   getSellerUnlockedCategories,
 } from "@/services/sellerApi";
 import { fetchCurrentUserProfile, fetchLiveMembershipPlans } from "@/services/paymentApi";
-import { getSellerCategories } from "@/services/categoryStorage";
+import { getSellerCategories, saveSellerCategories } from "@/services/categoryStorage";
 
 const sanitizeWordsOnly = (value) => String(value ?? "").replace(/[0-9]/g, "");
 
@@ -252,15 +252,31 @@ function AddProductFormContent() {
     inMemoryAddProductDraft = null;
   };
 
-  // Keep subcategories & live seller profile synced
+  // Keep subcategories & live seller profile synced with PostgreSQL
   useEffect(() => {
-    const syncCategories = () => {
-      setSellerCategories(getSellerCategories());
-    };
-    window.addEventListener("ulavan_categories_updated", syncCategories);
-    window.addEventListener("storage", syncCategories);
-
     let isMounted = true;
+    let lastSyncAt = Date.now();
+    const syncCategoriesFromDb = async () => {
+      const catsRes = await fetchActiveCategories().catch(() => null);
+      if (isMounted && catsRes?.success && Array.isArray(catsRes.data)) {
+        saveSellerCategories(catsRes.data);
+        setDbCategories(catsRes.data);
+        setSellerCategories(catsRes.data);
+      }
+    };
+    const triggerSync = (force = false) => {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (!force && now - lastSyncAt < 10000) return;
+      lastSyncAt = now;
+      syncCategoriesFromDb();
+    };
+    const onCatEvent = () => triggerSync(true);
+    const onFocusOrVis = () => triggerSync(false);
+    window.addEventListener("ulavan_categories_updated", onCatEvent);
+    window.addEventListener("focus", onFocusOrVis);
+    document.addEventListener("visibilitychange", onFocusOrVis);
+
     Promise.all([
       fetchActiveCategories().catch(() => null),
       fetchSellerUnlockedCategories().catch(() => null),
@@ -269,7 +285,9 @@ function AddProductFormContent() {
     ]).then(([catsRes, unlockedRes, sellerRes, userRes]) => {
       if (!isMounted) return;
       if (catsRes?.success && Array.isArray(catsRes.data)) {
+        saveSellerCategories(catsRes.data);
         setDbCategories(catsRes.data);
+        setSellerCategories(catsRes.data);
       }
       const sellerObj =
         sellerRes?.success && sellerRes.data
@@ -354,8 +372,9 @@ function AddProductFormContent() {
 
     return () => {
       isMounted = false;
-      window.removeEventListener("ulavan_categories_updated", syncCategories);
-      window.removeEventListener("storage", syncCategories);
+      window.removeEventListener("ulavan_categories_updated", onCatEvent);
+      window.removeEventListener("focus", onFocusOrVis);
+      document.removeEventListener("visibilitychange", onFocusOrVis);
     };
   }, []);
 

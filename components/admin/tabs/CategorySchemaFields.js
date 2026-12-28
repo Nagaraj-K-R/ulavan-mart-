@@ -36,7 +36,7 @@ export const toEditableDocEntries = (docs = []) => {
 
 export const ensureSellerAadhaarDoc = (docs = [], role = "seller") => {
   const entries = toEditableDocEntries(docs);
-  if (role !== "seller") return entries;
+  if (role !== "seller" && role !== "buyer") return entries;
   const hasIdProof = entries.some((d) => d.type === "ID_PROOF");
   if (!hasIdProof) {
     return [{ type: "ID_PROOF", required: true }, ...entries];
@@ -199,8 +199,11 @@ export function DocumentRequirementsSelector({ role = "seller", docs = [], setDo
   const editableDocs = ensureSellerAadhaarDoc(docs, role);
   const selectedTypes = new Set(editableDocs.map((d) => d.type));
 
+  const isMandatoryRoleDoc = (docType) =>
+    (role === "seller" || role === "buyer") && docType === "ID_PROOF";
+
   const toggleDoc = (docType) => {
-    if (role === "seller" && docType === "ID_PROOF") return;
+    if (isMandatoryRoleDoc(docType)) return;
     setDocs((prev) => {
       const current = ensureSellerAadhaarDoc(prev, role);
       const exists = current.some((d) => d.type === docType);
@@ -212,7 +215,7 @@ export function DocumentRequirementsSelector({ role = "seller", docs = [], setDo
   };
 
   const setDocRequired = (docType, isRequired) => {
-    if (role === "seller" && docType === "ID_PROOF") return;
+    if (isMandatoryRoleDoc(docType)) return;
     setDocs((prev) =>
       ensureSellerAadhaarDoc(prev, role).map((d) =>
         d.type === docType ? { ...d, required: isRequired } : d
@@ -286,7 +289,7 @@ export function DocumentRequirementsSelector({ role = "seller", docs = [], setDo
       {editableDocs.length > 0 && (
         <div className="space-y-1.5 pt-1">
           {editableDocs.map((doc) => {
-            const isLockedSellerAadhaar = role === "seller" && doc.type === "ID_PROOF";
+            const isLockedMandatoryDoc = isMandatoryRoleDoc(doc.type);
             return (
               <div
                 key={doc.type}
@@ -295,7 +298,9 @@ export function DocumentRequirementsSelector({ role = "seller", docs = [], setDo
                 <span className="text-[11px] font-bold text-gray-800 truncate">
                   {doc.type === "ID_PROOF" && role === "seller"
                     ? "ID_PROOF (Aadhaar · Mandatory for Seller)"
-                    : doc.type}
+                    : doc.type === "ID_PROOF" && role === "buyer"
+                      ? "ID_PROOF (Aadhaar / Govt ID · Always Selected)"
+                      : doc.type}
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -305,11 +310,11 @@ export function DocumentRequirementsSelector({ role = "seller", docs = [], setDo
                       doc.required
                         ? "bg-[#174B35] text-white border-[#174B35]"
                         : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                    } ${isLockedSellerAadhaar ? "cursor-default" : "cursor-pointer"}`}
+                    } ${isLockedMandatoryDoc ? "cursor-default" : "cursor-pointer"}`}
                   >
                     Required
                   </button>
-                  {!isLockedSellerAadhaar && (
+                  {!isLockedMandatoryDoc && (
                     <>
                       <button
                         type="button"

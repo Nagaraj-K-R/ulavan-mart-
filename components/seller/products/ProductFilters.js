@@ -1,8 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { Search } from "lucide-react";
-import { getSellerCategories } from "@/services/categoryStorage";
+import { fetchActiveCategories } from "@/services/categoryApi";
+import { getSellerCategories, saveSellerCategories } from "@/services/categoryStorage";
 import SellerSelect from "../ui/SellerSelect";
 
 export default function ProductFilters({
@@ -15,8 +16,40 @@ export default function ProductFilters({
   availabilityFilter,
   onAvailabilityChange,
 }) {
-  const dynamicCategories = getSellerCategories()
-    .filter((c) => c.status === "Active")
+  const [sellerCats, setSellerCats] = useState(() => getSellerCategories());
+
+  useEffect(() => {
+    let active = true;
+    const syncCats = async () => {
+      const res = await fetchActiveCategories("seller").catch(() => null);
+      if (active && res?.success && Array.isArray(res.data)) {
+        saveSellerCategories(res.data);
+        setSellerCats(res.data);
+      }
+    };
+    syncCats();
+    let lastSyncAt = Date.now();
+    const onCatEvent = () => {
+      lastSyncAt = Date.now();
+      syncCats();
+    };
+    const onFocusEvent = () => {
+      const now = Date.now();
+      if (now - lastSyncAt < 10000) return;
+      lastSyncAt = now;
+      syncCats();
+    };
+    window.addEventListener("focus", onFocusEvent);
+    window.addEventListener("ulavan_categories_updated", onCatEvent);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocusEvent);
+      window.removeEventListener("ulavan_categories_updated", onCatEvent);
+    };
+  }, []);
+
+  const dynamicCategories = sellerCats
+    .filter((c) => c.isActive !== false && c.status !== "Inactive")
     .map((c) => c.name);
   const categoryOptions = ["All categories", ...dynamicCategories];
   const statusOptions = [

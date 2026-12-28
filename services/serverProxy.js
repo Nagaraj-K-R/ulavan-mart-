@@ -5,6 +5,17 @@ export const ADMIN_TOKEN_COOKIE = "ulavan_admin_token";
 export const USER_SESSION_COOKIE = "ulavan_session";
 export const USER_ROLE_COOKIE = "ulavan_role";
 export const ADMIN_SESSION_COOKIE = "ulavan_admin_session";
+export const TAB_ID_HEADER = "x-ulavan-tab-id";
+
+export function extractSanitizedTabId(request) {
+  const raw = request?.headers?.get(TAB_ID_HEADER) || "";
+  const clean = String(raw).trim();
+  return /^[a-zA-Z0-9_-]{4,32}$/.test(clean) ? clean : "";
+}
+
+export function getTabUserTokenCookieName(tabId) {
+  return tabId ? `${USER_TOKEN_COOKIE}__${tabId}` : USER_TOKEN_COOKIE;
+}
 
 export function getBackendBase() {
   const url =
@@ -26,17 +37,38 @@ function getCookieOptions(request, { httpOnly = true, maxAge = 60 * 60 * 24 * 7 
   };
 }
 
-export function clearUserCookies(response) {
-  const expired = { path: "/", sameSite: "lax", maxAge: 0 };
-  response.cookies.set(USER_TOKEN_COOKIE, "", { ...expired, httpOnly: true });
+export function clearUserCookies(response, request = null) {
+  const expired = { path: "/", sameSite: "lax", maxAge: 0, httpOnly: true };
+  const tabId = extractSanitizedTabId(request);
+  if (tabId) {
+    const tabCookieName = getTabUserTokenCookieName(tabId);
+    response.cookies.set(tabCookieName, "", expired);
+    const otherTabsActive = Boolean(
+      request?.cookies
+        ?.getAll()
+        ?.some(
+          (c) =>
+            c.name.startsWith(`${USER_TOKEN_COOKIE}__`) &&
+            c.name !== tabCookieName &&
+            Boolean(c.value)
+        )
+    );
+    if (!otherTabsActive) {
+      response.cookies.set(USER_TOKEN_COOKIE, "", expired);
+      response.cookies.set(USER_SESSION_COOKIE, "", expired);
+      response.cookies.set(USER_ROLE_COOKIE, "", expired);
+    }
+    return response;
+  }
+  response.cookies.set(USER_TOKEN_COOKIE, "", expired);
   response.cookies.set(USER_SESSION_COOKIE, "", expired);
   response.cookies.set(USER_ROLE_COOKIE, "", expired);
   return response;
 }
 
 export function clearAdminCookies(response) {
-  const expired = { path: "/", sameSite: "lax", maxAge: 0 };
-  response.cookies.set(ADMIN_TOKEN_COOKIE, "", { ...expired, httpOnly: true });
+  const expired = { path: "/", sameSite: "lax", maxAge: 0, httpOnly: true };
+  response.cookies.set(ADMIN_TOKEN_COOKIE, "", expired);
   response.cookies.set(ADMIN_SESSION_COOKIE, "", expired);
   return response;
 }
@@ -70,10 +102,32 @@ export async function proxyBackendRequest(
     }
   });
 
+  const paths = Array.isArray(targetPaths) ? targetPaths : [targetPaths];
+  const tabId = extractSanitizedTabId(request);
+  const firstTabCookie = request.cookies
+    .getAll()
+    .find((c) => c.name.startsWith(`${USER_TOKEN_COOKIE}__`) && Boolean(c.value))?.value;
+  const referer = request.headers.get("referer") || "";
+  const isDocPreview = paths.some((p) => String(p).includes("/documents/"));
+
   if (!headers.has("authorization")) {
-    const cookieToken = isAdminScope
-      ? request.cookies.get(ADMIN_TOKEN_COOKIE)?.value
-      : request.cookies.get(USER_TOKEN_COOKIE)?.value;
+    let cookieToken = "";
+    if (isAdminScope) {
+      cookieToken = request.cookies.get(ADMIN_TOKEN_COOKIE)?.value || "";
+    } else if (isDocPreview && referer.includes("/admin")) {
+      cookieToken =
+        request.cookies.get(ADMIN_TOKEN_COOKIE)?.value ||
+        (tabId && request.cookies.get(getTabUserTokenCookieName(tabId))?.value) ||
+        request.cookies.get(USER_TOKEN_COOKIE)?.value ||
+        firstTabCookie ||
+        "";
+    } else {
+      cookieToken =
+        (tabId && request.cookies.get(getTabUserTokenCookieName(tabId))?.value) ||
+        request.cookies.get(USER_TOKEN_COOKIE)?.value ||
+        (isDocPreview ? firstTabCookie || request.cookies.get(ADMIN_TOKEN_COOKIE)?.value : "") ||
+        "";
+    }
     if (cookieToken) {
       headers.set("Authorization", `Bearer ${cookieToken}`);
     }
@@ -90,8 +144,6 @@ export async function proxyBackendRequest(
       // Body empty or unreadable
     }
   }
-
-  const paths = Array.isArray(targetPaths) ? targetPaths : [targetPaths];
 
   try {
     let res = null;
@@ -144,7 +196,7 @@ export async function proxyBackendRequest(
             nextRes.cookies.set(
               ADMIN_SESSION_COOKIE,
               "1",
-              getCookieOptions(request, { httpOnly: false, maxAge: 60 * 60 * 24 })
+              getCookieOptions(request, { httpOnly: true, maxAge: 60 * 60 * 24 })
             );
           } else {
             const roleVal = String(
@@ -152,20 +204,34 @@ export async function proxyBackendRequest(
             )
               .trim()
               .toLowerCase();
-            nextRes.cookies.set(
-              USER_TOKEN_COOKIE,
-              token,
-              getCookieOptions(request, { httpOnly: true, maxAge: 60 * 60 * 24 * 7 })
-            );
+            if (tabId) {
+              nextRes.cookies.set(
+                getTabUserTokenCookieName(tabId),
+                token,
+                getCookieOptions(request, { httpOnly: true, maxAge: 60 * 60 * 24 * 7 })
+              );
+              nextRes.cookies.set(USER_TOKEN_COOKIE, "", {
+                path: "/",
+                sameSite: "lax",
+                maxAge: 0,
+                httpOnly: true,
+              });
+            } else {
+              nextRes.cookies.set(
+                USER_TOKEN_COOKIE,
+                token,
+                getCookieOptions(request, { httpOnly: true, maxAge: 60 * 60 * 24 * 7 })
+              );
+            }
             nextRes.cookies.set(
               USER_SESSION_COOKIE,
               "1",
-              getCookieOptions(request, { httpOnly: false, maxAge: 60 * 60 * 24 * 7 })
+              getCookieOptions(request, { httpOnly: true, maxAge: 60 * 60 * 24 * 7 })
             );
             nextRes.cookies.set(
               USER_ROLE_COOKIE,
               encodeURIComponent(roleVal),
-              getCookieOptions(request, { httpOnly: false, maxAge: 60 * 60 * 24 * 7 })
+              getCookieOptions(request, { httpOnly: true, maxAge: 60 * 60 * 24 * 7 })
             );
           }
         }
@@ -184,7 +250,7 @@ export async function proxyBackendRequest(
       if (isAdminScope) {
         clearAdminCookies(nextRes);
       } else if (paths[0]?.startsWith("/api/user") || paths[0]?.startsWith("/api/v1/user")) {
-        clearUserCookies(nextRes);
+        clearUserCookies(nextRes, request);
       }
     }
 

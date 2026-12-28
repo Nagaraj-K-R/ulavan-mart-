@@ -95,19 +95,38 @@ export const INITIAL_ADMIN_TRANSACTIONS = [];
 // 8. Initial Production Fallback Governance Audit Trail
 export const INITIAL_ADMIN_AUDIT_LOGS = [];
 
-// 9. Utility: Calculate Dynamic Platform Analytics
-export function calculateAdminStats(sellers = [], buyers = [], products = [], categories = [], transactions = []) {
+// 9. Utility: Calculate Dynamic Platform Analytics strictly from Database Rows
+export function calculateAdminStats(
+  sellers = [],
+  buyers = [],
+  products = [],
+  categories = [],
+  transactions = [],
+  enquiriesCount = 0
+) {
   const totalBuyers = buyers.length;
-  const activeBuyers = buyers.filter((b) => b.status === "Active").length;
+  const activeBuyers = buyers.filter((b) => b.status === "Active" || b.status === "Approved").length;
   const totalSellers = sellers.length;
   const activeSellers = sellers.filter((s) => s.status === "Approved").length;
 
+  const nowMs = Date.now();
+  const isExpiredRow = (row) => {
+    const exp = row?.planExpiresAt || row?.plan_expires_at;
+    if (!exp) return false;
+    const ms = new Date(exp).getTime();
+    return Number.isFinite(ms) && ms < nowMs;
+  };
+
+  const expiredSubscriptions =
+    sellers.filter(isExpiredRow).length + buyers.filter(isExpiredRow).length;
+
   const activeSubscriptions =
-    sellers.filter((s) => String(s.subscription || "").toLowerCase().includes("active")).length +
-    buyers.filter((b) => String(b.subscriptionStatus || "").toLowerCase().includes("annual")).length;
+    sellers.filter((s) => String(s.subscription || "").toLowerCase().includes("active") && !isExpiredRow(s)).length +
+    buyers.filter((b) => (b.buyerPaid || String(b.subscriptionStatus || "").toLowerCase().includes("active") || String(b.subscriptionStatus || "").toLowerCase().includes("annual")) && !isExpiredRow(b)).length;
 
   const totalRevenue = transactions.reduce((sum, txn) => {
-    if (txn.status === "Success" || !txn.status) {
+    const st = String(txn.status || "").toUpperCase();
+    if (st === "SUCCESS" || st === "CONFIRMED" || !txn.status) {
       const num = parseInt(String(txn.amount || "").replace(/[^\d]/g, ""), 10) || 0;
       return sum + num;
     }
@@ -118,6 +137,9 @@ export function calculateAdminStats(sellers = [], buyers = [], products = [], ca
   const pendingProducts = products.filter(
     (p) => p.status === "Under Review" || p.status === "Submitted"
   ).length;
+  const activeCategories = categories.filter(
+    (c) => c?.isActive !== false && c?.status !== "Inactive"
+  ).length;
 
   return {
     totalBuyers,
@@ -125,11 +147,11 @@ export function calculateAdminStats(sellers = [], buyers = [], products = [], ca
     totalSellers,
     activeSellers,
     products: products.length,
-    categories: categories.length,
+    categories: activeCategories,
     activeSubscriptions,
-    expiredSubscriptions: 0,
+    expiredSubscriptions,
     payments: `₹${totalRevenue.toLocaleString("en-IN")}`,
-    enquiriesInteractions: (totalSellers * 4) + (totalBuyers * 3),
+    enquiriesInteractions: Number(enquiriesCount) || 0,
     pendingReviewCount: pendingSellers + pendingProducts,
   };
 }

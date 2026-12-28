@@ -6,6 +6,7 @@
 
 import { apiFetch, API_BASE_URL } from "./apiConfig";
 import { getSessionUserSnapshot } from "./sessionAuth";
+import { getTabHeaders } from "./tabSession";
 
 /**
  * Helper to retrieve active user/seller session from in-memory session state
@@ -49,7 +50,7 @@ export async function uploadProductImage(file) {
       formData.append("sellerId", sellerId);
     }
 
-    const headers = {};
+    const headers = getTabHeaders();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
@@ -105,7 +106,7 @@ export async function uploadProductCertificate(file) {
       formData.append("sellerId", sellerId);
     }
 
-    const headers = {};
+    const headers = getTabHeaders();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }

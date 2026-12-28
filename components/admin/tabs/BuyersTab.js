@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -34,6 +34,7 @@ import { updateBuyerStatus, resolveBuyerCategoryRequest, getAdminCategories } fr
 import { emitCategorySyncEvent } from "@/services/categoryStorage";
 import {
   toEditableDocEntries,
+  ensureSellerAadhaarDoc,
   normalizeOnboardingFieldsPayload,
   DocumentRequirementsSelector,
   OnboardingSchemaBuilder,
@@ -134,7 +135,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
   const [newCategoryDescription, setNewCategoryDescription] = useState("");
   const [newRequiresBusinessName, setNewRequiresBusinessName] = useState(true);
   const [newMaxKg, setNewMaxKg] = useState("");
-  const [newCategoryDocs, setNewCategoryDocs] = useState([]);
+  const [newCategoryDocs, setNewCategoryDocs] = useState([{ type: "ID_PROOF", required: true }]);
   const [newCategoryOnboardingFields, setNewCategoryOnboardingFields] = useState([
     { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
   ]);
@@ -160,7 +161,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
     setNewCategoryDescription(reqDesc);
     setNewRequiresBusinessName(true);
     setNewMaxKg("");
-    setNewCategoryDocs([]);
+    setNewCategoryDocs([{ type: "ID_PROOF", required: true }]);
     setNewCategoryOnboardingFields([
       { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
     ]);
@@ -270,7 +271,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
       subcategoriesStr: "",
       requiresBusinessName: true,
       maxKg: "",
-      requiredDocuments: [],
+      requiredDocuments: [{ type: "ID_PROOF", required: true }],
       onboardingFields: [
         { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
       ],
@@ -323,7 +324,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                 subcategories: subList.length > 0 ? subList : [reqName],
                 requiresBusinessName: Boolean(requiresBusinessName),
                 maxKg: maxKg !== "" && Number(maxKg) > 0 ? Number(maxKg) : null,
-                requiredDocuments: toEditableDocEntries(requiredDocuments || []),
+                requiredDocuments: ensureSellerAadhaarDoc(requiredDocuments || [], "buyer"),
                 onboardingSchema: normalizeOnboardingFieldsPayload(onboardingFields || []),
               }
             : {}),

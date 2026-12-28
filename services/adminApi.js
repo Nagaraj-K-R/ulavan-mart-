@@ -203,3 +203,16 @@ export async function updateAdminPlan(planId, payload = {}) {
     body: JSON.stringify(payload),
   });
 }
+
+export async function getAdminOverview() {
+  return apiFetch("/api/v1/admin/overview", {
+    method: "GET",
+  });
+}
+
+export async function createAdminAuditLog(payload = {}) {
+  return apiFetch("/api/v1/admin/audit-logs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

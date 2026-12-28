@@ -32,8 +32,8 @@ import {
   FormSchemaBuilder,
 } from "./CategorySchemaFields";
 import {
-  getSellerCategories,
-  getBuyerCategories,
+  saveSellerCategories,
+  saveBuyerCategories,
 } from "@/services/categoryStorage";
 import {
   getAdminCategories,
@@ -59,26 +59,25 @@ const fetchCategoriesSnapshot = async () => {
       getAdminCategories("buyer"),
     ]);
 
-    return {
-      seller:
-        sellerRes?.success && Array.isArray(sellerRes.data)
-          ? sellerRes.data.map(mapCategoryRow)
-          : getSellerCategories(),
-      buyer:
-        buyerRes?.success && Array.isArray(buyerRes.data)
-          ? buyerRes.data.map(mapCategoryRow)
-          : getBuyerCategories(),
-    };
+    const seller =
+      sellerRes?.success && Array.isArray(sellerRes.data)
+        ? sellerRes.data.map(mapCategoryRow)
+        : [];
+    const buyer =
+      buyerRes?.success && Array.isArray(buyerRes.data)
+        ? buyerRes.data.map(mapCategoryRow)
+        : [];
+
+    saveSellerCategories(seller);
+    saveBuyerCategories(buyer);
+    return { seller, buyer };
   } catch (err) {
     console.error("Failed to load categories from backend:", err);
-    return {
-      seller: getSellerCategories(),
-      buyer: getBuyerCategories(),
-    };
+    return { seller: [], buyer: [] };
   }
 };
 
-export default function CategoriesTab({ onNotify }) {
+export default function CategoriesTab({ onNotify, setCategories }) {
   // Role Tab: 'seller' | 'buyer'
   const [activeRole, setActiveRole] = useState("seller");
   const [searchTerm, setSearchTerm] = useState("");
@@ -147,7 +146,8 @@ export default function CategoriesTab({ onNotify }) {
     const snapshot = await fetchCategoriesSnapshot();
     setSellerCats(snapshot.seller);
     setBuyerCats(snapshot.buyer);
-  }, []);
+    setCategories?.([...snapshot.seller, ...snapshot.buyer]);
+  }, [setCategories]);
 
   useEffect(() => {
     let active = true;
@@ -155,20 +155,30 @@ export default function CategoriesTab({ onNotify }) {
       if (!active) return;
       setSellerCats(snapshot.seller);
       setBuyerCats(snapshot.buyer);
+      setCategories?.([...snapshot.seller, ...snapshot.buyer]);
     });
 
-    const handleUpdate = () => {
+    let lastSyncAt = Date.now();
+    const triggerSync = (force = false) => {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (!force && now - lastSyncAt < 10000) return;
+      lastSyncAt = now;
       loadCategories();
     };
+    const onCatEvent = () => triggerSync(true);
+    const onFocusOrVis = () => triggerSync(false);
 
-    window.addEventListener("ulavan_categories_updated", handleUpdate);
-    window.addEventListener("storage", handleUpdate);
+    window.addEventListener("ulavan_categories_updated", onCatEvent);
+    window.addEventListener("focus", onFocusOrVis);
+    document.addEventListener("visibilitychange", onFocusOrVis);
     return () => {
       active = false;
-      window.removeEventListener("ulavan_categories_updated", handleUpdate);
-      window.removeEventListener("storage", handleUpdate);
+      window.removeEventListener("ulavan_categories_updated", onCatEvent);
+      window.removeEventListener("focus", onFocusOrVis);
+      document.removeEventListener("visibilitychange", onFocusOrVis);
     };
-  }, [loadCategories]);
+  }, [loadCategories, setCategories]);
 
   const currentCategories = activeRole === "seller" ? sellerCats : buyerCats;
 
@@ -337,7 +347,7 @@ export default function CategoriesTab({ onNotify }) {
         setNewCatSubcategories("");
         setNewCatRequiresBusinessName(true);
         setNewCatMaxKg("");
-        setNewCatDocs(newCatRole === "seller" ? [{ type: "ID_PROOF", required: true }] : []);
+        setNewCatDocs([{ type: "ID_PROOF", required: true }]);
         setNewCatOnboardingFields(
           newCatRole === "seller"
             ? [{ label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" }]
@@ -406,7 +416,7 @@ export default function CategoriesTab({ onNotify }) {
       description: cat.description || "",
       requiresBusinessName: cat.requiresBusinessName !== false,
       maxKg: fallbackMaxKg != null && Number(fallbackMaxKg) > 0 ? String(fallbackMaxKg) : "",
-      requiredDocuments: toEditableDocEntries(cat.requiredDocuments),
+      requiredDocuments: ensureSellerAadhaarDoc(cat.requiredDocuments, activeRole),
       onboardingFields: Array.isArray(cat.onboardingSchema)
         ? cat.onboardingSchema.map(toEditableOnboardingField)
         : [],
@@ -595,7 +605,7 @@ export default function CategoriesTab({ onNotify }) {
                   setNewCatRole(activeRole);
                   if (activeRole === "buyer") {
                     setNewCatOnboardingFields([]);
-                    setNewCatDocs([]);
+                    setNewCatDocs([{ type: "ID_PROOF", required: true }]);
                     setNewCatRequiresBusinessName(true);
                   } else {
                     setNewCatDocs((prev) => ensureSellerAadhaarDoc(prev, "seller"));
@@ -652,7 +662,7 @@ export default function CategoriesTab({ onNotify }) {
               filteredCategories.map((cat, idx) => {
                 const isActive = cat.status === "Active";
                 const requiresBiz = cat.requiresBusinessName !== false;
-                const docEntries = activeRole === "seller" ? toEditableDocEntries(cat.requiredDocuments) : [];
+                const docEntries = ensureSellerAadhaarDoc(cat.requiredDocuments, activeRole);
                 const kgVal = cat.maxKg ?? cat.max_kg ?? null;
 
                 return (
@@ -732,31 +742,31 @@ export default function CategoriesTab({ onNotify }) {
                       )}
                     </div>
 
-                    {/* Seller Docs + Buyer Home Toggle */}
-                    {activeRole === "seller" && (
-                      <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-                        <div className="flex flex-wrap gap-1">
-                          {docEntries.length > 0 ? (
-                            docEntries.map((doc) => (
-                              <span
-                                key={doc.type}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-                                  doc.required
-                                    ? "bg-[#E8F5ED] text-[#1D7A47] border-[#CBEAD7]"
-                                    : "bg-gray-100 text-gray-600 border-gray-200"
-                                }`}
-                              >
-                                <span>{doc.type}</span>
-                                <span className="opacity-70 text-[9px] uppercase">
-                                  {doc.required ? "Req" : "Opt"}
-                                </span>
+                    {/* Docs (Seller & Buyer) + Buyer Home Toggle (Seller) */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                      <div className="flex flex-wrap gap-1">
+                        {docEntries.length > 0 ? (
+                          docEntries.map((doc) => (
+                            <span
+                              key={doc.type}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                doc.required
+                                  ? "bg-[#E8F5ED] text-[#1D7A47] border-[#CBEAD7]"
+                                  : "bg-gray-100 text-gray-600 border-gray-200"
+                              }`}
+                            >
+                              <span>{doc.type}</span>
+                              <span className="opacity-70 text-[9px] uppercase">
+                                {doc.required ? "Req" : "Opt"}
                               </span>
-                            ))
-                          ) : (
-                            <span className="text-[11px] text-gray-400 italic">No documents</span>
-                          )}
-                        </div>
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-[11px] text-gray-400 italic">No documents</span>
+                        )}
+                      </div>
 
+                      {activeRole === "seller" && (
                         <label className="inline-flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded-lg bg-gray-50 border border-gray-200/80">
                           <input
                             type="checkbox"
@@ -768,8 +778,8 @@ export default function CategoriesTab({ onNotify }) {
                             Buyer Home: {cat.showOnBuyerHome ? "Show" : "Hide"}
                           </span>
                         </label>
-                      </div>
-                    )}
+                      )}
+                    </div>
 
                     {/* Actions Row */}
                     <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
@@ -828,26 +838,24 @@ export default function CategoriesTab({ onNotify }) {
             <table className="w-full min-w-[780px] table-fixed text-left border-collapse">
               <thead>
                 <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
-                  <th className={`py-3.5 pl-4 pr-2 ${activeRole === "buyer" ? "w-[18%]" : "w-[20%]"}`}>Category</th>
+                  <th className={`py-3.5 pl-4 pr-2 ${activeRole === "buyer" ? "w-[17%]" : "w-[20%]"}`}>Category</th>
                   {activeRole === "buyer" && (
-                    <th className="py-3.5 px-2 w-[17%]">Registration Type</th>
+                    <th className="py-3.5 px-2 w-[15%]">Registration Type</th>
                   )}
-                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[34%]" : "w-[25%]"}`}>Subcategories</th>
-                  {activeRole === "seller" && (
-                    <th className="py-3.5 px-2 w-[18%]">Onboarding Document</th>
-                  )}
+                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[22%]" : "w-[25%]"}`}>Subcategories</th>
+                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[17%]" : "w-[18%]"}`}>Onboarding Document</th>
                   {activeRole === "seller" && (
                     <th className="py-3.5 px-2 w-[11%] text-center">Buyer Home</th>
                   )}
-                  <th className={`py-3.5 px-2 ${activeRole === "buyer" ? "w-[9%]" : "w-[9%]"}`}>Status</th>
-                  <th className={`py-3.5 pl-2 pr-4 text-left ${activeRole === "buyer" ? "w-[22%]" : "w-[24%]"}`}>Actions</th>
+                  <th className="py-3.5 px-2 w-[9%]">Status</th>
+                  <th className={`py-3.5 pl-2 pr-4 text-left ${activeRole === "buyer" ? "w-[20%]" : "w-[24%]"}`}>Actions</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-gray-100">
                 {filteredCategories.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-10 text-center text-xs text-gray-500">
+                    <td colSpan={6} className="p-10 text-center text-xs text-gray-500">
                       No categories found matching &quot;{searchTerm}&quot;.
                     </td>
                   </tr>
@@ -855,7 +863,7 @@ export default function CategoriesTab({ onNotify }) {
                   filteredCategories.map((cat, idx) => {
                     const isActive = cat.status === "Active";
                     const requiresBiz = cat.requiresBusinessName !== false;
-                    const docEntries = activeRole === "seller" ? toEditableDocEntries(cat.requiredDocuments) : [];
+                    const docEntries = ensureSellerAadhaarDoc(cat.requiredDocuments, activeRole);
 
                     return (
                       <tr
@@ -939,34 +947,32 @@ export default function CategoriesTab({ onNotify }) {
                           </div>
                         </td>
 
-                        {/* Onboarding Document Column (Seller only) */}
-                        {activeRole === "seller" && (
-                          <td className="py-4 px-2 align-middle">
-                            <div className="flex flex-wrap gap-1.5">
-                              {docEntries.length > 0 ? (
-                                docEntries.map((doc) => (
-                                  <span
-                                    key={doc.type}
-                                    title={`${doc.type} (${doc.required ? "Required" : "Optional"})`}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${doc.required
-                                      ? "bg-[#E8F5ED] text-[#1D7A47] border-[#CBEAD7]"
-                                      : "bg-gray-100 text-gray-600 border-gray-200"
-                                      }`}
-                                  >
-                                    <span>{doc.type}</span>
-                                    <span className="opacity-70 text-[9px] uppercase">
-                                      {doc.required ? "Req" : "Opt"}
-                                    </span>
+                        {/* Onboarding Document Column (Seller & Buyer) */}
+                        <td className="py-4 px-2 align-middle">
+                          <div className="flex flex-wrap gap-1.5">
+                            {docEntries.length > 0 ? (
+                              docEntries.map((doc) => (
+                                <span
+                                  key={doc.type}
+                                  title={`${doc.type} (${doc.required ? "Required" : "Optional"})`}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${doc.required
+                                    ? "bg-[#E8F5ED] text-[#1D7A47] border-[#CBEAD7]"
+                                    : "bg-gray-100 text-gray-600 border-gray-200"
+                                    }`}
+                                >
+                                  <span>{doc.type}</span>
+                                  <span className="opacity-70 text-[9px] uppercase">
+                                    {doc.required ? "Req" : "Opt"}
                                   </span>
-                                ))
-                              ) : (
-                                <span className="text-[11px] text-gray-400 italic">
-                                  No documents required
                                 </span>
-                              )}
-                            </div>
-                          </td>
-                        )}
+                              ))
+                            ) : (
+                              <span className="text-[11px] text-gray-400 italic">
+                                No documents required
+                              </span>
+                            )}
+                          </div>
+                        </td>
 
                         {/* Buyer Home Visibility Checkbox (Seller only) */}
                         {activeRole === "seller" && (
@@ -1128,7 +1134,7 @@ export default function CategoriesTab({ onNotify }) {
                     onClick={() => {
                       setNewCatRole("buyer");
                       setNewCatOnboardingFields([]);
-                      setNewCatDocs(newCatRole === "seller" ? [{ type: "ID_PROOF", required: true }] : []);
+                      setNewCatDocs([{ type: "ID_PROOF", required: true }]);
                       setNewCatRequiresBusinessName(true);
                     }}
                     className={`py-2 px-2.5 sm:px-3 rounded-xl font-bold flex items-center justify-center gap-1.5 border text-[11.5px] sm:text-xs transition-all cursor-pointer ${newCatRole === "buyer"

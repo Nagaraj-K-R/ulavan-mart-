@@ -30,9 +30,8 @@ import {
   Table2,
   PauseCircle,
 } from "lucide-react";
-import { getSellerCategories } from "@/services/categoryStorage";
-import { DEFAULT_CORE_CATEGORIES } from "@/data/adminPortalData";
-import { updateAdminProductStatus } from "@/services/adminApi";
+import { getSellerCategories, saveSellerCategories } from "@/services/categoryStorage";
+import { getAdminCategories, updateAdminProductStatus } from "@/services/adminApi";
 
 export const TAMIL_NADU_DISTRICTS = [
   "Coimbatore",
@@ -106,27 +105,45 @@ export default function ProductsTab({
   // Dedicated Product Full View Card Modal State
   const [fullViewProduct, setFullViewProduct] = useState(null);
 
-  // Dynamic Live Categories Sync
+  // Dynamic Live Categories Sync strictly from PostgreSQL
   const [categoriesList, setCategoriesList] = useState(() => {
-    try {
-      const fromStore = getSellerCategories();
-      if (fromStore && fromStore.length > 0) return fromStore.map((c) => c.name);
-    } catch (e) {}
-    return DEFAULT_CORE_CATEGORIES.map((c) => c.name);
+    const fromStore = getSellerCategories();
+    return Array.isArray(fromStore) && fromStore.length > 0
+      ? fromStore.map((c) => c.name)
+      : [];
   });
 
   useEffect(() => {
-    const handleCategoriesUpdate = () => {
+    let active = true;
+    const loadSellerCatsFromDb = async () => {
       try {
-        const fromStore = getSellerCategories();
-        if (fromStore && fromStore.length > 0) {
-          setCategoriesList(fromStore.map((c) => c.name));
+        const res = await getAdminCategories("seller");
+        if (active && res?.success && Array.isArray(res.data)) {
+          saveSellerCategories(res.data);
+          setCategoriesList(res.data.map((c) => c.name));
         }
-      } catch (e) {}
+      } catch {
+        // ignore transient fetch errors
+      }
     };
-    window.addEventListener("ulavan_categories_updated", handleCategoriesUpdate);
-    return () =>
-      window.removeEventListener("ulavan_categories_updated", handleCategoriesUpdate);
+    loadSellerCatsFromDb();
+
+    let lastSyncAt = Date.now();
+    const handleCategoriesUpdate = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastSyncAt < 10000) return;
+      lastSyncAt = now;
+      loadSellerCatsFromDb();
+    };
+    const onCatEvent = () => handleCategoriesUpdate(true);
+    const onFocusEvent = () => handleCategoriesUpdate(false);
+    window.addEventListener("ulavan_categories_updated", onCatEvent);
+    window.addEventListener("focus", onFocusEvent);
+    return () => {
+      active = false;
+      window.removeEventListener("ulavan_categories_updated", onCatEvent);
+      window.removeEventListener("focus", onFocusEvent);
+    };
   }, []);
 
   // Edit Modal State

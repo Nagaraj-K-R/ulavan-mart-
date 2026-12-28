@@ -24,7 +24,12 @@ import {
 } from "@/services/sessionAuth";
 import PaymentView from "@/components/onboarding/PaymentView";
 import BrandLogo from "@/components/ui/BrandLogo";
-import { getSellerCategories, getBuyerCategories } from "@/services/categoryStorage";
+import {
+  getSellerCategories,
+  getBuyerCategories,
+  saveSellerCategories,
+  saveBuyerCategories,
+} from "@/services/categoryStorage";
 import { fetchActiveCategories } from "@/services/categoryApi";
 import {
   getSellerUnlockedCategories,
@@ -333,6 +338,7 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
   // Authenticated user from session (hydration-safe)
   const userAuth = useSessionUser();
+  const hydratedUserIdRef = useRef("");
   const rightPanelRef = useRef(null);
 
   const scrollToTop = () => {
@@ -379,15 +385,18 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
         ]);
         if (!isMounted) return;
 
-        setDynamicSellerCats(
+        const sellerRows =
           sellerRes?.success && Array.isArray(sellerRes.data)
             ? sellerRes.data
-            : getSellerCategories()
-        );
+            : getSellerCategories();
+        saveSellerCategories(sellerRows);
+        setDynamicSellerCats(sellerRows);
+
         const buyerRows =
           buyerRes?.success && Array.isArray(buyerRes.data)
             ? buyerRes.data
             : getBuyerCategories();
+        saveBuyerCategories(buyerRows);
         setDynamicBuyerCats(buyerRows);
         setBuyerCatsLoaded(true);
         setBuyerType((prev) => {
@@ -412,13 +421,31 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
       }
     };
 
-    handleCategorySync();
-    window.addEventListener("ulavan_categories_updated", handleCategorySync);
-    window.addEventListener("storage", handleCategorySync);
+    let lastCatSyncAt = 0;
+    let catSyncInFlight = false;
+    const triggerCategorySync = (force = false) => {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      if (catSyncInFlight) return;
+      const now = Date.now();
+      if (!force && now - lastCatSyncAt < 10000) return;
+      if (force && now - lastCatSyncAt < 1000) return;
+      lastCatSyncAt = now;
+      catSyncInFlight = true;
+      Promise.resolve(handleCategorySync()).finally(() => {
+        catSyncInFlight = false;
+      });
+    };
+    const onCatEvent = () => triggerCategorySync(true);
+    const onFocusOrVisible = () => triggerCategorySync(false);
+    triggerCategorySync(true);
+    window.addEventListener("ulavan_categories_updated", onCatEvent);
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
     return () => {
       isMounted = false;
-      window.removeEventListener("ulavan_categories_updated", handleCategorySync);
-      window.removeEventListener("storage", handleCategorySync);
+      window.removeEventListener("ulavan_categories_updated", onCatEvent);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, []);
 
@@ -603,15 +630,36 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
 
         const backendUser = userRes?.success && userRes.user ? userRes.user : {};
         const backendDraft = draftRes?.success && draftRes.data ? draftRes.data : {};
+
+        if (backendUser?.id) {
+          if (hydratedUserIdRef.current && hydratedUserIdRef.current !== backendUser.id) {
+            onboardingMemoryStore = {
+              latestAppId: "",
+              latestPaymentId: "",
+              paymentReceipts: {},
+              drafts: {},
+            };
+            setBuyerType("");
+            setSellerType("");
+            setSelectedSellerTypes([]);
+            setUploadedDocs({});
+            setBuyerData(createInitialBuyerData());
+            setSellerData(createInitialSellerData());
+          }
+          hydratedUserIdRef.current = backendUser.id;
+          setSessionUser({ ...backendUser });
+        }
+
+        const freshSessionObj = backendUser?.id ? backendUser : sessionObj;
         const hasSavedBuyerReceipt = Boolean(getPaymentReceiptMemory("buyer"));
         const isPaidBuyer = Boolean(
           (userRes?.success && userRes.user ? userRes.user.buyerPaid : false) ||
-          sessionObj?.buyerPaid ||
+          freshSessionObj?.buyerPaid ||
           hasSavedBuyerReceipt
         );
         if (role === "buyer" && isPaidBuyer && modeParam !== "edit") {
           setSessionUser({
-            ...sessionObj,
+            ...freshSessionObj,
             ...(backendUser || {}),
             buyerPaid: true,
             buyerOnboarded: true,
@@ -679,8 +727,12 @@ function OnboardingContent({ initialRole, initialMode = "", initialUnlockCategor
             appStatusData.connectedCategories.length > 0
           ) {
             try {
-              const freshBuyerCats = await fetchActiveCategories("buyer");
-              if (Array.isArray(freshBuyerCats) && freshBuyerCats.length > 0) {
+              const freshBuyerCatsRes = await fetchActiveCategories("buyer");
+              const freshBuyerCats = Array.isArray(freshBuyerCatsRes?.data)
+                ? freshBuyerCatsRes.data
+                : [];
+              if (freshBuyerCats.length > 0) {
+                saveBuyerCategories(freshBuyerCats);
                 setDynamicBuyerCats(freshBuyerCats);
               }
             } catch {

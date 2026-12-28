@@ -12,6 +12,7 @@ import {
   logoutSession,
 } from "@/services/sessionAuth";
 import { getDynamicSellerProfile } from "@/services/sellerApi";
+import { getTabHeaders } from "@/services/tabSession";
 
 function SellerLayoutShell({ children }) {
   const router = useRouter();
@@ -26,9 +27,9 @@ function SellerLayoutShell({ children }) {
 
   const fetchVerification = useCallback(async () => {
     try {
-      const headers = {
+      const headers = getTabHeaders({
         "Cache-Control": "no-cache, no-store, must-revalidate",
-      };
+      });
 
       const [userRes, sellerRes, enqRes, notifRes] = await Promise.all([
         fetch("/api/user/me", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),

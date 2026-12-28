@@ -13,7 +13,8 @@ import {
   List,
 } from "lucide-react";
 import SellerSelect from "@/components/seller/ui/SellerSelect";
-import { getSellerCategories } from "@/services/categoryStorage";
+import { saveSellerCategories } from "@/services/categoryStorage";
+import { fetchActiveCategories } from "@/services/categoryApi";
 import ProductTable from "@/components/seller/products/ProductTable";
 import ProductViewModal from "@/components/seller/products/ProductViewModal";
 import {
@@ -24,6 +25,7 @@ import {
 
 export default function MyProductsPage() {
   const [products, setProducts] = useState([]);
+  const [dbCategories, setDbCategories] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchName, setSearchName] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All categories");
@@ -51,9 +53,16 @@ export default function MyProductsPage() {
     let isMounted = true;
     async function init() {
       try {
-        const res = await getSellerProducts();
-        if (isMounted && res.success && Array.isArray(res.data)) {
-          setProducts(res.data);
+        const [prodRes, catRes] = await Promise.all([
+          getSellerProducts(),
+          fetchActiveCategories("seller").catch(() => null),
+        ]);
+        if (isMounted && prodRes?.success && Array.isArray(prodRes.data)) {
+          setProducts(prodRes.data);
+        }
+        if (isMounted && catRes?.success && Array.isArray(catRes.data)) {
+          setDbCategories(catRes.data);
+          saveSellerCategories(catRes.data);
         }
       } catch (err) {
         console.error("Failed to load products:", err);
@@ -64,8 +73,25 @@ export default function MyProductsPage() {
       }
     }
     init();
+
+    let lastProdSyncAt = Date.now();
+    const handleSync = (force = false) => {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (!force && now - lastProdSyncAt < 10000) return;
+      lastProdSyncAt = now;
+      init();
+    };
+    const onCatEvent = () => handleSync(true);
+    const onFocusOrVis = () => handleSync(false);
+    window.addEventListener("focus", onFocusOrVis);
+    window.addEventListener("ulavan_categories_updated", onCatEvent);
+    document.addEventListener("visibilitychange", onFocusOrVis);
     return () => {
       isMounted = false;
+      window.removeEventListener("focus", onFocusOrVis);
+      window.removeEventListener("ulavan_categories_updated", onCatEvent);
+      document.removeEventListener("visibilitychange", onFocusOrVis);
     };
   }, []);
 
@@ -140,8 +166,8 @@ export default function MyProductsPage() {
     return { total: products.length, active, pending, inactive };
   }, [products]);
 
-  const dynamicCategories = getSellerCategories()
-    .filter((c) => c.status === "Active")
+  const dynamicCategories = dbCategories
+    .filter((c) => c.isActive !== false && c.status !== "Inactive")
     .map((c) => c.name);
   const categoryOptions = ["All categories", ...dynamicCategories];
   const statusOptions = [

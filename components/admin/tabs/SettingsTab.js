@@ -4,29 +4,9 @@ import React, { useState, useEffect } from "react";
 import { Settings, Bot, CheckCircle2, XCircle, AlertCircle, Check, User, Lock, ShieldCheck, Eye, EyeOff } from "lucide-react";
 
 export default function SettingsTab({ onNotify, onBotStatusChanged }) {
-  const [adminAccount] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const rawUser =
-          sessionStorage.getItem("ulavan_admin_user") ||
-          localStorage.getItem("ulavan_admin_user");
-        if (rawUser) {
-          const parsed = JSON.parse(rawUser);
-          if (parsed?.email || parsed?.role) {
-            return {
-              email: parsed.email || "admin@ulavansanthai.in",
-              role: String(parsed.role || "ADMIN").toUpperCase(),
-            };
-          }
-        }
-      } catch {
-        // ignore storage parse error
-      }
-    }
-    return {
-      email: "admin@ulavansanthai.in",
-      role: "ADMIN",
-    };
+  const [adminAccount, setAdminAccount] = useState({
+    email: "Loading...",
+    role: "ADMIN",
   });
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -54,12 +34,22 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/v1/admin/settings", { cache: "no-store" });
+        const [res, meRes] = await Promise.all([
+          fetch("/api/v1/admin/settings", { credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/v1/admin/me", { credentials: "same-origin", cache: "no-store" }).catch(() => null),
+        ]);
         const json = await res.json().catch(() => null);
+        const meJson = meRes ? await meRes.json().catch(() => null) : null;
         if (!cancelled && json?.success && json.settings) {
           setSettings((prev) => ({ ...prev, ...json.settings }));
           onBotStatusChanged?.(Boolean(json.settings.autoApprovalBotEnabled));
           if (Array.isArray(json.logs)) setBotLogs(json.logs);
+        }
+        if (!cancelled && meJson?.success && meJson.user) {
+          setAdminAccount({
+            email: meJson.user.email || "admin@ulavansanthai.in",
+            role: String(meJson.user.role || "ADMIN").toUpperCase(),
+          });
         }
       } catch {
         // ignore initial fetch error
@@ -94,19 +84,10 @@ export default function SettingsTab({ onNotify, onBotStatusChanged }) {
 
     setUpdatingPassword(true);
     try {
-      const token =
-        typeof window !== "undefined"
-          ? sessionStorage.getItem("ulavan_admin_token") ||
-            localStorage.getItem("ulavan_admin_token") ||
-            ""
-          : "";
-
-      const headers = { "Content-Type": "application/json" };
-      if (token) headers.Authorization = `Bearer ${token}`;
-
       const res = await fetch("/api/v1/admin/change-password", {
         method: "PUT",
-        headers,
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({
           email: adminAccount.email,
           currentPassword,

@@ -23,7 +23,7 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
     {
       label: "Total Buyers",
       value: stats.totalBuyers.toLocaleString(),
-      sub: "+14 this week",
+      sub: `${stats.activeBuyers} Active in DB`,
       subClass: "text-[#1D7A47]",
       icon: Users,
       iconClass: "text-[#1D7A47] bg-[#E8F5ED] border-[#D1EAD9]",
@@ -278,7 +278,7 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
                 <div className="text-xl font-black text-gray-900 leading-tight mt-0.5">
                   {stats.categories.toLocaleString()}
                 </div>
-                <div className="text-[10px] text-gray-400">5 Core Agri Segments</div>
+                <div className="text-[10px] text-gray-400">Live Seller &amp; Buyer Categories</div>
               </div>
 
               <div
@@ -291,7 +291,7 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
                 <div className="text-xl font-black text-gray-900 leading-tight mt-0.5">
                   {stats.enquiriesInteractions.toLocaleString()}
                 </div>
-                <div className="text-[10px] text-gray-400">Direct Farmer 0% Middleman</div>
+                <div className="text-[10px] text-gray-400">Total Enquiries in Database</div>
               </div>
             </div>
           </div>

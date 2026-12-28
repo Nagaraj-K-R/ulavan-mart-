@@ -17,14 +17,18 @@ export function middleware(request) {
     `\x1b[32m[PAGE VISIT]\x1b[0m  ${time} | \x1b[33m${method}\x1b[0m ${pathname} (Referer: ${referer})`
   );
 
-  const hasUserSession = request.cookies.get("ulavan_session")?.value === "1";
-  const userRole = decodeURIComponent(
-    request.cookies.get("ulavan_role")?.value || ""
-  )
-    .trim()
-    .toLowerCase();
+  const hasUserToken = request.cookies
+    .getAll()
+    .some(
+      (c) =>
+        (c.name === "ulavan_auth_token" || c.name.startsWith("ulavan_auth_token__")) &&
+        Boolean(c.value)
+    );
+  const hasUserSession =
+    hasUserToken && request.cookies.get("ulavan_session")?.value === "1";
+  const hasAdminToken = Boolean(request.cookies.get("ulavan_admin_token")?.value);
   const hasAdminSession =
-    request.cookies.get("ulavan_admin_session")?.value === "1";
+    hasAdminToken && request.cookies.get("ulavan_admin_session")?.value === "1";
 
   // Protect Admin routes (except /admin/login)
   if (pathname.startsWith("/admin")) {
@@ -34,30 +38,13 @@ export function middleware(request) {
     return NextResponse.next();
   }
 
-  // Protect Buyer routes
-  if (pathname.startsWith("/buyer")) {
-    if (!hasUserSession) {
-      return NextResponse.redirect(new URL("/login", request.url));
-    }
-    if (userRole === "seller") {
-      return NextResponse.redirect(new URL("/seller/home", request.url));
-    }
-    return NextResponse.next();
-  }
-
-  // Protect Seller routes
-  if (pathname.startsWith("/seller")) {
-    if (!hasUserSession) {
-      return NextResponse.redirect(new URL("/login", request.url));
-    }
-    if (userRole === "buyer") {
-      return NextResponse.redirect(new URL("/buyer", request.url));
-    }
-    return NextResponse.next();
-  }
-
-  // Protect Onboarding & Get Started routes
-  if (pathname.startsWith("/onboarding") || pathname.startsWith("/get-started")) {
+  // Protect Buyer, Seller, Onboarding & Get Started routes with HttpOnly token + session cookies
+  if (
+    pathname.startsWith("/buyer") ||
+    pathname.startsWith("/seller") ||
+    pathname.startsWith("/onboarding") ||
+    pathname.startsWith("/get-started")
+  ) {
     if (!hasUserSession) {
       return NextResponse.redirect(new URL("/login", request.url));
     }

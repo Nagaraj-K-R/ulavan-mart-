@@ -216,8 +216,6 @@ export const DEFAULT_BUYER_CATEGORIES = [
   },
 ];
 
-const SELLER_STORAGE_KEY = "ulavan_admin_seller_categories";
-const BUYER_STORAGE_KEY = "ulavan_admin_buyer_categories";
 const CATEGORY_UPDATE_EVENT = "ulavan_categories_updated";
 
 /**
@@ -233,25 +231,23 @@ export function emitCategorySyncEvent() {
   notifyCategoryUpdate();
 }
 
-let memorySellerCategories = [...DEFAULT_SELLER_CATEGORIES];
-let memoryBuyerCategories = [...DEFAULT_BUYER_CATEGORIES];
+let memorySellerCategories = [];
+let memoryBuyerCategories = [];
 
 export function getSellerCategories() {
-  return memorySellerCategories.length > 0 ? memorySellerCategories : DEFAULT_SELLER_CATEGORIES;
+  return memorySellerCategories;
 }
 
 export function getBuyerCategories() {
-  return memoryBuyerCategories.length > 0 ? memoryBuyerCategories : DEFAULT_BUYER_CATEGORIES;
+  return memoryBuyerCategories;
 }
 
 export function saveSellerCategories(categories) {
-  memorySellerCategories = Array.isArray(categories) && categories.length > 0 ? categories : DEFAULT_SELLER_CATEGORIES;
-  notifyCategoryUpdate();
+  memorySellerCategories = Array.isArray(categories) ? categories : [];
 }
 
 export function saveBuyerCategories(categories) {
-  memoryBuyerCategories = Array.isArray(categories) && categories.length > 0 ? categories : DEFAULT_BUYER_CATEGORIES;
-  notifyCategoryUpdate();
+  memoryBuyerCategories = Array.isArray(categories) ? categories : [];
 }
 
 /**

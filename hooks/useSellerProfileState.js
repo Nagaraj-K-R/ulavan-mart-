@@ -8,7 +8,8 @@ import {
   updateSessionUser as updateSessionUserMemory,
   logoutSession,
 } from "@/services/sessionAuth";
-import { getSellerCategories } from "@/services/categoryStorage";
+import { getSellerCategories, saveSellerCategories } from "@/services/categoryStorage";
+import { fetchActiveCategories } from "@/services/categoryApi";
 import {
   getDynamicSellerProfile,
   getSellerProfile,
@@ -263,8 +264,12 @@ function normalizeClassificationKey(str) {
     .replace(/\s+/g, " ");
 }
 
-function resolveRichSellerTypes(userObj, sellerData) {
-  const fromBase = getSellerUnlockedCategories(userObj);
+function resolveRichSellerTypes(userObj, sellerData, categoryItems = null) {
+  const availableCats =
+    Array.isArray(categoryItems) && categoryItems.length > 0
+      ? categoryItems
+      : getSellerCategories();
+  const fromBase = getSellerUnlockedCategories(userObj, availableCats);
   if (fromBase.length > 0) return fromBase;
 
   const tokens = [];
@@ -299,7 +304,6 @@ function resolveRichSellerTypes(userObj, sellerData) {
     if (sellerData.otherSellerName || sellerData.other_seller_name) tokens.push("Other");
   }
 
-  const availableCats = getSellerCategories();
   const resolved = new Set();
   for (const token of tokens) {
     const norm = normalizeClassificationKey(token);
@@ -314,7 +318,7 @@ function resolveRichSellerTypes(userObj, sellerData) {
   return Array.from(resolved);
 }
 
-function deriveRichSellerProfile(userObj) {
+function deriveRichSellerProfile(userObj, categoryItems = null) {
   const base = getDynamicSellerProfile(userObj);
   if (!userObj || Object.keys(userObj).length === 0) {
     return {
@@ -412,7 +416,7 @@ function deriveRichSellerProfile(userObj) {
       "",
   };
 
-  const resolvedTypes = resolveRichSellerTypes(userObj, sellerData);
+  const resolvedTypes = resolveRichSellerTypes(userObj, sellerData, categoryItems);
   const businessName =
     sellerData.farmerFarmName ||
     sellerData.fpoName ||
@@ -618,6 +622,7 @@ export function useSellerProfileState() {
   const router = useRouter();
   const sessionUser = useFullSessionUser();
   const [liveProfileUser, setLiveProfileUser] = useState(null);
+  const [dbSellerCategories, setDbSellerCategories] = useState(() => getSellerCategories());
   const [overrides, setOverrides] = useState({});
 
   const [isSaving, setIsSaving] = useState(false);
@@ -629,8 +634,13 @@ export function useSellerProfileState() {
     Promise.all([
       getSellerProfile().catch(() => null),
       fetchCurrentUserProfile().catch(() => null),
-    ]).then(([sellerRes, userRes]) => {
+      fetchActiveCategories("seller").catch(() => null),
+    ]).then(([sellerRes, userRes, catsRes]) => {
       if (!isMounted) return;
+      if (catsRes?.success && Array.isArray(catsRes.data)) {
+        saveSellerCategories(catsRes.data);
+        setDbSellerCategories(catsRes.data);
+      }
 
       const sellerObj =
         sellerRes?.success && sellerRes.data
@@ -758,8 +768,8 @@ export function useSellerProfileState() {
   }, [sessionUser, liveProfileUser]);
 
   const baseProfile = useMemo(
-    () => deriveRichSellerProfile(mergedUser),
-    [mergedUser]
+    () => deriveRichSellerProfile(mergedUser, dbSellerCategories),
+    [mergedUser, dbSellerCategories]
   );
 
   const profile = useMemo(
@@ -982,20 +992,16 @@ export function useSellerProfileState() {
             }),
       }));
 
-      setOverrides({});
-      if (res.success) {
-        setSaveNotice(
-          mode === "settings"
-            ? "Account settings saved successfully."
-            : "Profile and onboarding details saved successfully."
-        );
-        return true;
+      if (!res.success) {
+        setSaveError(res.error || "Failed to save changes to database.");
+        return false;
       }
 
+      setOverrides({});
       setSaveNotice(
         mode === "settings"
-          ? "Account settings updated in your active session."
-          : "Profile details updated in your active session."
+          ? "Account settings saved to database successfully."
+          : "Profile and onboarding details saved to database successfully."
       );
       return true;
     } finally {

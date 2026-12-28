@@ -4216,24 +4216,18 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       fetch("/api/v1/hero-banners", { cache: "no-store" })
         .then(function (r) { return r.json(); })
         .catch(function () { return { success: false, banners: [] }; }),
-      fetch("/api/hero-ui-config", { cache: "no-store" })
-        .then(function (r) { return r.json(); })
-        .catch(function () { return { success: false, config: null }; }),
     ]);
     var bundle = results[0];
     var bannerRes = results[1];
-    var uiRes = results[2];
     window.__LIVE_HERO_BANNERS__ = bannerRes && bannerRes.success && Array.isArray(bannerRes.banners)
       ? bannerRes.banners
       : [];
     window.__LIVE_DEFAULT_SLIDES__ = bannerRes && bannerRes.success && bannerRes.defaultSlides
       ? bannerRes.defaultSlides
       : {};
-    var baseTheme = bannerRes && bannerRes.success && bannerRes.pageTheme
+    window.__LIVE_PAGE_THEME__ = bannerRes && bannerRes.success && bannerRes.pageTheme
       ? bannerRes.pageTheme
       : {};
-    var uiCfg = uiRes && uiRes.success && uiRes.config ? uiRes.config : {};
-    window.__LIVE_PAGE_THEME__ = Object.assign({}, baseTheme, uiCfg);
     applyBuyerPageTheme();
     window.__BUYER_APPLY_DATA__(bundle);
     window.__BUYER_ALREADY_HYDRATED__ = true;
@@ -4251,6 +4245,22 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         }).catch(function () {});
       }
     }, 5000);
+
+    var lastBuyerSyncMs = 0;
+    var triggerLiveDbSync = function (forceSync) {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      var nowMs = Date.now();
+      if (!forceSync && nowMs - lastBuyerSyncMs < 15000) return;
+      lastBuyerSyncMs = nowMs;
+      if (typeof window.__BUYER_HYDRATE__ === "function") {
+        window.__BUYER_HYDRATE__().catch(function () {});
+      }
+    };
+    window.addEventListener("focus", function () { triggerLiveDbSync(false); });
+    window.addEventListener("ulavan_categories_updated", function () { triggerLiveDbSync(true); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") triggerLiveDbSync(false);
+    });
   }
 })();
 `;

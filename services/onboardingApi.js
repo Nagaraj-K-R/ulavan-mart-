@@ -6,9 +6,10 @@
  */
 
 import { apiFetch } from "./apiConfig";
+import { getTabHeaders } from "./tabSession";
 
 export function getAuthHeaders(isMultipart = false) {
-  const headers = {};
+  const headers = getTabHeaders();
   if (!isMultipart) {
     headers["Content-Type"] = "application/json";
   }

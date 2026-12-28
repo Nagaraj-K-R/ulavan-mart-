@@ -62,8 +62,20 @@ export default function SellerDashboardClient() {
     }
 
     loadDashboardData();
+    let lastDashSyncAt = Date.now();
+    const handleThrottledSync = () => {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastDashSyncAt < 12000) return;
+      lastDashSyncAt = now;
+      loadDashboardData();
+    };
+    window.addEventListener("focus", handleThrottledSync);
+    document.addEventListener("visibilitychange", handleThrottledSync);
     return () => {
       isMounted = false;
+      window.removeEventListener("focus", handleThrottledSync);
+      document.removeEventListener("visibilitychange", handleThrottledSync);
     };
   }, [sessionUser, profile?.id]);
 

@@ -4,9 +4,10 @@ import React, { useState, useMemo, useEffect } from "react";
 import { CheckCheck } from "lucide-react";
 import NotificationList from "@/components/seller/notifications/NotificationList";
 import EventsCoveredCard from "@/components/seller/notifications/EventsCoveredCard";
+import { getTabHeaders } from "@/services/tabSession";
 
 function getAuthHeaders() {
-  return { "Content-Type": "application/json" };
+  return getTabHeaders({ "Content-Type": "application/json" });
 }
 
 export default function NotificationsPage() {
@@ -62,6 +63,7 @@ export default function NotificationsPage() {
     await fetch("/api/v1/seller/notifications/read", {
       method: "PATCH",
       headers: getAuthHeaders(),
+      credentials: "same-origin",
       body: JSON.stringify({ ids: allIds }),
     }).catch(() => null);
   };
@@ -76,6 +78,7 @@ export default function NotificationsPage() {
     await fetch("/api/v1/seller/notifications/read", {
       method: "PATCH",
       headers: getAuthHeaders(),
+      credentials: "same-origin",
       body: JSON.stringify(nextUnread ? { unreadIds: [id] } : { ids: [id] }),
     }).catch(() => null);
   };

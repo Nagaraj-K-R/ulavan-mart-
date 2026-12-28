@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import FormInput from "@/components/forms/FormInput";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
 import { clearSessionUser } from "@/services/sessionAuth";
+import { getTabHeaders } from "@/services/tabSession";
 
 function PasswordEyeIcon({ isVisible }) {
   return (
@@ -147,7 +148,8 @@ export default function BasicRegistrationPage() {
     try {
       const res = await fetch("/api/auth/email/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getTabHeaders({ "Content-Type": "application/json" }),
+        credentials: "same-origin",
         body: JSON.stringify({
           email: formData.email.trim().toLowerCase(),
           otp: entered,

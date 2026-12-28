@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSessionUser, getSellerVerificationState } from "@/services/sessionAuth";
+import { getTabHeaders } from "@/services/tabSession";
 import "./seller-home.css";
 import { SELLER_HOME_HTML } from "./sellerHomeHtml";
 
@@ -14,9 +15,9 @@ export default function SellerHomeClient() {
 
   useEffect(() => {
     let active = true;
-    const headers = {
+    const headers = getTabHeaders({
       "Cache-Control": "no-cache, no-store, must-revalidate",
-    };
+    });
 
     Promise.all([
       fetch("/api/user/me", { headers, credentials: "same-origin", cache: "no-store" }).catch(() => null),

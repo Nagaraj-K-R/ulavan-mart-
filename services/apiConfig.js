@@ -4,6 +4,8 @@
  * Never reads or stores JWT tokens or DB rows in localStorage/sessionStorage.
  */
 
+import { getTabHeaders } from "./tabSession";
+
 export const API_BASE_URL =
   typeof window !== "undefined"
     ? ""
@@ -19,6 +21,7 @@ export async function apiFetch(endpoint, options = {}) {
     "Cache-Control": "no-cache, no-store, must-revalidate",
     Pragma: "no-cache",
     Expires: "0",
+    ...getTabHeaders(),
     ...options.headers,
   };
 

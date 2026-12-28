@@ -26,6 +26,7 @@ import {
   fetchActiveCategories,
   fetchSellerUnlockedCategories,
 } from "@/services/categoryApi";
+import { saveSellerCategories } from "@/services/categoryStorage";
 import { getSellerProfile, updateSellerProfile } from "@/services/sellerApi";
 import { submitApplication } from "@/services/onboardingApi";
 import {
@@ -78,6 +79,7 @@ function SellerSubscriptionContent() {
       : Array.isArray(catRes?.data?.categories)
       ? catRes.data.categories
       : [];
+    saveSellerCategories(cats);
     setDbCategories(cats);
 
     const unlockedIds =
@@ -127,8 +129,24 @@ function SellerSubscriptionContent() {
       await loadSubscriptionData();
     };
     init();
+    let lastSyncAt = Date.now();
+    const triggerSync = (force = false) => {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (!force && now - lastSyncAt < 10000) return;
+      lastSyncAt = now;
+      init();
+    };
+    const onCatEvent = () => triggerSync(true);
+    const onFocusOrVis = () => triggerSync(false);
+    window.addEventListener("focus", onFocusOrVis);
+    window.addEventListener("ulavan_categories_updated", onCatEvent);
+    document.addEventListener("visibilitychange", onFocusOrVis);
     return () => {
       isMounted = false;
+      window.removeEventListener("focus", onFocusOrVis);
+      window.removeEventListener("ulavan_categories_updated", onCatEvent);
+      document.removeEventListener("visibilitychange", onFocusOrVis);
     };
   }, [loadSubscriptionData]);
 

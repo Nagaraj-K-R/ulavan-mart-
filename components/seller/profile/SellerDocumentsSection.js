@@ -113,7 +113,7 @@ export default function SellerDocumentsSection({
         </div>
 
         <span className="px-2 py-0.5 rounded-full bg-[#F5F7EC] border border-[#DDE7CE] text-[10px] font-bold text-[#0B3C26]">
-          {existingDocKeys.length} uploaded
+          {slotKeys.length} uploaded
         </span>
       </div>
 

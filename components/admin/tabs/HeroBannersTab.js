@@ -109,27 +109,19 @@ export default function HeroBannersTab({ onNotify }) {
     setPageTheme(nextTheme);
     setSavingOrder(true);
     try {
-      const [themeRes, uiRes] = await Promise.all([
-        fetch("/api/v1/admin/hero-banners/page-theme", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slideOrder: nextKeys }),
-        }),
-        fetch("/api/hero-ui-config", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slideOrder: nextKeys }),
-        }).catch(() => null),
-      ]);
+      const themeRes = await fetch("/api/v1/admin/hero-banners/page-theme", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slideOrder: nextKeys }),
+      });
       const themeData = await themeRes.json();
-      const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
       if (!themeRes.ok || !themeData?.success) {
-        throw new Error(themeData?.message || uiData?.message || "Failed to save slide order");
+        throw new Error(themeData?.message || "Failed to save slide order");
       }
       setPageTheme((prev) => ({
         ...prev,
         ...(themeData.pageTheme || {}),
-        slideOrder: themeData.pageTheme?.slideOrder || uiData?.config?.slideOrder || nextKeys,
+        slideOrder: themeData.pageTheme?.slideOrder || nextKeys,
       }));
       onNotify?.("Hero slide order updated on Buyer Home!");
     } catch (err) {
@@ -151,19 +143,14 @@ export default function HeroBannersTab({ onNotify }) {
 
   const loadBanners = async () => {
     try {
-      const [res, uiRes] = await Promise.all([
-        fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" }),
-        fetch("/api/hero-ui-config", { cache: "no-store" }).catch(() => null),
-      ]);
+      const res = await fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" });
       const data = await res.json();
-      const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
       if (data?.success) {
         setBanners(Array.isArray(data.banners) ? data.banners : []);
         setDefaultSlides(data.defaultSlides && typeof data.defaultSlides === "object" ? data.defaultSlides : {});
         setPageTheme((prev) => ({
           ...prev,
           ...(data.pageTheme || {}),
-          ...(uiData?.success && uiData.config ? uiData.config : {}),
         }));
       }
     } catch (err) {
@@ -177,19 +164,14 @@ export default function HeroBannersTab({ onNotify }) {
     let cancelled = false;
     (async () => {
       try {
-        const [res, uiRes] = await Promise.all([
-          fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" }),
-          fetch("/api/hero-ui-config", { cache: "no-store" }).catch(() => null),
-        ]);
+        const res = await fetch("/api/v1/admin/hero-banners/admin/all", { cache: "no-store" });
         const data = await res.json();
-        const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
         if (!cancelled && data?.success) {
           setBanners(Array.isArray(data.banners) ? data.banners : []);
           setDefaultSlides(data.defaultSlides && typeof data.defaultSlides === "object" ? data.defaultSlides : {});
           setPageTheme((prev) => ({
             ...prev,
             ...(data.pageTheme || {}),
-            ...(uiData?.success && uiData.config ? uiData.config : {}),
           }));
         }
       } catch (err) {
@@ -398,29 +380,16 @@ export default function HeroBannersTab({ onNotify }) {
   const handleSavePageTheme = async () => {
     setSavingPageTheme(true);
     try {
-      const [res, uiRes] = await Promise.all([
-        fetch("/api/v1/admin/hero-banners/page-theme", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(pageTheme),
-        }),
-        fetch("/api/hero-ui-config", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            slideOrder: pageTheme.slideOrder,
-            headingColor: pageTheme.headingColor,
-            accentColor: pageTheme.accentColor,
-          }),
-        }),
-      ]);
+      const res = await fetch("/api/v1/admin/hero-banners/page-theme", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(pageTheme),
+      });
       const data = await res.json();
-      const uiData = await uiRes.json();
       if (!res.ok || !data?.success) throw new Error(data?.message || "Failed to save page background");
       setPageTheme((prev) => ({
         ...prev,
         ...(data.pageTheme || {}),
-        ...(uiData?.success && uiData.config ? uiData.config : {}),
       }));
       onNotify?.("Buyer Portal background & colors saved!");
     } catch (err) {
@@ -433,16 +402,11 @@ export default function HeroBannersTab({ onNotify }) {
   const handleResetPageTheme = async () => {
     setSavingPageTheme(true);
     try {
-      const [res, uiRes] = await Promise.all([
-        fetch("/api/v1/admin/hero-banners/page-theme", { method: "DELETE" }),
-        fetch("/api/hero-ui-config", { method: "DELETE" }).catch(() => null),
-      ]);
+      const res = await fetch("/api/v1/admin/hero-banners/page-theme", { method: "DELETE" });
       const data = await res.json();
-      const uiData = uiRes ? await uiRes.json().catch(() => null) : null;
       if (data?.success && data.pageTheme) {
         setPageTheme({
           ...data.pageTheme,
-          ...(uiData?.success && uiData.config ? uiData.config : { slideOrder: [], headingColor: "#0B311E", accentColor: "#68B82B" }),
         });
         onNotify?.("Buyer Portal background & colors reset to default");
       }

@@ -21,7 +21,7 @@ async function proxyV1Request(request, { params }) {
   if (path === "admin/session" && request.method === "GET") {
     const hasAdminToken = Boolean(request.cookies.get(ADMIN_TOKEN_COOKIE)?.value);
     const hasAdminFlag = request.cookies.get(ADMIN_SESSION_COOKIE)?.value === "1";
-    if (!hasAdminToken && !hasAdminFlag) {
+    if (!hasAdminToken || !hasAdminFlag) {
       return NextResponse.json({ success: false, authenticated: false }, { status: 401 });
     }
     return NextResponse.json({ success: true, authenticated: true });

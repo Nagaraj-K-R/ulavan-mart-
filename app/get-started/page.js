@@ -13,6 +13,7 @@ import {
   logoutSession,
 } from "@/services/sessionAuth";
 import BrandLogo from "@/components/ui/BrandLogo";
+import { getTabHeaders } from "@/services/tabSession";
 
 export default function GetStartedPage() {
   const router = useRouter();
@@ -23,9 +24,9 @@ export default function GetStartedPage() {
 
   const syncLiveStatus = async (isMountedCheck = () => true) => {
     try {
-      const headers = {
+      const headers = getTabHeaders({
         "Cache-Control": "no-cache, no-store, must-revalidate",
-      };
+      });
 
       const userRes = await fetch("/api/user/me", {
         headers,

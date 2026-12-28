@@ -1,4 +1,4 @@
-import { Inter, Outfit, Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
+import { Inter, Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
 const inter = Inter({
@@ -19,12 +19,6 @@ const spaceGrotesk = Space_Grotesk({
   display: "swap",
 });
 
-const outfit = Outfit({
-  variable: "--font-outfit",
-  subsets: ["latin"],
-  display: "swap",
-});
-
 export const metadata = {
   title: "Ulavan Santhai — Agricultural Marketplace",
   description:
@@ -39,7 +33,7 @@ export default function RootLayout({ children }) {
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${plusJakartaSans.variable} ${spaceGrotesk.variable} ${outfit.variable} h-full antialiased`}
+      className={`${inter.variable} ${plusJakartaSans.variable} ${spaceGrotesk.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col font-sans">{children}</body>
     </html>

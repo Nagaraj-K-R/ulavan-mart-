@@ -13,7 +13,7 @@ async function proxyAuthRequest(request, { params }) {
 
   if (path === "logout") {
     const res = NextResponse.json({ success: true, message: "Logged out." });
-    clearUserCookies(res);
+    clearUserCookies(res, request);
     clearAdminCookies(res);
     return res;
   }

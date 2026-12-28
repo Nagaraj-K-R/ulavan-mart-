@@ -1,4 +1,5 @@
 import { apiFetch } from "./apiConfig";
+import { getTabHeaders } from "./tabSession";
 
 export async function fetchMarketplaceProducts(filters = {}) {
   const params = new URLSearchParams();
@@ -91,6 +92,7 @@ export async function uploadReviewImage(file) {
 
     const res = await fetch("/api/v1/marketplace/products/reviews/upload-image", {
       method: "POST",
+      headers: getTabHeaders(),
       credentials: "same-origin",
       body: formData,
     });

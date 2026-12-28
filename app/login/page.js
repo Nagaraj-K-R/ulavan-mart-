@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import HandshakeLoader from "@/components/ui/HandshakeLoader";
 import { setSessionUser, syncAuthCookies } from "@/services/sessionAuth";
+import { getTabHeaders } from "@/services/tabSession";
 
 function LoginContent() {
   const router = useRouter();
@@ -62,9 +63,9 @@ function LoginContent() {
       // Strict Backend API login (JWT is stored server-side in an HttpOnly cookie)
       const response = await fetch("/api/auth/login", {
         method: "POST",
-        headers: {
+        headers: getTabHeaders({
           "Content-Type": "application/json",
-        },
+        }),
         credentials: "same-origin",
         body: JSON.stringify({
           identifier: identifier.trim().toLowerCase(),
@@ -100,11 +101,9 @@ function LoginContent() {
         syncAuthCookies(userData);
       }
 
-      // Keep handshake animation visible briefly while navigating, then reset
-      setTimeout(() => {
-        router.push(targetRoute);
-        setTimeout(() => setIsLoading(false), 1200);
-      }, 450);
+      // Navigate immediately without artificial delay
+      router.push(targetRoute);
+      setIsLoading(false);
     } catch {
       setIsLoading(false);
       setPopup({

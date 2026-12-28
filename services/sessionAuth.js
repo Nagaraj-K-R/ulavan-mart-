@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { getTabHeaders } from "./tabSession";
 
 export const defaultSessionUser = {
   name: "",
@@ -138,30 +139,13 @@ export function clearSessionUser() {
   emitSessionUpdate();
 }
 
-export function syncAuthCookies(userData) {
-  if (typeof document === "undefined") return;
-  try {
-    const roleVal = String(
-      userData?.activeRole || userData?.role || "unassigned"
-    )
-      .trim()
-      .toLowerCase();
-    document.cookie = "ulavan_session=1; path=/; SameSite=Lax";
-    document.cookie = `ulavan_role=${encodeURIComponent(roleVal)}; path=/; SameSite=Lax`;
-  } catch {
-    // ignore cookie errors
-  }
-}
+/**
+ * Cookie management is handled strictly via server-side HttpOnly cookies in serverProxy.js.
+ * Client JavaScript never writes or reads auth/session/role cookies.
+ */
+export function syncAuthCookies() {}
 
-export function clearAuthCookies() {
-  if (typeof document === "undefined") return;
-  try {
-    document.cookie = "ulavan_session=; path=/; Max-Age=0; SameSite=Lax";
-    document.cookie = "ulavan_role=; path=/; Max-Age=0; SameSite=Lax";
-  } catch {
-    // ignore cookie errors
-  }
-}
+export function clearAuthCookies() {}
 
 export async function hydrateSessionUser({ force = false } = {}) {
   if (typeof window === "undefined") return null;
@@ -181,6 +165,7 @@ export async function hydrateSessionUser({ force = false } = {}) {
   inflightHydration = (async () => {
     try {
       const res = await fetch("/api/user/me", {
+        headers: getTabHeaders(),
         credentials: "same-origin",
         cache: "no-store",
       }).catch(() => null);
@@ -219,6 +204,7 @@ export async function logoutSession() {
   if (typeof window !== "undefined") {
     await fetch("/api/auth/logout", {
       method: "POST",
+      headers: getTabHeaders(),
       credentials: "same-origin",
     }).catch(() => null);
   }
@@ -267,10 +253,8 @@ export function useSessionUser() {
   );
 
   useEffect(() => {
-    if (typeof document !== "undefined" && !memorySessionUser) {
-      if (document.cookie.includes("ulavan_session=1")) {
-        hydrateSessionUser().catch(() => null);
-      }
+    if (typeof window !== "undefined" && !memorySessionUser) {
+      hydrateSessionUser().catch(() => null);
     }
   }, []);
 

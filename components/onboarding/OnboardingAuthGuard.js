@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { logoutSession, setSessionUser } from "@/services/sessionAuth";
+import { getTabHeaders } from "@/services/tabSession";
 
 export default function OnboardingAuthGuard({ children }) {
   const router = useRouter();
@@ -14,9 +15,9 @@ export default function OnboardingAuthGuard({ children }) {
     const verifyAuth = async () => {
       try {
         const res = await fetch("/api/user/me", {
-          headers: {
+          headers: getTabHeaders({
             "Cache-Control": "no-cache, no-store, must-revalidate",
-          },
+          }),
           credentials: "same-origin",
           cache: "no-store",
         }).catch(() => null);
