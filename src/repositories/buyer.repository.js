@@ -152,6 +152,28 @@ export const getBuyerAccessState = async (buyerId) => {
 };
 
 /**
+ * Resolve the buyer's latest confirmed BUYER payment ID for audit linking.
+ * @param {string} buyerId
+ * @returns {Promise<string|null>}
+ */
+export const findLatestConfirmedBuyerPaymentId = async (buyerId) => {
+  if (!buyerId) return null;
+  const rows = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.userId, buyerId),
+        eq(payments.role, 'BUYER'),
+        inArray(payments.status, ['CONFIRMED', 'PAID', 'CAPTURED', 'SUCCESS'])
+      )
+    )
+    .orderBy(desc(payments.paidAt), desc(payments.createdAt))
+    .limit(1);
+  return rows[0]?.id || null;
+};
+
+/**
  * Ensure Buyer has access to approach a Seller; consumes 1 slot if new Seller.
  * Duplicate enquiries to the same Seller consume 0 extra slots (BRD 8.10).
  * @param {object} params
@@ -179,6 +201,16 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
 
   // Allow continuing chats with previously unlocked/contacted sellers even after plan expiry
   if (existing) {
+    // Backfill audit payment link lazily if an older row had NULL payment_id
+    if (!existing.paymentId) {
+      const resolvedPaymentId = paymentId || (await findLatestConfirmedBuyerPaymentId(buyerId));
+      if (resolvedPaymentId) {
+        await db
+          .update(buyerSellerAccess)
+          .set({ paymentId: resolvedPaymentId })
+          .where(eq(buyerSellerAccess.id, existing.id));
+      }
+    }
     return { alreadyUnlocked: true, accessState };
   }
 
@@ -198,23 +230,18 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
     throw error;
   }
 
-  if (existing) {
-    await db
-      .update(buyerSellerAccess)
-      .set({ createdAt: new Date(), paymentId })
-      .where(eq(buyerSellerAccess.id, existing.id));
-  } else {
-    await db
-      .insert(buyerSellerAccess)
-      .values({
-        id: `bsa_${crypto.randomUUID().slice(0, 12)}`,
-        buyerId,
-        sellerId,
-        paymentId,
-        createdAt: new Date(),
-      })
-      .onConflictDoNothing();
-  }
+  const resolvedPaymentId = paymentId || (await findLatestConfirmedBuyerPaymentId(buyerId));
+
+  await db
+    .insert(buyerSellerAccess)
+    .values({
+      id: `bsa_${crypto.randomUUID().slice(0, 12)}`,
+      buyerId,
+      sellerId,
+      paymentId: resolvedPaymentId,
+      createdAt: new Date(),
+    })
+    .onConflictDoNothing();
 
   const updatedState = await getBuyerAccessState(buyerId);
   return { alreadyUnlocked: false, accessState: updatedState };
