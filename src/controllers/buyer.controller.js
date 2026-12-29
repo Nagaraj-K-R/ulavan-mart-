@@ -143,9 +143,33 @@ export const updateBuyerProfile = async (req, res) => {
       'categoryDetails',
     ];
 
+    const existingAccess = await buyerRepository.getBuyerAccessState(authUser.id);
+    const existingProfile = existingAccess?.profile || null;
+
     for (const key of allowedFields) {
       if (body[key] !== undefined) {
         updatePayload[key] = body[key];
+      }
+    }
+
+    // Security: Prevent buyers from switching to an unapproved classification via profile update.
+    if (existingProfile?.buyerType && updatePayload.buyerType !== undefined) {
+      const requestedType = String(updatePayload.buyerType || '').trim();
+      const allowedTypes = new Set();
+      const collect = (val) => {
+        if (!val) return;
+        if (Array.isArray(val)) { val.forEach(collect); return; }
+        String(val).split(',').forEach((p) => {
+          const clean = String(p || '').trim().toLowerCase();
+          if (clean) allowedTypes.add(clean);
+        });
+      };
+      collect(existingProfile.buyerType);
+      collect(existingProfile.categoryDetails?.buyerCategoryName);
+      collect(existingProfile.categoryDetails?.buyerTypes);
+      collect(existingProfile.categoryDetails?.unlockedCategories);
+      if (requestedType && !allowedTypes.has(requestedType.toLowerCase())) {
+        updatePayload.buyerType = existingProfile.buyerType;
       }
     }
 
