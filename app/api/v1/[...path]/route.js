@@ -13,6 +13,13 @@ async function proxyV1Request(request, { params }) {
   const url = new URL(request.url);
 
   if (path === "admin/logout") {
+    // SECURITY (M-04): Restrict logout strictly to POST to prevent GET logout CSRF
+    if (request.method !== "POST") {
+      return NextResponse.json(
+        { success: false, message: "Method Not Allowed. Use POST to log out." },
+        { status: 405, headers: { Allow: "POST" } }
+      );
+    }
     const res = NextResponse.json({ success: true, message: "Admin logged out." });
     clearAdminCookies(res);
     return res;
@@ -23,6 +30,17 @@ async function proxyV1Request(request, { params }) {
     const hasAdminFlag = request.cookies.get(ADMIN_SESSION_COOKIE)?.value === "1";
     if (!hasAdminToken || !hasAdminFlag) {
       return NextResponse.json({ success: false, authenticated: false }, { status: 401 });
+    }
+    // SECURITY (M-04): Verify actual Admin JWT signature/expiry against backend /admin/me
+    const checkRes = await proxyBackendRequest(request, {
+      targetPaths: "/api/v1/admin/me",
+      isAdminScope: true,
+      authMode: "none",
+    });
+    if (!checkRes.ok) {
+      const denied = NextResponse.json({ success: false, authenticated: false }, { status: 401 });
+      clearAdminCookies(denied);
+      return denied;
     }
     return NextResponse.json({ success: true, authenticated: true });
   }

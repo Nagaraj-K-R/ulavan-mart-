@@ -31,7 +31,6 @@ export async function createEnquiry(enquiryInput) {
     unit: enquiryInput.unit || "kg",
     message: enquiryInput.message.trim(),
     deliveryLocation: enquiryInput.deliveryLocation || "",
-    targetPrice: enquiryInput.targetPrice || "",
   };
 
   return apiFetch("/api/v1/enquiries", {
@@ -135,6 +134,57 @@ export async function replyToEnquiryAsBuyer(enquiryId, messageText) {
     method: "POST",
     body: JSON.stringify({ message: messageText, senderRole: "BUYER" }),
   });
+}
+
+/**
+ * Edit an existing message (sender only, persisted in PostgreSQL)
+ */
+export async function editEnquiryMessage(enquiryId, messageId, messageText) {
+  if (!enquiryId || !messageId) {
+    return { success: false, error: "Enquiry ID and Message ID are required." };
+  }
+  const clean = String(messageText || "").trim();
+  if (!clean) {
+    return { success: false, error: "Message text cannot be empty." };
+  }
+  return apiFetch(
+    `/api/v1/enquiries/${encodeURIComponent(enquiryId)}/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ message: clean }),
+    }
+  );
+}
+
+/**
+ * Soft-delete an existing message (sender only, persisted in PostgreSQL)
+ */
+export async function deleteEnquiryMessage(enquiryId, messageId) {
+  if (!enquiryId || !messageId) {
+    return { success: false, error: "Enquiry ID and Message ID are required." };
+  }
+  return apiFetch(
+    `/api/v1/enquiries/${encodeURIComponent(enquiryId)}/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
+/**
+ * Toggle or remove an emoji reaction on a message (persisted in PostgreSQL)
+ */
+export async function reactToEnquiryMessage(enquiryId, messageId, emoji) {
+  if (!enquiryId || !messageId) {
+    return { success: false, error: "Enquiry ID and Message ID are required." };
+  }
+  return apiFetch(
+    `/api/v1/enquiries/${encodeURIComponent(enquiryId)}/messages/${encodeURIComponent(messageId)}/react`,
+    {
+      method: "POST",
+      body: JSON.stringify({ emoji: emoji || "" }),
+    }
+  );
 }
 
 /**

@@ -195,6 +195,7 @@ export async function getSellerProducts(filters = {}) {
         moq: moqStr,
         availability: p.moq?.availability || "Available",
         listingStatus: formatListingStatus(p.status),
+        viewsCount: Number(p.viewsCount ?? p.views_count ?? 0),
         image: primaryImg?.url || "",
         raw: p,
       };

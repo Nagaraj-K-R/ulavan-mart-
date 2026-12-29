@@ -1023,7 +1023,7 @@ export default function ProductsTab({
                       key={imgObj?.url || idx}
                       href={imgObj?.url}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="block rounded-xl overflow-hidden border border-gray-200 bg-gray-50 aspect-square hover:border-[#174B35] transition-colors"
                     >
                       <img
@@ -1134,7 +1134,7 @@ export default function ProductsTab({
                         <a
                           href={c.documentUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="text-[11px] font-bold text-[#174B35] underline shrink-0"
                         >
                           View Doc ↗

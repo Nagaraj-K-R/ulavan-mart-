@@ -154,6 +154,18 @@ export async function resolveSellerCategoryRequest(sellerId, payload = {}) {
   });
 }
 
+/**
+ * Admin Final Approval / Rejection for a Seller Category Unlock Request (unlocks ₹365 payment)
+ */
+export async function approveSellerCategoryUnlockRequest(sellerId, requestId, payload = {}) {
+  const cleanSellerId = encodeURIComponent(String(sellerId || "").trim());
+  const cleanReqId = encodeURIComponent(String(requestId || "").trim());
+  return apiFetch(`/api/v1/admin/sellers/${cleanSellerId}/category-unlock/${cleanReqId}/approve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function updateBuyerStatus(buyerId, payload = {}) {
   const cleanId = encodeURIComponent(String(buyerId || "").trim());
   return apiFetch(`/api/v1/admin/buyers/${cleanId}`, {
@@ -214,5 +226,14 @@ export async function createAdminAuditLog(payload = {}) {
   return apiFetch("/api/v1/admin/audit-logs", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Fetch all buyer <-> seller enquiries & full message timelines (strictly Admin JWT)
+ */
+export async function getAdminEnquiries() {
+  return apiFetch("/api/v1/admin/enquiries", {
+    method: "GET",
   });
 }

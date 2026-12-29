@@ -119,6 +119,10 @@ export function getSessionUserSnapshot() {
 
 export function setSessionUser(userData) {
   purgeSensitiveBrowserStorage();
+  if (typeof window !== "undefined") {
+    window.__LAST_TRACKED_VIEW_KEY__ = "";
+    window.__LAST_TRACKED_PID__ = "";
+  }
   memorySessionUser = userData && typeof userData === "object" ? { ...userData } : null;
   emitSessionUpdate();
 }
@@ -134,6 +138,10 @@ export function updateSessionUser(updater) {
 
 export function clearSessionUser() {
   memorySessionUser = null;
+  if (typeof window !== "undefined") {
+    window.__LAST_TRACKED_VIEW_KEY__ = "";
+    window.__LAST_TRACKED_PID__ = "";
+  }
   purgeSensitiveBrowserStorage();
   clearAuthCookies();
   emitSessionUpdate();

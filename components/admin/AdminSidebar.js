@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   ShieldCheck,
   Settings,
+  MessageSquare,
   LogOut,
   ExternalLink,
   X,
@@ -28,6 +29,7 @@ export const ADMIN_NAV_ITEMS = [
   { id: "categories", label: "Categories and attributes", icon: Layers },
   { id: "subscriptions", label: "Subscriptions and pricing", icon: CreditCard },
   { id: "payments", label: "Payments", icon: ReceiptIndianRupee },
+  { id: "enquiries", label: "Chat Logs / Enquiries", icon: MessageSquare },
   { id: "heroBanners", label: "Hero Banners", icon: ImageIcon },
   { id: "audit", label: "Audit log", icon: ShieldCheck },
   { id: "settings", label: "Settings", icon: Settings },
@@ -111,6 +113,7 @@ export default function AdminSidebar({
         <Link
           href="/"
           target="_blank"
+          rel="noopener noreferrer"
           className="flex items-center justify-between px-3 py-2 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-gray-100/80 text-xs transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-2 min-w-0">

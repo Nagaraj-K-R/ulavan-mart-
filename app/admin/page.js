@@ -88,6 +88,7 @@ const ProductsTab = dynamic(() => import("@/components/admin/tabs/ProductsTab"),
 const CategoriesTab = dynamic(() => import("@/components/admin/tabs/CategoriesTab"), { loading: AdminTabFallback });
 const SubscriptionsTab = dynamic(() => import("@/components/admin/tabs/SubscriptionsTab"), { loading: AdminTabFallback });
 const PaymentsTab = dynamic(() => import("@/components/admin/tabs/PaymentsTab"), { loading: AdminTabFallback });
+const EnquiriesTab = dynamic(() => import("@/components/admin/tabs/EnquiriesTab"), { loading: AdminTabFallback });
 const HeroBannersTab = dynamic(() => import("@/components/admin/tabs/HeroBannersTab"), { loading: AdminTabFallback });
 const AuditLogTab = dynamic(() => import("@/components/admin/tabs/AuditLogTab"), { loading: AdminTabFallback });
 const SettingsTab = dynamic(() => import("@/components/admin/tabs/SettingsTab"), { loading: AdminTabFallback });
@@ -386,6 +387,10 @@ function AdminPortalContent() {
               setTransactions={setTransactions}
               onNotify={showToast}
             />
+          )}
+
+          {activeTab === "enquiries" && (
+            <EnquiriesTab onNotify={showToast} />
           )}
 
           {activeTab === "heroBanners" && (

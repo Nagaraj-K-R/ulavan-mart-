@@ -84,6 +84,7 @@ export default function ProductTable({
             const isPublished = p.listingStatus === "Published";
             const pill = getStatusPillMeta(p.listingStatus);
             const PillIcon = pill.Icon;
+            const viewsCount = Number(p.viewsCount ?? p.raw?.viewsCount ?? p.raw?.views_count ?? 0);
             return (
               <div
                 key={p.id}
@@ -132,6 +133,10 @@ export default function ProductTable({
                         {formatTitleCase(p.origin || "India")}
                       </span>
                       <span className="font-bold text-[#0B3C26]">MOQ: {p.moq || "—"}</span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#1B5E3A]">
+                        <Eye className="w-3.5 h-3.5 text-[#68B82B]" />
+                        {viewsCount.toLocaleString("en-IN")} {viewsCount === 1 ? "view" : "views"}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -171,6 +176,7 @@ export default function ProductTable({
             const isPublished = p.listingStatus === "Published";
             const pill = getStatusPillMeta(p.listingStatus);
             const PillIcon = pill.Icon;
+            const viewsCount = Number(p.viewsCount ?? p.raw?.viewsCount ?? p.raw?.views_count ?? 0);
             const descText =
               p.description ||
               p.raw?.description ||
@@ -253,9 +259,13 @@ export default function ProductTable({
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
+                  <div className="text-right shrink-0 space-y-0.5">
                     <div className="text-xs font-bold text-[#0B3C26]">
                       Price on request
+                    </div>
+                    <div className="inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[#1B5E3A]">
+                      <Eye className="w-3 h-3 text-[#68B82B]" />
+                      <span>{viewsCount.toLocaleString("en-IN")} {viewsCount === 1 ? "view" : "views"}</span>
                     </div>
                   </div>
                 </div>

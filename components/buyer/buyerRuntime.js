@@ -4,6 +4,26 @@ import { createBuyerBackendBridge } from "@/components/buyer/buyerDataBridge";
 
 const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 (function () {
+  // SECURITY (C-02): Strict HTML entity escaping (& < > " ') and safe URL sanitizer
+  var strictEsc = function (v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  };
+  var esc = strictEsc;
+  window.esc = strictEsc;
+  window.safeUrl = function (u) {
+    var s = String(u === undefined || u === null ? "" : u).trim();
+    if (!s) return "";
+    if (s.charAt(0) === "/" && s.charAt(1) !== "/") return s;
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(s)) return s;
+    return "";
+  };
+
   var B = window.__BUYER_BACKEND__;
   if (!B) return;
 
@@ -279,19 +299,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       }
     }
     if (p && B && typeof B.recordQuantityAccess === "function") {
-      var moqKg = Number(p[6] || 0);
-      var lc = checkBuyerCategoryKgLimit(moqKg);
-      if (lc && lc.exceeded) {
-        B.recordQuantityAccess({
-          productId: id,
-          productTitle: p[1],
-          fromCategory: lc.currentBuyerRole,
-          fromMaxKg: lc.currentMaxKg,
-          toCategory: lc.suggestedRoleName,
-          requestedKg: moqKg,
-          source: "CONTACT_SELLER_POPUP",
-        }).catch(function () {});
-      }
+      var rawMoqQtyConfirm = Number(p[6] || 0);
+      var moqUnitConfirm = normalizeQtyUnit(p[11] || "kg");
+      var lc = checkBuyerCategoryLimit(rawMoqQtyConfirm, moqUnitConfirm);
+      await recordQtyAccessEvent(p, id, lc, rawMoqQtyConfirm, moqUnitConfirm, "CONTACT_SELLER_POPUP");
     }
     close_();
     window.__showSellerContactCard(id);
@@ -322,17 +333,16 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
 
     var rawMoqQty = Number(p[6] || 0);
-    var moqUnit = String(p[11] || "kg").trim();
-    var moqKg = convertQtyToKg(rawMoqQty, moqUnit);
-    var limitCheck = checkBuyerCategoryKgLimit(moqKg);
+    var moqUnit = normalizeQtyUnit(p[11] || "kg");
+    var limitCheck = checkBuyerCategoryLimit(rawMoqQty, moqUnit);
     var safeId = String(id).replace(/'/g, "\\'");
-    var moqDisplay = rawMoqQty + " " + moqUnit + (moqUnit.toLowerCase() !== "kg" ? " (" + moqKg + " kg)" : "");
+    var moqDisplay = rawMoqQty + " " + moqUnit;
     var limitMsg = limitCheck.exceeded
-      ? 'You are in <b>' + esc(limitCheck.currentBuyerRole) + '</b> (Admin allowed limit: <b>' + limitCheck.currentMaxKg + ' kg</b>).<br/><br/>' +
-        'You can chat directly for products up to <b>' + limitCheck.currentMaxKg + ' kg</b>. This product requires <b>' + esc(moqDisplay) + '</b>, which belongs to <b>' + esc(limitCheck.suggestedRoleName) + '</b> (' + esc(limitCheck.suggestedMaxText) + ').<br/>' +
+      ? 'You are in <b>' + esc(limitCheck.currentBuyerRole) + '</b> (Admin allowed limit: <b>' + esc(limitCheck.currentLimitDisplay) + '</b>).<br/><br/>' +
+        'You can chat directly for products up to <b>' + esc(limitCheck.currentLimitDisplay) + '</b>. This product requires <b>' + esc(moqDisplay) + '</b>, which belongs to <b>' + esc(limitCheck.suggestedRoleName) + '</b> (' + esc(limitCheck.suggestedMaxText) + ').<br/>' +
         'Click <b>Done</b> if you want to proceed and view seller contact details.'
       : 'You are in <b>' + esc(limitCheck.currentBuyerRole) + '</b>' +
-        (limitCheck.currentMaxKg ? ' (Admin allowed limit: <b>' + limitCheck.currentMaxKg + ' kg</b>)' : '') +
+        (limitCheck.currentLimitDisplay ? ' (Admin allowed limit: <b>' + esc(limitCheck.currentLimitDisplay) + '</b>)' : '') +
         '.<br/><br/>' +
         'This product requires <b>' + esc(moqDisplay) + '</b>, which is within your allowed quantity range.<br/>' +
         'Click <b>Done</b> if you want to proceed and view seller contact details.';
@@ -393,23 +403,75 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     window.openEnq(id);
   };
 
-  var convertQtyToKg = function (qty, unit) {
-    var n = Number(qty || 0);
-    if (!n || isNaN(n)) return 0;
-    var u = String(unit || "kg").trim().toLowerCase();
-    if (u === "ton" || u === "tons" || u === "tonne" || u === "tonnes" || u === "mt") return n * 1000;
-    if (u === "quintal" || u === "quintals" || u === "qtl") return n * 100;
-    if (u === "g" || u === "gm" || u === "gms" || u === "gram" || u === "grams") return n / 1000;
-    return n;
+  var UNIT_ALIASES = {
+    kg: "kg", kgs: "kg", kilogram: "kg", kilograms: "kg",
+    g: "gram (g)", gm: "gram (g)", gms: "gram (g)", gram: "gram (g)", grams: "gram (g)", "gram (g)": "gram (g)",
+    quintal: "quintal", quintals: "quintal", qtl: "quintal",
+    tonne: "tonne", tonnes: "tonne", ton: "tonne", tons: "tonne", mt: "tonne",
+    litre: "litre", litres: "litre", liter: "litre", liters: "litre", l: "litre", ltr: "litre", ltrs: "litre",
+    ml: "ml", millilitre: "ml", millilitres: "ml", milliliter: "ml", milliliters: "ml",
+    gallon: "gallon", gallons: "gallon",
+    "bag (10kg)": "bag (10kg)", "bag (25kg)": "bag (25kg)", "bag (50kg)": "bag (50kg)", bag: "bag", bags: "bag",
+    sack: "sack", sacks: "sack",
+    piece: "piece", pieces: "piece", pc: "piece", pcs: "piece",
+    dozen: "dozen", dozens: "dozen", doz: "dozen",
+    pack: "pack", packs: "pack", box: "box", boxes: "box", crate: "crate", crates: "crate",
+    bunch: "bunch", bunches: "bunch", bundle: "bundle", bundles: "bundle",
+    bottle: "bottle", bottles: "bottle", jar: "jar", jars: "jar", pouch: "pouch", pouches: "pouch",
+    "tin / can": "tin / can", tin: "tin / can", can: "tin / can", drum: "drum", drums: "drum"
   };
 
-  var getBuyerCategoryMaxKg = function (c) {
-    var v = c && (c.maxKg != null ? c.maxKg : c.max_kg);
-    if (v != null && Number(v) > 0) return Number(v);
-    return null;
+  var normalizeQtyUnit = function (unit) {
+    var u = String(unit || "kg").trim().toLowerCase().replace(/\s+/g, " ");
+    return UNIT_ALIASES[u] || u || "kg";
   };
 
-  var checkBuyerCategoryKgLimit = function (qtyKg) {
+  var getBuyerCategoryLimitsMap = function (c) {
+    var out = {};
+    if (!c) return out;
+    var raw = c.quantityLimits || c.quantity_limits;
+    if (typeof raw === "string") {
+      try { raw = JSON.parse(raw); } catch (e) { raw = {}; }
+    }
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      Object.keys(raw).forEach(function (k) {
+        if (k === "appliesToAllUnits") return;
+        var uk = (k === "max" || k === "default" || k === "all") ? "max" : normalizeQtyUnit(k);
+        var num = Number(raw[k]);
+        if (uk && !isNaN(num) && num > 0) out[uk] = num;
+      });
+    }
+    var legacyKg = c.maxKg != null ? c.maxKg : c.max_kg;
+    if (legacyKg != null && Number(legacyKg) > 0) {
+      if (out.kg == null) out.kg = Number(legacyKg);
+      if (out.max == null) out.max = Number(legacyKg);
+    }
+    return out;
+  };
+
+  var resolveCategoryLimitForUnit = function (limitsMap, unit) {
+    var u = normalizeQtyUnit(unit);
+    var unitVal = limitsMap[u] && limitsMap[u] > 0 ? limitsMap[u] : null;
+    var unifiedVal =
+      unitVal != null
+        ? unitVal
+        : limitsMap.max && limitsMap.max > 0
+          ? limitsMap.max
+          : limitsMap.kg && limitsMap.kg > 0
+            ? limitsMap.kg
+            : null;
+    if (!unifiedVal) return null;
+    return {
+      limitValue: unifiedVal,
+      limitUnit: u,
+      limitComparable: unifiedVal,
+      toComparable: function (q) { return Number(q || 0); },
+    };
+  };
+
+  var checkBuyerCategoryLimit = function (qtyVal, rawUnit) {
+    var u = normalizeQtyUnit(rawUnit || "kg");
+    var qNum = Number(qtyVal || 0);
     var prof = (S.userProfile && S.userProfile.profile) || {};
     var currentBuyerRole = String(prof.buyerType || "Individual").trim();
     var currentBuyerCatId = String(prof.buyerCategoryId || "").trim();
@@ -418,50 +480,91 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       if (currentBuyerCatId && String((c && c.id) || "").trim() === currentBuyerCatId) return true;
       return String((c && c.name) || "").trim().toLowerCase() === currentBuyerRole.toLowerCase();
     });
-    var currentMaxKg = matchedCat ? getBuyerCategoryMaxKg(matchedCat) : null;
     var displayRoleName = (matchedCat && matchedCat.name) || currentBuyerRole;
-    if (!currentMaxKg || !qtyKg || qtyKg <= currentMaxKg) {
-      return { exceeded: false, currentBuyerRole: displayRoleName, currentMaxKg: currentMaxKg };
+    var curLimits = getBuyerCategoryLimitsMap(matchedCat);
+    var curMatch = resolveCategoryLimitForUnit(curLimits, u);
+    var qComparable = curMatch ? curMatch.toComparable(qNum) : qNum;
+
+    if (!curMatch || !qNum || qComparable <= curMatch.limitComparable) {
+      return {
+        exceeded: false,
+        unit: u,
+        requestedValue: qNum,
+        currentBuyerRole: displayRoleName,
+        currentLimitValue: curMatch ? curMatch.limitValue : null,
+        currentLimitUnit: curMatch ? curMatch.limitUnit : u,
+        currentLimitDisplay: curMatch ? (curMatch.limitValue + " " + curMatch.limitUnit) : null,
+        currentMaxKg: curMatch ? curMatch.limitValue : null,
+      };
     }
+
     var targetCat = buyerCats
-      .map(function (c) { return { cat: c, max: getBuyerCategoryMaxKg(c) }; })
-      .filter(function (x) { return x.max === null || x.max >= qtyKg; })
+      .map(function (c) {
+        var r = resolveCategoryLimitForUnit(getBuyerCategoryLimitsMap(c), u);
+        return { cat: c, resolved: r, comparableMax: r ? r.limitComparable : null };
+      })
+      .filter(function (x) { return x.comparableMax === null || x.comparableMax >= qComparable; })
       .sort(function (a, b) {
-        if (a.max === null && b.max === null) return 0;
-        if (a.max === null) return 1;
-        if (b.max === null) return -1;
-        return a.max - b.max;
+        if (a.comparableMax === null && b.comparableMax === null) return 0;
+        if (a.comparableMax === null) return 1;
+        if (b.comparableMax === null) return -1;
+        return a.comparableMax - b.comparableMax;
       })[0];
+
     var suggestedRoleName = (targetCat && targetCat.cat && targetCat.cat.name) || "Industrial Manufacturer";
-    var suggestedMaxText = targetCat && targetCat.max ? ("up to " + targetCat.max + " kg") : "higher / bulk quantity";
+    var suggestedMaxText =
+      targetCat && targetCat.resolved
+        ? "up to " + targetCat.resolved.limitValue + " " + u
+        : "higher / bulk quantity";
+
     return {
       exceeded: true,
+      unit: u,
+      requestedValue: qNum,
       currentBuyerRole: displayRoleName,
-      currentMaxKg: currentMaxKg,
-      qtyKg: qtyKg,
+      currentLimitValue: curMatch.limitValue,
+      currentLimitUnit: u,
+      currentLimitDisplay: curMatch.limitValue + " " + u,
+      currentMaxKg: curMatch.limitValue,
+      qtyComparable: qComparable,
       suggestedRoleName: suggestedRoleName,
       suggestedMaxText: suggestedMaxText,
     };
   };
 
-  window.__confirmKgGateAndOpenEnq = function (id) {
+  var recordQtyAccessEvent = function (p, id, lc, reqVal, rawUnit, source) {
+    if (!p || !B || typeof B.recordQuantityAccess !== "function" || !lc || !lc.exceeded) return Promise.resolve(null);
+    var u = normalizeQtyUnit(rawUnit || p[11] || "kg");
+    return B.recordQuantityAccess({
+      productId: id,
+      productTitle: p[1],
+      fromCategory: lc.currentBuyerRole,
+      fromMaxKg: lc.currentLimitValue,
+      fromMaxValue: lc.currentLimitValue,
+      fromMaxUnit: u,
+      toCategory: lc.suggestedRoleName,
+      requestedKg: reqVal,
+      requestedValue: reqVal,
+      requestedUnit: u,
+      unit: u,
+      quantityDetails: {
+        unit: u,
+        fromMax: { value: lc.currentLimitValue, unit: u },
+        requested: { value: reqVal, unit: u },
+      },
+      source: source,
+    }).catch(function () { return null; });
+  };
+
+  window.__confirmKgGateAndOpenEnq = async function (id) {
     window.__KG_GATE_CONFIRMED__ = window.__KG_GATE_CONFIRMED__ || {};
     window.__KG_GATE_CONFIRMED__[id] = true;
     var p = P.find(function (x) { return x[0] == id; });
     if (p && B && typeof B.recordQuantityAccess === "function") {
-      var moqKg = Number(p[6] || 0);
-      var lc = checkBuyerCategoryKgLimit(moqKg);
-      if (lc && lc.exceeded) {
-        B.recordQuantityAccess({
-          productId: id,
-          productTitle: p[1],
-          fromCategory: lc.currentBuyerRole,
-          fromMaxKg: lc.currentMaxKg,
-          toCategory: lc.suggestedRoleName,
-          requestedKg: moqKg,
-          source: "CONNECT_CHAT_POPUP",
-        }).catch(function () {});
-      }
+      var rawMoqQtyGate = Number(p[6] || 0);
+      var moqUnitGate = normalizeQtyUnit(p[11] || "kg");
+      var lc = checkBuyerCategoryLimit(rawMoqQtyGate, moqUnitGate);
+      await recordQtyAccessEvent(p, id, lc, rawMoqQtyGate, moqUnitGate, "CONNECT_CHAT_POPUP");
     }
     close_();
     window.openEnq(id);
@@ -472,18 +575,17 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (!p) return;
 
     var rawMoqQty = Number(p[6] || 0);
-    var moqUnit = String(p[11] || "kg").trim();
-    var moqKg = convertQtyToKg(rawMoqQty, moqUnit);
-    var limitCheck = checkBuyerCategoryKgLimit(moqKg);
+    var moqUnit = normalizeQtyUnit(p[11] || "kg");
+    var limitCheck = checkBuyerCategoryLimit(rawMoqQty, moqUnit);
     if (limitCheck.exceeded && !(window.__KG_GATE_CONFIRMED__ && window.__KG_GATE_CONFIRMED__[id])) {
       var safeId = String(id).replace(/'/g, "\\'");
-      var moqDisplay = rawMoqQty + " " + moqUnit + (moqUnit.toLowerCase() !== "kg" ? " (" + moqKg + " kg)" : "");
+      var moqDisplay = rawMoqQty + " " + moqUnit;
       open_(
         '<h3 style="margin:0 0 10px;color:#0B311E">Quantity Range Confirmation</h3>' +
           '<div class=mpc><div class=mpi>' + img(id, p[1]) + '</div><div><b>' + esc(p[1]) + '</b><div class=mt>Seller: ' + esc(SEL[p[3]][0]) + '</div><div class=mt>MOQ ' + esc(moqDisplay) + '</div></div></div>' +
           '<div style="padding:14px;border-radius:14px;background:#F0FDF4;border:1.5px solid #16A34A;color:#14532D;font-size:13.5px;line-height:1.5;margin-top:10px">' +
-            'You are in <b>' + esc(limitCheck.currentBuyerRole) + '</b> (Admin allowed limit: <b>' + limitCheck.currentMaxKg + ' kg</b>).<br/><br/>' +
-            'You can chat directly for products up to <b>' + limitCheck.currentMaxKg + ' kg</b>. This product requires <b>' + esc(moqDisplay) + '</b>, which belongs to <b>' + esc(limitCheck.suggestedRoleName) + '</b> (' + esc(limitCheck.suggestedMaxText) + ').<br/>' +
+            'You are in <b>' + esc(limitCheck.currentBuyerRole) + '</b> (Admin allowed limit: <b>' + esc(limitCheck.currentLimitDisplay) + '</b>).<br/><br/>' +
+            'You can chat directly for products up to <b>' + esc(limitCheck.currentLimitDisplay) + '</b>. This product requires <b>' + esc(moqDisplay) + '</b>, which belongs to <b>' + esc(limitCheck.suggestedRoleName) + '</b> (' + esc(limitCheck.suggestedMaxText) + ').<br/>' +
             'Click <b>Done</b> if you want to proceed and open chat with this seller.' +
           '</div>' +
           '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;font-weight:600;color:#14532D;cursor:pointer;user-select:none">' +
@@ -546,33 +648,36 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (!rawQty || isNaN(qtyNum) || qtyNum <= 0) {
       return toast("Please enter quantity needed before starting chat.");
     }
-    var qtyUnit = String(p[11] || "kg").trim();
-    var qtyInKg = convertQtyToKg(qtyNum, qtyUnit);
+    var qtyUnit = normalizeQtyUnit(p[11] || "kg");
     var qtyVal = rawQty;
     var qy = qtyVal + " " + qtyUnit;
     var dl = ($("#edl") && $("#edl").value.trim()) || "";
     var msg = ($("#em") && $("#em").value.trim()) || "Please share price and packaging options.";
 
-    var limitCheckSend = checkBuyerCategoryKgLimit(qtyInKg);
+    var limitCheckSend = checkBuyerCategoryLimit(qtyNum, qtyUnit);
     var highQtyMeta = null;
     if (limitCheckSend.exceeded) {
       highQtyMeta = {
         buyerCategory: limitCheckSend.currentBuyerRole,
+        buyerCategoryMaxValue: limitCheckSend.currentLimitValue,
+        buyerCategoryMaxUnit: limitCheckSend.currentLimitUnit,
         buyerCategoryMaxKg: limitCheckSend.currentMaxKg,
-        requestedKg: qtyInKg,
+        requestedValue: qtyNum,
+        requestedUnit: qtyUnit,
+        requestedKg: qtyNum,
         suggestedCategory: limitCheckSend.suggestedRoleName,
         highQuantityConfirmed: true,
       };
-      var confirmKey = id + ":" + qtyInKg;
-      if (window.__MOQ_CONFIRMED_KEY__ !== confirmKey && !(window.__KG_GATE_CONFIRMED__ && window.__KG_GATE_CONFIRMED__[id] && convertQtyToKg(p[6], qtyUnit) >= qtyInKg)) {
+      var confirmKey = id + ":" + qtyNum + ":" + qtyUnit;
+      if (window.__MOQ_CONFIRMED_KEY__ !== confirmKey && !(window.__KG_GATE_CONFIRMED__ && window.__KG_GATE_CONFIRMED__[id] && Number(p[6] || 0) >= qtyNum)) {
         window.__MOQ_CONFIRMED_KEY__ = confirmKey;
         var noticeBox = $("#enqRoleNoticeBox");
         var submitBtn = $("#enqSubmitBtn");
         if (noticeBox) {
           noticeBox.innerHTML =
             "<b>Quantity Range Confirmation</b><br/>" +
-            "You are in <b>" + esc(limitCheckSend.currentBuyerRole) + "</b> (Admin limit: <b>" + limitCheckSend.currentMaxKg + " kg</b>). " +
-            "Since you entered <b>" + esc(qy) + (qtyUnit.toLowerCase() !== "kg" ? " (" + qtyInKg + " kg)" : "") + "</b>, this falls under <b>" + esc(limitCheckSend.suggestedRoleName) + "</b> (" + esc(limitCheckSend.suggestedMaxText) + "). " +
+            "You are in <b>" + esc(limitCheckSend.currentBuyerRole) + "</b> (Admin limit: <b>" + esc(limitCheckSend.currentLimitDisplay) + "</b>). " +
+            "Since you entered <b>" + esc(qy) + "</b>, this falls under <b>" + esc(limitCheckSend.suggestedRoleName) + "</b> (" + esc(limitCheckSend.suggestedMaxText) + "). " +
             "Click <b>Done &amp; Start Chat</b> to continue and open chat with the seller.";
           noticeBox.style.display = "block";
         }
@@ -589,16 +694,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       errBox.textContent = "";
     }
     toast("Sending enquiry...");
-    if (highQtyMeta && B && typeof B.recordQuantityAccess === "function") {
-      B.recordQuantityAccess({
-        productId: id,
-        productTitle: p[1],
-        fromCategory: highQtyMeta.buyerCategory,
-        fromMaxKg: highQtyMeta.buyerCategoryMaxKg,
-        toCategory: highQtyMeta.suggestedCategory,
-        requestedKg: highQtyMeta.requestedKg,
-        source: "CONNECT_CHAT_MODAL",
-      }).catch(function () {});
+    if (highQtyMeta) {
+      await recordQtyAccessEvent(p, id, limitCheckSend, qtyNum, qtyUnit, "CONNECT_CHAT_MODAL");
     }
     var res = await B.submitEnquiry({
       productId: id,
@@ -607,7 +704,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       sellerId: p[3],
       sellerName: SEL[p[3]] ? SEL[p[3]][0] : "Verified Seller",
       requestedQuantity: qy,
-      unit: "kg",
+      unit: qtyUnit || "kg",
       deliveryLocation: dl,
       message: msg,
       ...(highQtyMeta ? { metadata: highQtyMeta } : {}),
@@ -642,7 +739,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     go("enquiries");
     var pendingUpgrade = res.moqUpgradePending || (res.raw && res.raw.moqUpgradePending);
     if (pendingUpgrade) {
-      toast("Enquiry sent! Check Notifications (🔔) and click Done to unlock >" + pendingUpgrade.currentMaxKg + " kg products.");
+      var upUnit = pendingUpgrade.unit || qtyUnit || "kg";
+      toast("Enquiry sent! Check Notifications (🔔) and click Done to unlock >" + pendingUpgrade.currentMaxKg + " " + upUnit + " products.");
     } else {
       toast("Enquiry sent to " + (SEL[p[3]] ? SEL[p[3]][0] : "Seller"));
     }
@@ -657,6 +755,19 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (!enquiryId) {
       return toast("Please send an enquiry first.");
     }
+    var pChat = P.find(function (x) { return x[0] == pid; });
+    if (pChat) {
+      var chatQty = Number(pChat[6] || 0);
+      var chatUnit = normalizeQtyUnit(pChat[11] || "kg");
+      var chatLc = checkBuyerCategoryLimit(chatQty, chatUnit);
+      if (chatLc && chatLc.exceeded) {
+        window.__CHAT_BQA_LOGGED__ = window.__CHAT_BQA_LOGGED__ || {};
+        if (!window.__CHAT_BQA_LOGGED__[pid]) {
+          window.__CHAT_BQA_LOGGED__[pid] = true;
+          recordQtyAccessEvent(pChat, pid, chatLc, chatQty, chatUnit, "ENQUIRY_CHAT");
+        }
+      }
+    }
 
     if (inp && !t) inp.value = "";
     S.ch[pid] = S.ch[pid] || [];
@@ -669,8 +780,19 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       return;
     }
 
-    await window.__BUYER_HYDRATE__();
+    // Refresh only enquiries in-place so the buyer stays inside the active chat thread
+    // (never resets S.page back to initialPage/home and avoids reloading 9 unrelated APIs)
     S.cp = pid;
+    if (B && typeof B.refreshEnquiries === "function") {
+      try {
+        var refreshed = await B.refreshEnquiries();
+        if (refreshed && refreshed.success && Array.isArray(refreshed.data)) {
+          window.__BUYER_APPLY_ENQUIRIES__(refreshed.data);
+          S.cp = pid;
+          return;
+        }
+      } catch (err) {}
+    }
     render();
   };
 
@@ -1050,10 +1172,105 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         '<span style="width:7px;height:7px;border-radius:999px;background:' + dotColor + ';display:inline-block;flex:none"></span>' +
         '<span>' + esc(availRaw) + '</span>';
       azc.appendChild(availBadge);
-    }
-    if (azc && !azc.querySelector(".seller-connect-pill")) {
+      var azkTable = azc.querySelector("table.azk");
+      if (azkTable) {
+        var det = (window.__PROD_DETAILS__ && window.__PROD_DETAILS__[pid]) || {};
+        var origObj = (det.originLocation && typeof det.originLocation === "object") ? det.originLocation : {};
+        var procObj = (det.processing && typeof det.processing === "object") ? det.processing : {};
+        var specsList = Array.isArray(det.specifications) ? det.specifications : [];
+        var certsList = Array.isArray(det.certifications) ? det.certifications : [];
+        var dynFields = (det.dynamicFields && typeof det.dynamicFields === "object") ? det.dynamicFields : {};
+        var prodMeta = X[pid] || [];
+
+        var detailRows = [];
+        var pushRow = function (label, valueHtml) {
+          if (!label || !valueHtml) return;
+          detailRows.push(
+            '<tr><td style="vertical-align:top">' + esc(label) + '</td><td style="vertical-align:top;white-space:pre-line">' + valueHtml + '</td></tr>'
+          );
+        };
+
+        if (CAT[p[2]]) pushRow("Category", esc(CAT[p[2]]));
+        if (det.subcategory && det.subcategory !== CAT[p[2]] && det.subcategory !== p[8]) {
+          pushRow("Subcategory", esc(det.subcategory));
+        }
+        if (p[8]) pushRow("Product type", esc(p[8]));
+        if (prodMeta[0] && prodMeta[0] !== "Standard" && prodMeta[0] !== "Not graded") {
+          pushRow("Quality grade", esc(prodMeta[0]));
+        }
+        if (p[5] === "Organic") pushRow("Organic", "Yes");
+
+        // 1. origin_location details (beyond top Origin card)
+        var prodLoc = String(origObj.productionLocation || "").trim();
+        var sellerLoc = String(origObj.sellerLocation || "").trim();
+        if (prodLoc) {
+          pushRow("Production location", esc(prodLoc));
+        } else if (sellerLoc && sellerLoc !== String(p[4] || "").trim()) {
+          pushRow("Seller location", esc(sellerLoc));
+        }
+
+        // 2. processing / packagingDetails
+        var pkgText = String(procObj.packagingDetails || "").trim();
+        if (pkgText) {
+          pushRow("Packaging & processing", esc(pkgText));
+        }
+        Object.keys(procObj).forEach(function (k) {
+          if (k === "packagingDetails") return;
+          var val = String(procObj[k] || "").trim();
+          if (!val) return;
+          var niceLabel = k.replace(/([A-Z])/g, " $1").replace(/_/g, " ").trim();
+          niceLabel = niceLabel.charAt(0).toUpperCase() + niceLabel.slice(1);
+          pushRow(niceLabel, esc(val));
+        });
+
+        // 3. specifications array
+        var seenSpecIdx = 0;
+        specsList.forEach(function (sp) {
+          if (!sp) return;
+          var sVal = typeof sp === "string" ? sp : String(sp.value || sp.details || "").trim();
+          if (!sVal) return;
+          var rawName = typeof sp === "object" ? String(sp.name || sp.label || "").trim() : "";
+          var sLabel = !rawName || /^specifications?$/i.test(rawName)
+            ? (seenSpecIdx === 0 ? "Specifications" : "Specification " + (seenSpecIdx + 1))
+            : rawName;
+          seenSpecIdx += 1;
+          pushRow(sLabel, esc(sVal));
+        });
+
+        // Additional custom dynamic_fields not already rendered
+        Object.keys(dynFields).forEach(function (dk) {
+          if (dk === "qualityGrade") return;
+          var dv = dynFields[dk];
+          if (dv === null || dv === undefined || dv === "") return;
+          var dvStr = Array.isArray(dv) ? dv.join(", ") : String(dv).trim();
+          if (!dvStr) return;
+          var dLabel = dk.replace(/([A-Z])/g, " $1").replace(/_/g, " ").trim();
+          dLabel = dLabel.charAt(0).toUpperCase() + dLabel.slice(1);
+          pushRow(dLabel, esc(dvStr));
+        });
+
+        // Extra certification metadata (authority / number / validity) without document preview link
+        var firstCert = certsList[0];
+        if (firstCert && typeof firstCert === "object") {
+          var certBits = [];
+          if (firstCert.certificationNumber) certBits.push("No: " + String(firstCert.certificationNumber).trim());
+          if (firstCert.issuingAuthority) certBits.push("Issuer: " + String(firstCert.issuingAuthority).trim());
+          if (firstCert.validFrom || firstCert.validUntil) {
+            certBits.push("Valid: " + [firstCert.validFrom, firstCert.validUntil].filter(Boolean).join(" to "));
+          }
+          var certText = esc(certBits.join(" · "));
+          if (certText) {
+            pushRow("Certificate info", certText);
+          }
+        }
+
+        if (detailRows.length > 0) {
+          azkTable.innerHTML = detailRows.join("");
+        }
+      }
+
       var storeLink = azc.querySelector("a");
-      if (storeLink) {
+      if (storeLink && !azc.querySelector(".seller-connect-pill")) {
         var sellerBtn = document.createElement("button");
         sellerBtn.type = "button";
         sellerBtn.className = "btn seller-connect-pill";
@@ -2807,13 +3024,38 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       }
     }
     if (S.page === "product" && S._hydrated && S.pid) {
-      if (window.__LAST_TRACKED_PID__ !== String(S.pid) && String(S.pid).indexOf("enq_") !== 0) {
-        window.__LAST_TRACKED_PID__ = String(S.pid);
-        window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
-        window.__PROD_VIEWS__[S.pid] = Number(window.__PROD_VIEWS__[S.pid] || 0) + 1;
-        fetch("/api/v1/marketplace/products/" + encodeURIComponent(S.pid) + "/view", {
-          method: "POST",
-        }).catch(function () {});
+      var trackedPid = String(S.pid);
+      if (trackedPid.indexOf("enq_") !== 0) {
+        var bridge = window.__BUYER_BACKEND__ || B;
+        var sessUser =
+          bridge && typeof bridge.getSessionUser === "function"
+            ? bridge.getSessionUser()
+            : null;
+        var viewerUid =
+          (S.userProfile && S.userProfile.user && S.userProfile.user.id) ||
+          (S.userProfile && (S.userProfile.id || S.userProfile.userId)) ||
+          (sessUser && (sessUser.id || sessUser.userId)) ||
+          "anon";
+        var trackKey = String(viewerUid) + ":" + trackedPid;
+        if (window.__LAST_TRACKED_VIEW_KEY__ !== trackKey) {
+          window.__LAST_TRACKED_VIEW_KEY__ = trackKey;
+          window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
+          if (bridge && typeof bridge.trackProductView === "function") {
+            bridge
+              .trackProductView(trackedPid)
+              .then(function (res) {
+                var count =
+                  res &&
+                  (res.viewsCount != null
+                    ? res.viewsCount
+                    : res.raw && res.raw.viewsCount);
+                if (count != null) {
+                  window.__PROD_VIEWS__[trackedPid] = Number(count);
+                }
+              })
+              .catch(function () {});
+          }
+        }
       }
       window.zm = function () {};
       window.zo = function () {};
@@ -3452,6 +3694,9 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         var sellerArr = SEL[prod[3]] || ["Verified Seller", "Seller", "India"];
         var msgs = S.ch[pid] || [];
         var lastM = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+        var previewText = lastM
+          ? (lastM.isDeleted ? "This message was deleted" : (lastM.t || ""))
+          : (e[1] || "");
         return {
           pid: String(pid || ""),
           sellerId: String(prod[3] || ""),
@@ -3465,8 +3710,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           dateStr: String(e[3] || "Recent"),
           qtyReq: String(e[4] || (prod[6] + " kg")),
           moqStr: String((prod[6] || 25) + " kg"),
-          lastPreview: String((lastM && lastM.t) ? lastM.t : (e[1] || "")),
+          lastPreview: String(previewText),
+          lastPreviewDeleted: Boolean(lastM && lastM.isDeleted),
           lastTime: String((lastM && lastM.m) ? lastM.m : (e[3] || "")),
+          sellerOnline: Boolean(S.sellerOnlineByProduct && S.sellerOnlineByProduct[pid]),
           msgs: msgs,
         };
       });
@@ -3494,18 +3741,307 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
       var uProf = (S.userProfile && S.userProfile.profile) || {};
       var uUser = (S.userProfile && S.userProfile.user) || {};
+      var sessUser = (B && typeof B.getSessionUser === "function" && B.getSessionUser()) || {};
+      var myBuyerUserId = String(uUser.id || sessUser.id || "");
       var myBuyerName = uProf.businessName || uUser.name || "You";
+      var reactionChoices = ["👍", "❤️", "😂", "😮", "🙏", "✅"];
+
+      var getMsgDateKey = function (rawDt) {
+        if (!rawDt) return "unknown";
+        var d = new Date(rawDt);
+        if (isNaN(d.getTime())) return "unknown";
+        var y = d.getFullYear();
+        var mo = String(d.getMonth() + 1);
+        if (mo.length < 2) mo = "0" + mo;
+        var da = String(d.getDate());
+        if (da.length < 2) da = "0" + da;
+        return y + "-" + mo + "-" + da;
+      };
+
+      var fmtDateDivider = function (rawDt, fallbackStr) {
+        if (!rawDt) return fallbackStr || "Recent";
+        var d = new Date(rawDt);
+        if (isNaN(d.getTime())) return fallbackStr || "Recent";
+        var dateLabel = d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+        var now = new Date();
+        var todayKey = getMsgDateKey(now);
+        var yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+        var yestKey = getMsgDateKey(yest);
+        var msgKey = getMsgDateKey(d);
+        if (msgKey === todayKey) return "Today · " + dateLabel;
+        if (msgKey === yestKey) return "Yesterday · " + dateLabel;
+        return dateLabel;
+      };
+
+      var refreshEnquiriesPreserveScroll = async function (preservePid) {
+        if (!B || typeof B.refreshEnquiries !== "function") return;
+        try {
+          var rr = await B.refreshEnquiries();
+          if (rr && rr.success && Array.isArray(rr.data)) {
+            window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+            window.__BUYER_APPLY_ENQUIRIES__(rr.data);
+            if (preservePid) S.cp = preservePid;
+          }
+        } catch (err) {}
+      };
+
+      window.__openReactPicker = function (msgId, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        window.__ENQ_DELETE_CONFIRM_ID__ = "";
+        window.__ENQ_REACT_PICKER_ID__ = (window.__ENQ_REACT_PICKER_ID__ === msgId) ? "" : msgId;
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+      };
+
+      window.__toggleMsgReaction = async function (enqId, msgId, emoji, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        window.__ENQ_REACT_PICKER_ID__ = "";
+        if (!enqId || !msgId || !B || typeof B.reactChatMessage !== "function") return;
+        var pid = S.cp;
+        var list = (S.ch && S.ch[pid]) || [];
+        var target = list.find(function (x) { return String(x.id) === String(msgId); });
+        if (target && myBuyerUserId) {
+          var nextR = Object.assign({}, target.reactions || {});
+          if (nextR[myBuyerUserId] === emoji) delete nextR[myBuyerUserId];
+          else nextR[myBuyerUserId] = emoji;
+          target.reactions = nextR;
+        }
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+        var res = await B.reactChatMessage(enqId, msgId, emoji);
+        if (!res || !res.success) {
+          toast((res && res.error) || "Failed to update reaction.");
+        }
+        await refreshEnquiriesPreserveScroll(pid);
+      };
+
+      window.__startEditMsg = function (msgId, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        window.__ENQ_REACT_PICKER_ID__ = "";
+        window.__ENQ_DELETE_CONFIRM_ID__ = "";
+        var pid = S.cp;
+        var list = (S.ch && S.ch[pid]) || [];
+        var target = list.find(function (x) { return String(x.id) === String(msgId); });
+        window.__ENQ_EDIT_MSG_ID__ = msgId;
+        window.__ENQ_EDIT_DRAFT__ = target ? String(target.t || "") : "";
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+      };
+
+      window.__cancelEditMsg = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        window.__ENQ_EDIT_MSG_ID__ = "";
+        window.__ENQ_EDIT_DRAFT__ = "";
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+      };
+
+      window.__saveEditMsg = async function (enqId, msgId, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        var editInp = document.getElementById("pibiEditMsgInput");
+        var newText = (editInp ? editInp.value : (window.__ENQ_EDIT_DRAFT__ || "")).trim();
+        if (!newText) {
+          toast("Message cannot be empty.");
+          return;
+        }
+        if (!enqId || !msgId || !B || typeof B.editChatMessage !== "function") return;
+        var pid = S.cp;
+        window.__ENQ_EDIT_MSG_ID__ = "";
+        window.__ENQ_EDIT_DRAFT__ = "";
+        var list = (S.ch && S.ch[pid]) || [];
+        var target = list.find(function (x) { return String(x.id) === String(msgId); });
+        if (target) {
+          target.t = newText;
+          target.editedAt = new Date().toISOString();
+        }
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+        var res = await B.editChatMessage(enqId, msgId, newText);
+        if (!res || !res.success) {
+          toast((res && res.error) || "Failed to edit message.");
+        } else {
+          toast("Message updated.");
+        }
+        await refreshEnquiriesPreserveScroll(pid);
+      };
+
+      window.__askDeleteMsg = function (msgId, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        window.__ENQ_REACT_PICKER_ID__ = "";
+        window.__ENQ_EDIT_MSG_ID__ = "";
+        window.__ENQ_DELETE_CONFIRM_ID__ = (window.__ENQ_DELETE_CONFIRM_ID__ === msgId) ? "" : msgId;
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+      };
+
+      window.__cancelDeleteMsg = function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        window.__ENQ_DELETE_CONFIRM_ID__ = "";
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+      };
+
+      window.__confirmDeleteMsg = async function (enqId, msgId, ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        window.__ENQ_DELETE_CONFIRM_ID__ = "";
+        if (!enqId || !msgId || !B || typeof B.deleteChatMessage !== "function") return;
+        var pid = S.cp;
+        var list = (S.ch && S.ch[pid]) || [];
+        var target = list.find(function (x) { return String(x.id) === String(msgId); });
+        if (target) {
+          target.isDeleted = true;
+          target.t = "";
+          target.reactions = {};
+        }
+        window.__ENQ_SKIP_AUTO_SCROLL__ = true;
+        render();
+        var res = await B.deleteChatMessage(enqId, msgId);
+        if (!res || !res.success) {
+          toast((res && res.error) || "Failed to delete message.");
+        } else {
+          toast("Message deleted.");
+        }
+        await refreshEnquiriesPreserveScroll(pid);
+      };
+
+      var prevConvEl = document.getElementById("cm");
+      var prevConvScrollTop = prevConvEl ? prevConvEl.scrollTop : null;
+      var skipAutoScroll = Boolean(window.__ENQ_SKIP_AUTO_SCROLL__);
+      window.__ENQ_SKIP_AUTO_SCROLL__ = false;
 
       var searchEl = document.getElementById("pibiEnqSearch");
       var hadSearchFocus = searchEl && document.activeElement === searchEl;
       var ciEl = document.getElementById("ci");
       var ciDraft = ciEl ? ciEl.value : "";
       var hadCiFocus = ciEl && document.activeElement === ciEl;
+      var editInputEl = document.getElementById("pibiEditMsgInput");
+      if (editInputEl && window.__ENQ_EDIT_MSG_ID__) {
+        window.__ENQ_EDIT_DRAFT__ = editInputEl.value;
+      }
 
       var isMobChatOpen = Boolean(window.__MOB_ENQ_CHAT_OPEN__);
-      var showEnqDetails = Boolean(window.__ENQ_DETAILS_OPEN__);
       var dblCheckSvg = function (isBlue) {
         return '<svg class="pibi-dbl-chk" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="' + (isBlue ? "#2563EB" : "#64748B") + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12l5 5L17 6"/><path d="M7 12l5 5L23 6"/></svg>';
+      };
+      var iconSmile = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
+      var iconEdit = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
+      var iconTrash = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+
+      var buildGroupedMsgsHtml = function (thread) {
+        if (!thread.msgs || thread.msgs.length === 0) {
+          return '<div style="text-align:center;color:#586B5E;font-size:13px;padding:18px">No messages yet. Start the conversation below.</div>';
+        }
+        var lastDateKey = "";
+        var safeEnqId = String(thread.enqId || "").replace(/'/g, "\\'");
+        return thread.msgs.map(function (m) {
+          var dateKey = getMsgDateKey(m.rawDate);
+          var dividerHtml = "";
+          if (dateKey !== lastDateKey) {
+            lastDateKey = dateKey;
+            dividerHtml = '<div class="pibi-enq-date-wrap"><span class="pibi-enq-date-pill">' + esc(fmtDateDivider(m.rawDate, thread.dateStr)) + '</span></div>';
+          }
+
+          var isBuyerMsg = m.f === "b";
+          var msgId = String(m.id || "");
+          var safeMsgId = msgId.replace(/'/g, "\\'");
+          var isDeleted = Boolean(m.isDeleted);
+          var isEditing = Boolean(msgId && window.__ENQ_EDIT_MSG_ID__ === msgId);
+          var isConfirmDel = Boolean(msgId && window.__ENQ_DELETE_CONFIRM_ID__ === msgId);
+          var isReactOpen = Boolean(msgId && window.__ENQ_REACT_PICKER_ID__ === msgId);
+          var canMutate = Boolean(isBuyerMsg && !isDeleted && msgId);
+          var senderLabel = String((isBuyerMsg ? myBuyerName : thread.sellerName) || "User");
+
+          var reactCounts = {};
+          var myEmojiMap = {};
+          if (!isDeleted && m.reactions && typeof m.reactions === "object") {
+            Object.keys(m.reactions).forEach(function (uid) {
+              var em = m.reactions[uid];
+              if (!em) return;
+              reactCounts[em] = (reactCounts[em] || 0) + 1;
+              if (myBuyerUserId && String(uid) === myBuyerUserId) {
+                myEmojiMap[em] = true;
+              }
+            });
+          }
+          var reactKeys = Object.keys(reactCounts);
+          var reactChipsHtml = reactKeys.length > 0
+            ? '<div class="pibi-msg-reactions ' + (isBuyerMsg ? "me" : "seller") + '">' +
+                reactKeys.map(function (em) {
+                  var isMine = Boolean(myEmojiMap[em]);
+                  var safeEm = String(em).replace(/'/g, "\\'");
+                  return '<button type="button" class="pibi-react-chip ' + (isMine ? "on" : "") + '" onclick="window.__toggleMsgReaction(\'' + safeEnqId + '\',\'' + safeMsgId + '\',\'' + safeEm + '\',event)" title="Toggle reaction">' +
+                    '<span>' + em + '</span>' +
+                    '<span class="pibi-react-cnt">' + reactCounts[em] + '</span>' +
+                  '</button>';
+                }).join("") +
+              '</div>'
+            : "";
+
+          var actionBarHtml = (!isDeleted && msgId && !isEditing)
+            ? '<div class="pibi-msg-actions ' + (isReactOpen || isConfirmDel ? "open" : "") + '">' +
+                (isConfirmDel
+                  ? '<span class="pibi-del-confirm">' +
+                      '<span>Delete?</span>' +
+                      '<button type="button" class="pibi-del-yes" onclick="window.__confirmDeleteMsg(\'' + safeEnqId + '\',\'' + safeMsgId + '\',event)">Yes</button>' +
+                      '<button type="button" class="pibi-del-no" onclick="window.__cancelDeleteMsg(event)">No</button>' +
+                    '</span>'
+                  : '<button type="button" class="pibi-msg-act-btn" title="React" aria-label="React to message" onclick="window.__openReactPicker(\'' + safeMsgId + '\',event)">' + iconSmile + '</button>' +
+                    (canMutate
+                      ? '<button type="button" class="pibi-msg-act-btn" title="Edit message" aria-label="Edit message" onclick="window.__startEditMsg(\'' + safeMsgId + '\',event)">' + iconEdit + '</button>' +
+                        '<button type="button" class="pibi-msg-act-btn danger" title="Delete message" aria-label="Delete message" onclick="window.__askDeleteMsg(\'' + safeMsgId + '\',event)">' + iconTrash + '</button>'
+                      : '')) +
+                (isReactOpen
+                  ? '<div class="pibi-react-popover ' + (isBuyerMsg ? "me" : "seller") + '" onclick="event.stopPropagation()">' +
+                      reactionChoices.map(function (em) {
+                        var safeEm = String(em).replace(/'/g, "\\'");
+                        var activeCls = myEmojiMap[em] ? "on" : "";
+                        return '<button type="button" class="pibi-react-opt ' + activeCls + '" onclick="window.__toggleMsgReaction(\'' + safeEnqId + '\',\'' + safeMsgId + '\',\'' + safeEm + '\',event)">' + em + '</button>';
+                      }).join("") +
+                    '</div>'
+                  : '') +
+              '</div>'
+            : "";
+
+          var bodyHtml = isDeleted
+            ? '<div class="pibi-msg-deleted">' +
+                '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>' +
+                '<span>This message was deleted</span>' +
+              '</div>'
+            : isEditing
+              ? '<div class="pibi-msg-edit-box" onclick="event.stopPropagation()">' +
+                  '<input id="pibiEditMsgInput" type="text" value="' + esc(window.__ENQ_EDIT_DRAFT__ || "") + '" oninput="window.__ENQ_EDIT_DRAFT__=this.value" onkeydown="if(event.key===\'Enter\'){event.preventDefault();window.__saveEditMsg(\'' + safeEnqId + '\',\'' + safeMsgId + '\',event);}else if(event.key===\'Escape\'){window.__cancelEditMsg(event);}" />' +
+                  '<div class="pibi-msg-edit-btns">' +
+                    '<button type="button" class="pibi-edit-cancel" onclick="window.__cancelEditMsg(event)">Cancel</button>' +
+                    '<button type="button" class="pibi-edit-save" onclick="window.__saveEditMsg(\'' + safeEnqId + '\',\'' + safeMsgId + '\',event)">Save</button>' +
+                  '</div>' +
+                '</div>'
+              : '<div style="font-size:13.5px;color:#152B1E;line-height:1.45;white-space:pre-line">' + esc(String(m.t || "")) + '</div>';
+
+          return dividerHtml +
+            '<div class="pibi-msg-row ' + (isBuyerMsg ? "me" : "seller") + '">' +
+              '<div class="pibi-msg-av" aria-hidden="true">' +
+                '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2D7A3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>' +
+              '</div>' +
+              '<div class="pibi-msg-col ' + (isBuyerMsg ? "me" : "seller") + '">' +
+                '<div class="pibi-msg-bubble-wrap ' + (isBuyerMsg ? "me" : "seller") + '">' +
+                  (isBuyerMsg ? actionBarHtml : "") +
+                  '<div class="pibi-msg-card ' + (isBuyerMsg ? "me" : "seller") + (isDeleted ? " deleted" : "") + '">' +
+                    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px">' +
+                      '<span style="font-size:12.5px;font-weight:800;color:' + (isBuyerMsg ? "#11472C" : "#1B5E3A") + '">' + esc(senderLabel) + '</span>' +
+                      '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#586B5E">' +
+                        ((!isDeleted && m.editedAt) ? '<span class="pibi-msg-edited-tag">Edited</span>' : '') +
+                        esc(String(m.m || "")) +
+                        (isBuyerMsg && !isDeleted ? dblCheckSvg(true) : "") +
+                      '</span>' +
+                    '</div>' +
+                    bodyHtml +
+                  '</div>' +
+                  (!isBuyerMsg ? actionBarHtml : "") +
+                '</div>' +
+                reactChipsHtml +
+              '</div>' +
+            '</div>';
+        }).join("");
       };
 
       $("#v").innerHTML =
@@ -3539,14 +4075,17 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                           var stClass = t.status === "Responded" ? "pibi-st-resp" : "pibi-st-new";
                           return (
                             '<div class="pibi-enq-item ' + (isOn ? "on" : "") + '" onclick="window.__MOB_ENQ_CHAT_OPEN__=true;S.cp=\'' + safePid + '\';render()">' +
-                              '<div class="pibi-enq-item-thumb">' + (typeof img === "function" ? img(t.pid, t.prodName) : "") + '</div>' +
+                              '<div class="pibi-enq-item-thumb-wrap">' +
+                                '<div class="pibi-enq-item-thumb">' + (typeof img === "function" ? img(t.pid, t.prodName) : "") + '</div>' +
+                                (t.sellerOnline ? '<span class="pibi-online-dot" title="Online"></span>' : '') +
+                              '</div>' +
                               '<div class="pibi-enq-item-body">' +
                                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
                                   '<b style="color:#0B311E;font-size:14.5px">' + esc(t.sellerName) + '</b>' +
                                   '<span style="color:#586B5E;font-size:11.5px;flex-shrink:0">' + esc(t.lastTime) + '</span>' +
                                 '</div>' +
                                 '<div class="pibi-enq-item-prod" style="color:#1B5E3A;font-size:12px;font-weight:700;margin-top:1px">' + esc(t.prodName) + '</div>' +
-                                '<div class="pibi-enq-item-prev"><span>' + esc(t.lastPreview) + '</span>' + dblCheckSvg(t.status === "Responded") + '</div>' +
+                                '<div class="pibi-enq-item-prev"><span' + (t.lastPreviewDeleted ? ' style="font-style:italic;color:#7C8B81"' : '') + '>' + esc(t.lastPreview) + '</span>' + dblCheckSvg(t.status === "Responded") + '</div>' +
                                 '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
                                   '<span class="pibi-st-pill ' + stClass + '">' + esc(t.status) + '</span>' +
                                   '<span class="pibi-cat-tag">' + esc(t.catName) + '</span>' +
@@ -3564,36 +4103,27 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                           '<button type="button" class="pibi-enq-mob-back" onclick="window.__MOB_ENQ_CHAT_OPEN__=false;render()" aria-label="Back to enquiries">' +
                             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>' +
                           '</button>' +
-                          '<div class="pibi-enq-head-thumb">' + (typeof img === "function" ? img(activeThread.pid, activeThread.prodName) : "") + '</div>' +
+                          '<div class="pibi-enq-head-thumb-wrap">' +
+                            '<div class="pibi-enq-head-thumb">' + (typeof img === "function" ? img(activeThread.pid, activeThread.prodName) : "") + '</div>' +
+                            (activeThread.sellerOnline ? '<span class="pibi-online-dot" title="Online"></span>' : '') +
+                          '</div>' +
                           '<div class="pibi-enq-seller-meta">' +
-                            '<h2 style="margin:0;color:#0B311E;font-size:18px;font-weight:800">' + esc(activeThread.sellerName) + '</h2>' +
+                            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+                              '<h2 style="margin:0;color:#0B311E;font-size:18px;font-weight:800">' + esc(activeThread.sellerName) + '</h2>' +
+                              (activeThread.sellerOnline
+                                ? '<span class="pibi-presence-pill online"><span class="pibi-presence-dot"></span>Online</span>'
+                                : '<span class="pibi-presence-pill offline">Offline</span>') +
+                            '</div>' +
                             '<div style="color:#586B5E;font-size:12.5px;margin-top:2px">' + esc(activeThread.prodName) + ' · ' + esc(activeThread.catName) + '</div>' +
                           '</div>' +
                         '</div>' +
                         '<div class="pibi-enq-head-actions">' +
-                          '<button type="button" class="pibi-enq-pill-btn" onclick="window.__ENQ_DETAILS_OPEN__=!window.__ENQ_DETAILS_OPEN__;render()">' +
-                            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>' +
-                            '<span>View Details</span>' +
-                          '</button>' +
-                          (canWriteReview(activeThread.pid)
-                            ? '<button type="button" class="pibi-enq-pill-btn ' + (window.__CHAT_REVIEW_OPEN__ ? "on" : "") + '" onclick="window.__toggleChatReview(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">' + (window.__CHAT_REVIEW_OPEN__ ? "Close Review" : "☆ Rate &amp; Review") + '</button>'
-                            : '<span class="pibi-enq-lock-pill">🔒 Review unlocks on delivery</span>') +
                           '<button type="button" class="pibi-enq-view-green-btn" onclick="view(\'' + String(activeThread.pid).replace(/'/g, "\\'") + '\')">' +
                             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
                             '<span>View Product</span>' +
                           '</button>' +
                         '</div>' +
                       '</div>' +
-                      (showEnqDetails
-                        ? '<div class="pibi-enq-meta3 pibi-enq-details-drawer">' +
-                            '<div><span>Product</span><b>' + esc(activeThread.prodName) + '</b></div>' +
-                            '<div><span>Category</span><b>' + esc(activeThread.catName) + '</b></div>' +
-                            '<div><span>Updated</span><b>' + esc(activeThread.dateStr) + '</b></div>' +
-                          '</div>'
-                        : '') +
-                      (window.__CHAT_REVIEW_OPEN__ && canWriteReview(activeThread.pid)
-                        ? '<div style="margin:12px 0">' + window.__buildWriteReviewBoxHtml(activeThread.pid, "window.__toggleChatReview('" + String(activeThread.pid).replace(/'/g, "\\'") + "', false)") + '</div>'
-                        : '') +
                       '<div class="pibi-enq-prod-card">' +
                         '<div class="pibi-enq-prod-thumb">' + (typeof img === "function" ? img(activeThread.pid, activeThread.prodName) : "") + '</div>' +
                         '<div class="pibi-enq-prod-info">' +
@@ -3608,28 +4138,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                           '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>' +
                         '</button>' +
                       '</div>' +
-                      '<div class="pibi-enq-date-wrap"><span class="pibi-enq-date-pill">' + esc(activeThread.dateStr || "Today") + '</span></div>' +
-                      '<div id="cm" class="pibi-enq-conv">' +
-                        (activeThread.msgs.length > 0
-                          ? activeThread.msgs.map(function (m) {
-                              var isBuyerMsg = m.f === "b";
-                              var senderLabel = String((isBuyerMsg ? myBuyerName : activeThread.sellerName) || "User");
-                              return (
-                                '<div class="pibi-msg-row ' + (isBuyerMsg ? "me" : "seller") + '">' +
-                                  '<div class="pibi-msg-av" aria-hidden="true">' +
-                                    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2D7A3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>' +
-                                  '</div>' +
-                                  '<div class="pibi-msg-card ' + (isBuyerMsg ? "me" : "seller") + '">' +
-                                    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px">' +
-                                      '<span style="font-size:12.5px;font-weight:800;color:' + (isBuyerMsg ? "#11472C" : "#1B5E3A") + '">' + esc(senderLabel) + '</span>' +
-                                      '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#586B5E">' + esc(String(m.m || "")) + dblCheckSvg(isBuyerMsg) + '</span>' +
-                                    '</div>' +
-                                    '<div style="font-size:13.5px;color:#152B1E;line-height:1.45;white-space:pre-line">' + esc(String(m.t || "")) + '</div>' +
-                                  '</div>' +
-                                '</div>'
-                              );
-                            }).join("")
-                          : '<div style="text-align:center;color:#586B5E;font-size:13px;padding:18px">No messages yet. Start the conversation below.</div>') +
+                      '<div id="cm" class="pibi-enq-conv" onclick="if(window.__ENQ_REACT_PICKER_ID__||window.__ENQ_DELETE_CONFIRM_ID__){window.__ENQ_REACT_PICKER_ID__=\'\';window.__ENQ_DELETE_CONFIRM_ID__=\'\';window.__ENQ_SKIP_AUTO_SCROLL__=true;render();}">' +
+                        buildGroupedMsgsHtml(activeThread) +
                       '</div>' +
                       '<div class="pibi-enq-reply">' +
                         '<input id="ci" type="text" placeholder="Type a message..." onkeydown="if(event.key===\'Enter\'){event.preventDefault();snd();}" />' +
@@ -3644,15 +4154,23 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         '</div>';
 
       var convBox = document.getElementById("cm");
-      if (convBox) convBox.scrollTop = convBox.scrollHeight;
+      if (convBox) {
+        if (skipAutoScroll && prevConvScrollTop !== null) convBox.scrollTop = prevConvScrollTop;
+        else convBox.scrollTop = convBox.scrollHeight;
+      }
       var newSearch = document.getElementById("pibiEnqSearch");
       if (newSearch && hadSearchFocus) {
         newSearch.focus();
         try { newSearch.setSelectionRange(newSearch.value.length, newSearch.value.length); } catch (err) {}
       }
+      var newEditInp = document.getElementById("pibiEditMsgInput");
+      if (newEditInp && window.__ENQ_EDIT_MSG_ID__) {
+        newEditInp.focus({ preventScroll: true });
+        try { newEditInp.setSelectionRange(newEditInp.value.length, newEditInp.value.length); } catch (err) {}
+      }
       var newCi = document.getElementById("ci");
       if (newCi && ciDraft) newCi.value = ciDraft;
-      if (newCi && hadCiFocus) newCi.focus({ preventScroll: true });
+      if (newCi && hadCiFocus && !window.__ENQ_EDIT_MSG_ID__) newCi.focus({ preventScroll: true });
       return;
     }
 
@@ -3839,7 +4357,8 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       if (cIdx < 0) cIdx = 0;
 
       var df = prod.dynamicFields || {};
-      var origin = (prod.originLocation && prod.originLocation.placeOfOrigin) || prod.sellerDistrict || "India";
+      var origObj = (prod.originLocation && typeof prod.originLocation === "object") ? prod.originLocation : {};
+      var origin = origObj.placeOfOrigin || origObj.sellerLocation || origObj.productionLocation || prod.sellerDistrict || "India";
       var isOrganic =
         String(prod.category || "").toLowerCase().indexOf("organic") >= 0 ||
         String(df.organicCertStatus || "").length > 0;
@@ -3891,6 +4410,16 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         df.size || (prod.moq && prod.moq.unit) || "Standard",
         certName,
       ];
+
+      window.__PROD_DETAILS__ = window.__PROD_DETAILS__ || {};
+      window.__PROD_DETAILS__[prod.id] = {
+        originLocation: origObj,
+        processing: (prod.processing && typeof prod.processing === "object") ? prod.processing : {},
+        specifications: Array.isArray(prod.specifications) ? prod.specifications : [],
+        certifications: Array.isArray(prod.certifications) ? prod.certifications : [],
+        subcategory: prod.subcategory && String(prod.subcategory).trim() !== "Other" ? String(prod.subcategory).trim() : "",
+        dynamicFields: df,
+      };
 
       window.__PROD_IMAGES__ = window.__PROD_IMAGES__ || {};
       if (Array.isArray(prod.images) && prod.images.length > 0) {
@@ -3948,6 +4477,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.enqIdByProduct = {};
     S.pidBySeller = {};
     S.reviewAccessByProduct = {};
+    S.sellerOnlineByProduct = {};
 
     // Sort oldest -> newest so buyerScripts.js chats().reverse() displays most recent chat FIRST
     var sortedEnqs = enqs.slice().sort(function (a, b) {
@@ -3989,6 +4519,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       ]);
 
       S.enqIdByProduct[pid] = e.id;
+      S.sellerOnlineByProduct[pid] = Boolean(e.sellerOnline);
       if (e.sellerId && !S.pidBySeller[e.sellerId]) S.pidBySeller[e.sellerId] = pid;
       if (typeof B.hasReviewAccessFromEnquiry === "function" && B.hasReviewAccessFromEnquiry(e)) {
         S.reviewAccessByProduct[pid] = true;
@@ -3997,9 +4528,15 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       var msgs = Array.isArray(e.messages) ? e.messages : [];
       S.ch[pid] = msgs.map(function (m) {
         return {
+          id: m.id || "",
+          senderId: m.senderId || "",
           f: String(m.senderRole || "").toUpperCase() === "SELLER" ? "s" : "b",
-          t: m.message,
+          t: m.isDeleted ? "" : (m.message || ""),
           m: fmtTime(m.createdAt),
+          rawDate: m.createdAt || null,
+          editedAt: m.editedAt || null,
+          isDeleted: Boolean(m.isDeleted),
+          reactions: (m.reactions && typeof m.reactions === "object" && !Array.isArray(m.reactions)) ? m.reactions : {},
         };
       });
     });
@@ -4014,6 +4551,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       }
     }
 
+    var wasHydrated = Boolean(S._hydrated);
     S._hydrated = true;
     if (window.__BUYER_PENDING_PID__) {
       S.pid = window.__BUYER_PENDING_PID__;
@@ -4023,7 +4561,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       S.sellerViewId = window.__BUYER_PENDING_SELLER_ID__;
       S.page = "seller-products";
       window.__BUYER_PENDING_SELLER_ID__ = null;
-    } else if (window.__BUYER_INITIAL_PAGE__) {
+    } else if (!wasHydrated && window.__BUYER_INITIAL_PAGE__) {
       S.page = window.__BUYER_INITIAL_PAGE__;
     }
     render();
@@ -4050,10 +4588,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                 }
                 var avgVal = Number(d.averageRating || 0);
                 var cntVal = Number(d.totalCount || 0);
-                window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
-      window.__PROD_VIEWS__[prod.id] = Number(prod.viewsCount || 0);
-
-      window.__LIVE_RT__ = window.__LIVE_RT__ || {};
+                window.__LIVE_RT__ = window.__LIVE_RT__ || {};
                 window.__LIVE_RT__[rpid] = [avgVal, cntVal];
                 if (typeof RT !== "undefined") RT[rpid] = [avgVal, cntVal];
               }
@@ -4085,10 +4620,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           var rpid = prodRow && prodRow[0];
           var sid = prodRow ? String(prodRow[3] || "") : "";
           if (rpid && sid && sellerRt[sid]) {
-            window.__PROD_VIEWS__ = window.__PROD_VIEWS__ || {};
-      window.__PROD_VIEWS__[prod.id] = Number(prod.viewsCount || 0);
-
-      window.__LIVE_RT__ = window.__LIVE_RT__ || {};
+            window.__LIVE_RT__ = window.__LIVE_RT__ || {};
             window.__LIVE_RT__[rpid] = sellerRt[sid];
             if (typeof RT !== "undefined") RT[rpid] = sellerRt[sid];
             document.querySelectorAll('[data-live-rating-pid="' + rpid + '"]').forEach(function (el) {
@@ -4135,6 +4667,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.enqIdByProduct = {};
     S.pidBySeller = {};
     S.reviewAccessByProduct = {};
+    S.sellerOnlineByProduct = {};
 
     // Sort oldest -> newest so buyerScripts.js chats().reverse() displays most recent chat FIRST
     var sortedEnqs = enqs.slice().sort(function (a, b) {
@@ -4175,6 +4708,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
         e.requestedQuantity || "—",
       ]);
       S.enqIdByProduct[pid] = e.id;
+      S.sellerOnlineByProduct[pid] = Boolean(e.sellerOnline);
       if (e.sellerId && !S.pidBySeller[e.sellerId]) S.pidBySeller[e.sellerId] = pid;
       if (typeof B.hasReviewAccessFromEnquiry === "function" && B.hasReviewAccessFromEnquiry(e)) {
         S.reviewAccessByProduct[pid] = true;
@@ -4183,9 +4717,15 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       var msgs = Array.isArray(e.messages) ? e.messages : [];
       S.ch[pid] = msgs.map(function (m) {
         return {
+          id: m.id || "",
+          senderId: m.senderId || "",
           f: String(m.senderRole || "").toUpperCase() === "SELLER" ? "s" : "b",
-          t: m.message,
+          t: m.isDeleted ? "" : (m.message || ""),
           m: fmtTime(m.createdAt),
+          rawDate: m.createdAt || null,
+          editedAt: m.editedAt || null,
+          isDeleted: Boolean(m.isDeleted),
+          reactions: (m.reactions && typeof m.reactions === "object" && !Array.isArray(m.reactions)) ? m.reactions : {},
         };
       });
     });
@@ -4210,9 +4750,17 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     if (newInp && hadFocus) newInp.focus({ preventScroll: true });
   };
 
+  window.__BUYER_RESET_SESSION_STATE__ = function () {
+    window.__LAST_TRACKED_VIEW_KEY__ = "";
+    window.__LAST_TRACKED_PID__ = "";
+    S._hydrated = false;
+    S.userProfile = null;
+  };
+
   window.__BUYER_HYDRATE__ = async function () {
+    var activeBridge = window.__BUYER_BACKEND__ || B;
     var results = await Promise.all([
-      B.fetchInitialBundle(),
+      activeBridge.fetchInitialBundle(),
       fetch("/api/v1/hero-banners", { cache: "no-store" })
         .then(function (r) { return r.json(); })
         .catch(function () { return { success: false, banners: [] }; }),
@@ -4236,10 +4784,13 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   if (!window.__BUYER_POLL__) {
     window.__BUYER_POLL__ = setInterval(function () {
+      if (window.__ENQ_EDIT_MSG_ID__ || window.__ENQ_REACT_PICKER_ID__ || window.__ENQ_DELETE_CONFIRM_ID__) return;
       var shouldPollProduct = S.page === "product" && S._hydrated && S.pid && S.enqIdByProduct && S.enqIdByProduct[S.pid];
       if ((S.page === "enquiries" && S._hydrated) || shouldPollProduct) {
         B.refreshEnquiries().then(function (r) {
+          if (window.__ENQ_EDIT_MSG_ID__ || window.__ENQ_REACT_PICKER_ID__ || window.__ENQ_DELETE_CONFIRM_ID__) return;
           if (r && r.success && Array.isArray(r.data)) {
+            window.__ENQ_SKIP_AUTO_SCROLL__ = true;
             window.__BUYER_APPLY_ENQUIRIES__(r.data);
           }
         }).catch(function () {});
@@ -4337,6 +4888,9 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
 
     enhanceBuyerView();
   } else {
+    if (typeof window.__BUYER_RESET_SESSION_STATE__ === "function") {
+      window.__BUYER_RESET_SESSION_STATE__();
+    }
     if (typeof window.buildHeader === "function") {
       window.buildHeader();
     }
@@ -4429,6 +4983,7 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
     const syncUrlToCurrentState = (replace = false) => {
       if (window.__BUYER_SUPPRESS_URL_SYNC__) return;
       const curPage = typeof window.__getBuyerPage === "function" ? window.__getBuyerPage() : "home";
+      window.__BUYER_INITIAL_PAGE__ = curPage;
       const curPid = typeof window.__getBuyerPid === "function" ? window.__getBuyerPid() : null;
       const curSid = typeof window.__getBuyerSellerId === "function" ? window.__getBuyerSellerId() : null;
       const targetUrl = getBuyerUrlForPage(curPage, curPid, curSid);

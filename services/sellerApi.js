@@ -220,3 +220,31 @@ export function getDynamicSellerProfile(sessionUser) {
       : "",
   };
 }
+
+/**
+ * Fetch all DB-backed Seller Category Unlock / "Other" requests
+ */
+export async function fetchSellerCategoryUnlockRequests() {
+  return apiFetch("/api/v1/seller/category-unlock/requests", { method: "GET" });
+}
+
+/**
+ * Create a new Seller Category Unlock request ("Other" OR existing locked category)
+ */
+export async function createSellerCategoryUnlockRequest(payload) {
+  return apiFetch("/api/v1/seller/category-unlock/request", {
+    method: "POST",
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+/**
+ * Submit compliance details & documents for an Admin-resolved "Other" unlock request
+ */
+export async function submitSellerCategoryUnlockDetails(requestId, payload) {
+  const cleanId = encodeURIComponent(String(requestId || "").trim());
+  return apiFetch(`/api/v1/seller/category-unlock/${cleanId}/submit`, {
+    method: "POST",
+    body: JSON.stringify(payload || {}),
+  });
+}

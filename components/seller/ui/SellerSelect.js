@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { ChevronDown, Check, Lock } from "lucide-react";
+import { ChevronDown, Check, Lock, PlusCircle } from "lucide-react";
 
 /**
  * Custom viewport-constrained select dropdown for the Seller Portal.
@@ -13,6 +13,7 @@ export default function SellerSelect({
   onChange,
   onLockedClick,
   options = [],
+  footerOption = null,
   placeholder = "Select an option",
   disabled = false,
   className = "",
@@ -101,46 +102,67 @@ export default function SellerSelect({
       </button>
 
       {isOpen && (
-        <ul
-          role="listbox"
-          className="absolute left-0 right-0 top-full mt-1 z-50 w-full max-w-full bg-white border border-[#DDE7CE] rounded-xl shadow-lg py-1 max-h-60 overflow-y-auto overflow-x-hidden animate-in fade-in zoom-in-98 duration-100"
-        >
-          {normalizedOptions.length === 0 ? (
-            <li className="px-3 py-2 text-xs text-[#7A877E]">
-              No options available
-            </li>
-          ) : (
-            normalizedOptions.map((opt) => {
-              const isLocked = Boolean(opt.locked);
-              const isSelected = !isLocked && opt.value === value;
-              return (
-                <li key={opt.value} role="option" aria-selected={isSelected}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelect(opt)}
-                    className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer whitespace-normal break-words ${
-                      isLocked
-                        ? "text-[#7A877E] hover:bg-[#F5F7EC]"
-                        : isSelected
-                        ? "bg-[#ECF9C4] text-[#0B3C26] font-bold"
-                        : "text-[#0B3C26] hover:bg-[#F5F7EC]"
-                    }`}
-                  >
-                    <span className="flex-1 min-w-0">{opt.label}</span>
-                    {isLocked ? (
-                      <Lock
-                        className="w-3.5 h-3.5 text-[#8A948D] shrink-0"
-                        aria-hidden="true"
-                      />
-                    ) : isSelected ? (
-                      <Check className="w-3.5 h-3.5 text-[#2D8A3E] shrink-0" />
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 w-full max-w-full bg-white border border-[#DDE7CE] rounded-xl shadow-lg overflow-hidden animate-in fade-in zoom-in-98 duration-100">
+          <ul
+            role="listbox"
+            className="w-full max-w-full py-1 max-h-56 overflow-y-auto overflow-x-hidden"
+          >
+            {normalizedOptions.length === 0 ? (
+              <li className="px-3 py-2 text-xs text-[#7A877E]">
+                No options available
+              </li>
+            ) : (
+              normalizedOptions.map((opt) => {
+                const isLocked = Boolean(opt.locked);
+                const isSelected = !isLocked && opt.value === value;
+                return (
+                  <li key={opt.value} role="option" aria-selected={isSelected}>
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(opt)}
+                      className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer whitespace-normal break-words ${
+                        isLocked
+                          ? "text-[#7A877E] hover:bg-[#F5F7EC]"
+                          : isSelected
+                          ? "bg-[#ECF9C4] text-[#0B3C26] font-bold"
+                          : "text-[#0B3C26] hover:bg-[#F5F7EC]"
+                      }`}
+                    >
+                      <span className="flex-1 min-w-0">{opt.label}</span>
+                      {isLocked ? (
+                        <Lock
+                          className="w-3.5 h-3.5 text-[#8A948D] shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : isSelected ? (
+                        <Check className="w-3.5 h-3.5 text-[#2D8A3E] shrink-0" />
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })
+            )}
+          </ul>
+          {footerOption && (
+            <div className="border-t border-[#DCE8D0] bg-[#F4FBEF] p-1">
+              <button
+                type="button"
+                onClick={() => handleSelect({ ...footerOption, locked: true })}
+                className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-bold text-[#174B35] hover:bg-[#E7F6D5] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <PlusCircle className="w-3.5 h-3.5 text-[#2D8A3E] shrink-0" />
+                  <span className="truncate">{footerOption.label}</span>
+                </span>
+                {footerOption.badge && (
+                  <span className="text-[10px] font-semibold text-[#2D6A35] bg-white border border-[#CFE4BD] px-1.5 py-0.5 rounded-full shrink-0">
+                    {footerOption.badge}
+                  </span>
+                )}
+              </button>
+            </div>
           )}
-        </ul>
+        </div>
       )}
     </div>
   );

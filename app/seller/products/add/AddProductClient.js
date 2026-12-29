@@ -1050,6 +1050,11 @@ function AddProductFormContent() {
               dbCategories={dbCategories}
               unlockedCategories={unlockedCategories}
               onLockedCategoryClick={(categoryName) => {
+                if (categoryName === "__OTHER__") {
+                  isNavigatingToUnlockRef.current = true;
+                  router.push("/seller/subscription?unlock=__OTHER__");
+                  return;
+                }
                 setPendingUnlockCategory(categoryName);
               }}
               productDescription={productDescription}
@@ -1651,7 +1656,7 @@ function AddProductFormContent() {
                 {pendingUnlockCategory} • ₹{pendingUnlockPriceRupees}
               </div>
               <div className="text-[11px] text-[#4E6D45] font-medium">
-                Subscription &amp; Payments &rarr; Upload Docs &rarr; Pay ₹{pendingUnlockPriceRupees}
+                Subscription &rarr; Upload Docs &rarr; Admin Approve &rarr; Pay ₹{pendingUnlockPriceRupees}
               </div>
             </div>
 

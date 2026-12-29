@@ -35,6 +35,13 @@ export async function fetchMarketplaceProductById(productId) {
   };
 }
 
+export async function trackMarketplaceProductView(productId) {
+  return apiFetch(
+    `/api/v1/marketplace/products/${encodeURIComponent(productId)}/view`,
+    { method: "POST" }
+  );
+}
+
 export async function fetchBuyerAccess() {
   return apiFetch("/api/v1/buyer/access", { method: "GET" });
 }

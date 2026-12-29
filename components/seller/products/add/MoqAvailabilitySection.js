@@ -13,7 +13,31 @@ export default function MoqAvailabilitySection({
   availability,
   onAvailabilityChange,
 }) {
-  const unitOptions = ["kg", "quintal", "tonne", "bag (25kg)", "bag (50kg)"];
+  const unitOptions = [
+    "gram (g)",
+    "kg",
+    "quintal",
+    "tonne",
+    "ml",
+    "litre",
+    "gallon",
+    "piece",
+    "dozen",
+    "pack",
+    "box",
+    "crate",
+    "bunch",
+    "bundle",
+    "sack",
+    "bag (10kg)",
+    "bag (25kg)",
+    "bag (50kg)",
+    "bottle",
+    "jar",
+    "pouch",
+    "tin / can",
+    "drum",
+  ];
   const variesByOptions = [
     "Not specified",
     "Packaging size",

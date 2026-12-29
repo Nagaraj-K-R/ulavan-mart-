@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Menu, Bell } from "lucide-react";
+import { Menu } from "lucide-react";
 
 export default function AdminHeader({
   activeTitle = "Dashboard",
@@ -33,25 +33,6 @@ export default function AdminHeader({
             <p className="text-xs text-gray-500 hidden sm:block">
               Ulavan Santhai Direct Agricultural Trade &bull; Central Control
             </p>
-          </div>
-        </div>
-
-        {/* Right Header Badges */}
-        <div className="flex items-center gap-2.5 sm:gap-4">
-          {/* Quick Notification alert */}
-          <div className="relative">
-            <button
-              type="button"
-              className="p-2 rounded-xl text-gray-500 hover:text-gray-900 hover:bg-gray-50 transition-colors cursor-pointer border border-gray-200 shadow-2xs"
-              title="Verification Alerts"
-            >
-              <Bell className="w-4 h-4" />
-            </button>
-            {pendingCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F97316] text-white font-bold text-[10px] flex items-center justify-center shadow-xs">
-                {pendingCount}
-              </span>
-            )}
           </div>
         </div>
       </div>

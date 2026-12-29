@@ -118,10 +118,10 @@ export default function EnquiryList({
                   >
                     {initial}
                   </span>
-                  {isNew && (
+                  {Boolean(item.buyerOnline) && (
                     <span
-                      className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#25D366] ring-2 ring-white"
-                      title="Unread"
+                      className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#25D366] ring-2 ring-white"
+                      title="Online"
                     />
                   )}
                 </div>
@@ -134,7 +134,7 @@ export default function EnquiryList({
                     </div>
                     <span
                       className={`text-[11px] shrink-0 font-medium ${
-                        isNew ? "text-[#1FA855] font-semibold" : "text-[#667781]"
+                        isNew ? "text-[#111B21] font-bold" : "text-[#667781]"
                       }`}
                     >
                       {item.timeAgo}

@@ -1,15 +1,19 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import EnquiryList from "@/components/seller/enquiries/EnquiryList";
 import EnquiryDetail from "@/components/seller/enquiries/EnquiryDetail";
 import {
   getSellerEnquiries,
   respondToEnquiry,
+  editEnquiryMessage,
+  deleteEnquiryMessage,
+  reactToEnquiryMessage,
   grantBuyerReviewAccess,
   hasReviewAccessFromEnquiry,
 } from "@/services/enquiryApi";
 import { getSellerProducts } from "@/services/productApi";
+import { useSessionUser } from "@/services/sessionAuth";
 
 function mapDbEnquiryToSellerUi(row, productImageMap) {
   const rawStatus = String(row.status || "SENT").toUpperCase();
@@ -46,12 +50,16 @@ function mapDbEnquiryToSellerUi(row, productImageMap) {
     receivedDate: dateLabel,
     timeAgo: timeLabel,
     status,
+    buyerOnline: Boolean(row.buyerOnline),
+    buyerLastSeenAt: row.buyerLastSeenAt || null,
     reviewAccessGranted: hasReviewAccessFromEnquiry(row),
     messages: Array.isArray(row.messages) ? row.messages : [],
   };
 }
 
 export default function BuyerEnquiriesPage() {
+  const sessionUser = useSessionUser();
+  const currentUserId = String(sessionUser?.id || "");
   const [enquiries, setEnquiries] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState("");
@@ -62,6 +70,11 @@ export default function BuyerEnquiriesPage() {
   const [isSending, setIsSending] = useState(false);
   const [isUpdatingReviewAccess, setIsUpdatingReviewAccess] = useState(false);
   const [feedbackNotice, setFeedbackNotice] = useState("");
+  const pausePollingRef = useRef(false);
+
+  const handleInteractionChange = useCallback((busy) => {
+    pausePollingRef.current = Boolean(busy);
+  }, []);
 
   const loadEnquiries = useCallback(async () => {
     const [enqRes, prodRes] = await Promise.allSettled([
@@ -107,7 +120,7 @@ export default function BuyerEnquiriesPage() {
     };
     init();
     const timer = setInterval(() => {
-      if (isMounted) loadEnquiries();
+      if (isMounted && !pausePollingRef.current) loadEnquiries();
     }, 5000);
     return () => {
       isMounted = false;
@@ -165,6 +178,89 @@ export default function BuyerEnquiriesPage() {
       setFeedbackNotice(res?.error || "Failed to send response.");
       setTimeout(() => setFeedbackNotice(""), 4000);
     }
+  };
+
+  const handleEditMessage = async (enquiryId, messageId, newText) => {
+    const clean = String(newText || "").trim();
+    if (!clean) return false;
+    setEnquiries((prev) =>
+      prev.map((e) =>
+        e.id !== enquiryId
+          ? e
+          : {
+              ...e,
+              messages: (e.messages || []).map((m) =>
+                m.id === messageId
+                  ? { ...m, message: clean, editedAt: new Date().toISOString() }
+                  : m
+              ),
+            }
+      )
+    );
+    const res = await editEnquiryMessage(enquiryId, messageId, clean);
+    if (res?.success) {
+      setFeedbackNotice("Message updated.");
+      setTimeout(() => setFeedbackNotice(""), 2500);
+      await loadEnquiries();
+      return true;
+    }
+    setFeedbackNotice(res?.error || "Failed to edit message.");
+    setTimeout(() => setFeedbackNotice(""), 3500);
+    await loadEnquiries();
+    return false;
+  };
+
+  const handleDeleteMessage = async (enquiryId, messageId) => {
+    setEnquiries((prev) =>
+      prev.map((e) =>
+        e.id !== enquiryId
+          ? e
+          : {
+              ...e,
+              messages: (e.messages || []).map((m) =>
+                m.id === messageId
+                  ? { ...m, message: "", isDeleted: true, reactions: {} }
+                  : m
+              ),
+            }
+      )
+    );
+    const res = await deleteEnquiryMessage(enquiryId, messageId);
+    if (res?.success) {
+      setFeedbackNotice("Message deleted.");
+      setTimeout(() => setFeedbackNotice(""), 2500);
+    } else {
+      setFeedbackNotice(res?.error || "Failed to delete message.");
+      setTimeout(() => setFeedbackNotice(""), 3500);
+    }
+    await loadEnquiries();
+  };
+
+  const handleReactMessage = async (enquiryId, messageId, emoji) => {
+    if (currentUserId) {
+      setEnquiries((prev) =>
+        prev.map((e) =>
+          e.id !== enquiryId
+            ? e
+            : {
+                ...e,
+                messages: (e.messages || []).map((m) => {
+                  if (m.id !== messageId) return m;
+                  const nextR = { ...(m.reactions || {}) };
+                  if (nextR[currentUserId] === emoji) delete nextR[currentUserId];
+                  else nextR[currentUserId] = emoji;
+                  return { ...m, reactions: nextR };
+                }),
+              }
+        )
+      );
+    }
+    const res = await reactToEnquiryMessage(enquiryId, messageId, emoji);
+    if (!res?.success) {
+      setFeedbackNotice(res?.error || "Failed to update reaction.");
+      setTimeout(() => setFeedbackNotice(""), 3000);
+    }
+    await loadEnquiries();
   };
 
   const handleToggleReviewAccess = async (grant) => {
@@ -237,12 +333,17 @@ export default function BuyerEnquiriesPage() {
         <EnquiryDetail
           enquiry={selectedEnquiry}
           buyerEnquiries={buyerSiblingEnquiries}
+          currentUserId={currentUserId}
           onSelectEnquiry={handleSelectEnquiry}
           onMobileBack={() => setMobileShowChat(false)}
           replyText={replyText}
           onReplyChange={setReplyText}
           feedbackNotice={feedbackNotice}
           onSendResponse={handleSendResponse}
+          onEditMessage={handleEditMessage}
+          onDeleteMessage={handleDeleteMessage}
+          onReactMessage={handleReactMessage}
+          onInteractionChange={handleInteractionChange}
           onToggleReviewAccess={handleToggleReviewAccess}
           isUpdatingReviewAccess={isUpdatingReviewAccess}
         />

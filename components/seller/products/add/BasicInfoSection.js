@@ -62,6 +62,15 @@ export default function BasicInfoSection({
     })),
   ];
 
+  const otherFooterOption = {
+    value: "__OTHER__",
+    label: "Other (Request New Category)",
+    badge: "Custom",
+    locked: true,
+    isOther: true,
+    priceRupees: 365,
+  };
+
   const subcategoryOptions = isSelectedCategoryUnlocked
     ? [
         { value: "", label: "-- Select subcategory --" },
@@ -106,13 +115,21 @@ export default function BasicInfoSection({
             }}
             onLockedClick={(opt) => {
               if (onLockedCategoryClick) {
-                onLockedCategoryClick(opt.value);
+                onLockedCategoryClick(opt.isOther ? "__OTHER__" : opt.value);
               }
             }}
             options={categoryOptions}
+            footerOption={otherFooterOption}
             placeholder="Select a category"
             ariaLabel="Product category"
           />
+          <button
+            type="button"
+            onClick={() => onLockedCategoryClick && onLockedCategoryClick("__OTHER__")}
+            className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1E6B3A] hover:text-[#0B3C26] hover:underline cursor-pointer"
+          >
+            Category not listed? Request &quot;Other&quot; →
+          </button>
         </div>
 
         <div className="min-w-0">

@@ -13,6 +13,7 @@ export default function RenewPlanCard({
   complianceChecklist = [],
   missingComplianceLabels = [],
   areRequiredDocsReady = false,
+  unlockStage = "NONE",
   onPay,
   isProcessing = false,
   paymentNotice = "",
@@ -20,31 +21,32 @@ export default function RenewPlanCard({
   unlockResult = null,
 }) {
   const isUnlockFlow = Boolean(unlockCategory);
+  const isApprovedForPayment = unlockStage === "APPROVED_FOR_PAYMENT";
   const canSubmitUnlockPay = isUnlockFlow
-    ? areDocsUploaded && !isProcessing && !unlockResult
+    ? isApprovedForPayment && !isProcessing && !unlockResult
     : !isProcessing;
 
   return (
     <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-6 shadow-2xs space-y-5 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E7EEDB]">
         <h2 className="text-sm font-extrabold text-[#0B3C26]">
-          {isUnlockFlow ? "Step 2 · Pay & unlock category" : "Renew or buy plan"}
+          {isUnlockFlow ? "Step 3 · Pay & unlock category" : "Renew or buy plan"}
         </h2>
         {isUnlockFlow && (
           <span
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-              areRequiredDocsReady
+              isApprovedForPayment
                 ? "bg-[#ECF9C4] border-[#C5E37A] text-[#0B3C26]"
-                : areDocsUploaded
-                ? "bg-[#FFF9EE] border-[#FDE0B4] text-[#985F10]"
+                : unlockStage === "AWAITING_FINAL_ADMIN_APPROVAL"
+                ? "bg-purple-50 border-purple-200 text-purple-800"
                 : "bg-[#F5F7EC] border-[#DDE7CE] text-[#54754B]"
             }`}
           >
-            {areRequiredDocsReady
-              ? "Ready to pay"
-              : areDocsUploaded && missingComplianceLabels.length > 0
-              ? "Details required"
-              : "Docs required first"}
+            {isApprovedForPayment
+              ? "Admin Approved — Pay"
+              : unlockStage === "AWAITING_FINAL_ADMIN_APPROVAL"
+              ? "Awaiting Approval"
+              : "Approval required"}
           </span>
         )}
       </div>
@@ -161,28 +163,26 @@ export default function RenewPlanCard({
               : "bg-[#E7EEDB] text-[#54754B] font-bold cursor-not-allowed opacity-85"
           }`}
         >
-          {isUnlockFlow && !areDocsUploaded && (
+          {isUnlockFlow && !isApprovedForPayment && (
             <Lock className="w-3.5 h-3.5 shrink-0" />
           )}
           <span>
             {isProcessing
               ? "Processing payment..."
               : isUnlockFlow
-              ? `Pay ${planPrice} & Unlock`
+              ? isApprovedForPayment
+                ? `Pay ${planPrice} & Unlock`
+                : `Locked — Admin Approval Required`
               : `Pay ${planPrice}`}
           </span>
         </button>
       )}
 
-      {isUnlockFlow && !areDocsUploaded && !unlockResult && (
+      {isUnlockFlow && !isApprovedForPayment && !unlockResult && (
         <p className="text-[11px] text-[#985F10] font-medium bg-[#FFF9EE] border border-[#FDE0B4] rounded-xl p-2.5 text-center">
-          Upload the required verification document(s) first to enable the {planPrice} payment button.
-        </p>
-      )}
-
-      {isUnlockFlow && areDocsUploaded && missingComplianceLabels.length > 0 && !unlockResult && (
-        <p className="text-[11px] text-[#985F10] font-medium bg-[#FFF9EE] border border-[#FDE0B4] rounded-xl p-2.5 text-center">
-          Document(s) uploaded! Select <strong>{missingComplianceLabels.join(", ")}</strong> under Compliance &amp; License Details (or click Pay to highlight).
+          {unlockStage === "AWAITING_FINAL_ADMIN_APPROVAL"
+            ? `Your documents & details are submitted! Payment (${planPrice}) will unlock once Admin approves.`
+            : `Upload required docs & compliance details, submit to Admin, and pay ${planPrice} after approval.`}
         </p>
       )}
 

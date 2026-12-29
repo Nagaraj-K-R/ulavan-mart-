@@ -51,6 +51,7 @@ export const normalizeOnboardingFieldsPayload = (fields = []) =>
     .filter((f) => f && String(f.label || "").trim())
     .map((f) => {
       const parsedLen = Number(f.exactLength ?? f.maxLength);
+      const parsedFollowUpLen = Number(f.followUpExactLength ?? f.exactLength ?? f.maxLength);
       return {
         ...(f.key ? { key: String(f.key).trim() } : {}),
         label: String(f.label).trim(),
@@ -76,6 +77,9 @@ export const normalizeOnboardingFieldsPayload = (fields = []) =>
                   .toLowerCase()
                   .replace(/[^a-z0-9]+/g, "_"),
               followUpLabel: String(f.followUpLabel).trim(),
+              ...(Number.isFinite(parsedFollowUpLen) && parsedFollowUpLen > 0
+                ? { followUpExactLength: Math.round(parsedFollowUpLen) }
+                : {}),
             }
           : {}),
       };
@@ -105,6 +109,7 @@ export const toEditableOnboardingField = (f = {}) => ({
   type: f.type || "text",
   required: Boolean(f.required),
   exactLength: f.exactLength ? String(f.exactLength) : "",
+  followUpExactLength: f.followUpExactLength ? String(f.followUpExactLength) : (f.exactLength ? String(f.exactLength) : ""),
   optionsStr: Array.isArray(f.options) ? f.options.join(", ") : f.optionsStr || "",
   followUpKey: f.followUpKey || "",
   followUpLabel: f.followUpLabel || "",
@@ -449,18 +454,43 @@ export function OnboardingSchemaBuilder({ role = "seller", fields = [], setField
               )}
 
               {field.type === "yesno" && (
-                <input
-                  type="text"
-                  placeholder="If Yes, ask for (optional, e.g. GSTIN Number)"
-                  value={field.followUpLabel || ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setFields((prev) =>
-                      prev.map((f, i) => (i === idx ? { ...f, followUpLabel: val } : f))
-                    );
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
-                />
+                <div className="space-y-1.5">
+                  <input
+                    type="text"
+                    placeholder="If Yes, ask for (optional, e.g. GSTIN Number)"
+                    value={field.followUpLabel || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFields((prev) =>
+                        prev.map((f, i) => (i === idx ? { ...f, followUpLabel: val } : f))
+                      );
+                    }}
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg"
+                  />
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] font-semibold text-gray-600 shrink-0">
+                      Exact / Max Length:
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      placeholder="Auto (GST=15, FSSAI=14, PAN=10) or enter digits"
+                      value={field.followUpExactLength ?? field.exactLength ?? ""}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, "");
+                        setFields((prev) =>
+                          prev.map((f, i) =>
+                            i === idx
+                              ? { ...f, exactLength: val, followUpExactLength: val }
+                              : f
+                          )
+                        );
+                      }}
+                      className="w-full px-2.5 py-1 text-xs bg-white border border-gray-300 rounded-lg"
+                    />
+                  </div>
+                </div>
               )}
 
               {field.type === "select" && (
@@ -587,6 +617,68 @@ export function FormSchemaBuilder({ fields = [], setFields, emptyHint }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+export const toEditableQuantityLimits = (cat = {}) => {
+  const rawMap =
+    cat?.quantityLimits && typeof cat.quantityLimits === "object"
+      ? cat.quantityLimits
+      : cat?.quantity_limits && typeof cat.quantity_limits === "object"
+        ? cat.quantity_limits
+        : {};
+  const unifiedVal = rawMap.max ?? rawMap.default ?? rawMap.all ?? rawMap.kg ?? cat?.maxKg ?? cat?.max_kg;
+  if (unifiedVal != null && Number(unifiedVal) > 0) {
+    return [{ unit: "max", limit: String(Number(unifiedVal)) }];
+  }
+  return [];
+};
+
+export const normalizeQuantityLimitsPayload = (entries = []) => {
+  let unified = null;
+  if (Array.isArray(entries)) {
+    const first = entries.find((e) => e && Number(e.limit) > 0);
+    if (first) unified = Math.round(Number(first.limit));
+  } else if (entries && typeof entries === "object") {
+    const v = entries.max ?? entries.default ?? entries.all ?? entries.kg;
+    if (v != null && Number(v) > 0) unified = Math.round(Number(v));
+  }
+  return {
+    quantityLimits: unified ? { max: unified, appliesToAllUnits: true } : {},
+    maxKg: unified,
+  };
+};
+
+export const formatQuantityLimitsList = (cat = {}) => {
+  const entries = toEditableQuantityLimits(cat);
+  if (entries.length === 0) return [];
+  return [`${entries[0].limit} (All units)`];
+};
+
+export function QuantityLimitsEditor({ entries = [], setEntries }) {
+  const currentLimit =
+    Array.isArray(entries) && entries.length > 0 ? String(entries[0]?.limit ?? "") : "";
+
+  return (
+    <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-1.5">
+      <label className="block text-xs font-bold text-[#174B35]">
+        Max Quantity Limit (All Units: kg, litre, tonne, etc.)
+      </label>
+      <input
+        type="number"
+        min="1"
+        placeholder="e.g. 10 (leave blank for Unlimited)"
+        value={currentLimit}
+        onChange={(e) => {
+          const val = e.target.value;
+          setEntries(val !== "" ? [{ unit: "max", limit: val }] : []);
+        }}
+        className="w-full px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#174B35]"
+      />
+      <span className="block text-[11px] text-gray-500">
+        Same limit applies across all product units (kg, litre, quintal, tonne, box, piece). Saved as JSON in database.
+      </span>
     </div>
   );
 }

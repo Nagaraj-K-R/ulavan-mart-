@@ -20,15 +20,24 @@ import {
 import RenewPlanCard from "@/components/seller/subscription/RenewPlanCard";
 import UnlockCategoryFlow, {
   getUnlockDocRequirements,
+  resolveComplianceFieldRule,
 } from "@/components/seller/subscription/UnlockCategoryFlow";
+import OtherCategoryRequestCard, {
+  SellerUnlockRequestsStrip,
+} from "@/components/seller/subscription/OtherCategoryRequestCard";
 import { useSessionUser, updateSessionUser } from "@/services/sessionAuth";
 import {
   fetchActiveCategories,
   fetchSellerUnlockedCategories,
 } from "@/services/categoryApi";
 import { saveSellerCategories } from "@/services/categoryStorage";
-import { getSellerProfile, updateSellerProfile } from "@/services/sellerApi";
-import { submitApplication } from "@/services/onboardingApi";
+import {
+  getSellerProfile,
+  updateSellerProfile,
+  fetchSellerCategoryUnlockRequests,
+  createSellerCategoryUnlockRequest,
+  submitSellerCategoryUnlockDetails,
+} from "@/services/sellerApi";
 import {
   createRazorpayOrder,
   verifyRazorpayPayment,
@@ -64,15 +73,25 @@ function SellerSubscriptionContent() {
   const [liveProfileUser, setLiveProfileUser] = useState(null);
   const [catSearch, setCatSearch] = useState("");
   const [previewCategoryName, setPreviewCategoryName] = useState("");
+  const [unlockRequests, setUnlockRequests] = useState([]);
+  const [isSubmittingOther, setIsSubmittingOther] = useState(false);
+  const [otherError, setOtherError] = useState("");
+  const [otherSuccess, setOtherSuccess] = useState("");
+  const [isSubmittingApproval, setIsSubmittingApproval] = useState(false);
 
   const loadSubscriptionData = useCallback(async () => {
-    const [catRes, unlockedRes, sellerRes, userRes, histRes] = await Promise.all([
+    const [catRes, unlockedRes, sellerRes, userRes, histRes, reqRes] = await Promise.all([
       fetchActiveCategories().catch(() => null),
       fetchSellerUnlockedCategories().catch(() => null),
       getSellerProfile().catch(() => null),
       fetchCurrentUserProfile().catch(() => null),
       fetchPaymentHistory().catch(() => null),
+      fetchSellerCategoryUnlockRequests().catch(() => null),
     ]);
+
+    if (Array.isArray(reqRes?.data)) {
+      setUnlockRequests(reqRes.data);
+    }
 
     const cats = Array.isArray(catRes?.data)
       ? catRes.data
@@ -264,6 +283,110 @@ function SellerSubscriptionContent() {
     );
   }, [dbCategories, activeUnlockCategory]);
 
+  const activeUnlockRequest = useMemo(() => {
+    if (!activeUnlockCategoryObj && !activeUnlockCategory) return null;
+    const catId = activeUnlockCategoryObj?.id || "";
+    const catNameLower = String(activeUnlockCategoryObj?.name || activeUnlockCategory || "").trim().toLowerCase();
+    return (
+      unlockRequests.find((r) => {
+        const targetId = r.resolvedCategoryId || r.businessContext?.targetCategoryId || "";
+        const targetName = String(r.resolvedCategoryName || r.businessContext?.targetCategoryName || r.requestedName || "").trim().toLowerCase();
+        if (catId && targetId === catId) return true;
+        return Boolean(catNameLower && targetName === catNameLower);
+      }) || null
+    );
+  }, [unlockRequests, activeUnlockCategoryObj, activeUnlockCategory]);
+
+  const activeUnlockStage = String(activeUnlockRequest?.businessContext?.stage || "NONE").toUpperCase();
+  const isOtherMode = unlockParam === "__OTHER__" || effectiveManualCategory === "__OTHER__";
+
+  const savedCtxDocs =
+    activeUnlockRequest?.businessContext?.uploadedDocs &&
+    typeof activeUnlockRequest.businessContext.uploadedDocs === "object"
+      ? activeUnlockRequest.businessContext.uploadedDocs
+      : {};
+  const savedCtxDetails =
+    activeUnlockRequest?.businessContext?.complianceDetails &&
+    typeof activeUnlockRequest.businessContext.complianceDetails === "object"
+      ? activeUnlockRequest.businessContext.complianceDetails
+      : {};
+
+  const effectiveUploadedDocs = Object.fromEntries(
+    Object.entries({ ...savedCtxDocs, ...uploadedDocs }).filter(([, v]) => Boolean(v))
+  );
+  const effectiveOnboardingDetails = { ...savedCtxDetails, ...onboardingDetails };
+
+  const handleSubmitOtherCategory = async ({ categoryName, description }) => {
+    setIsSubmittingOther(true);
+    setOtherError("");
+    setOtherSuccess("");
+    try {
+      const res = await createSellerCategoryUnlockRequest({
+        isOther: true,
+        categoryName,
+        description,
+      });
+      if (!res?.success) {
+        setOtherError(res?.error || res?.message || "Failed to send request to Admin.");
+        return false;
+      }
+      await loadSubscriptionData();
+      setOtherSuccess(
+        res.message || `Request for "${categoryName}" saved in database and sent to Admin!`
+      );
+      return true;
+    } catch (err) {
+      setOtherError(err?.message || "Network error submitting request.");
+      return false;
+    } finally {
+      setIsSubmittingOther(false);
+    }
+  };
+
+  const handleSubmitForAdminApproval = async () => {
+    if (!activeUnlockCategoryObj) return;
+    if (!areDocsUploaded) {
+      setPaymentError("Please upload all required verification documents first.");
+      return;
+    }
+    if (missingComplianceLabels.length > 0) {
+      setShowComplianceErrors(true);
+      setPaymentError(`Please complete required field(s): ${missingComplianceLabels.join(", ")}`);
+      return;
+    }
+    setShowComplianceErrors(false);
+    setPaymentError("");
+    setPaymentNotice("");
+    setIsSubmittingApproval(true);
+    try {
+      const res =
+        activeUnlockRequest && activeUnlockRequest.id
+          ? await submitSellerCategoryUnlockDetails(activeUnlockRequest.id, {
+              complianceDetails: effectiveOnboardingDetails,
+              uploadedDocs: effectiveUploadedDocs,
+            })
+          : await createSellerCategoryUnlockRequest({
+              isOther: false,
+              categoryId: activeUnlockCategoryObj.id,
+              categoryName: activeUnlockCategoryObj.name,
+              complianceDetails: effectiveOnboardingDetails,
+              uploadedDocs: effectiveUploadedDocs,
+            });
+      if (!res?.success) {
+        setPaymentError(res?.error || res?.message || "Failed to submit for Admin approval.");
+        return;
+      }
+      await loadSubscriptionData();
+      setPaymentNotice(
+        res.message || "Submitted! Waiting for Admin approval to enable payment."
+      );
+    } catch (err) {
+      setPaymentError(err?.message || "Failed to submit details for approval.");
+    } finally {
+      setIsSubmittingApproval(false);
+    }
+  };
+
   const activeCategoryPriceRupees = useMemo(() => {
     if (activeUnlockCategoryObj?.priceInPaise) {
       return Math.round(Number(activeUnlockCategoryObj.priceInPaise) / 100);
@@ -278,48 +401,52 @@ function SellerSubscriptionContent() {
     [activeUnlockCategoryObj]
   );
 
-  const areDocsUploaded = useMemo(() => {
-    if (!activeUnlockCategoryObj) return false;
-    return docRequirements
-      .filter((d) => d.required)
-      .every((d) => Boolean(uploadedDocs[d.docType]));
-  }, [activeUnlockCategoryObj, docRequirements, uploadedDocs]);
+  const areDocsUploaded = activeUnlockCategoryObj
+    ? docRequirements
+        .filter((d) => d.required)
+        .every((d) => Boolean(effectiveUploadedDocs[d.docType]))
+    : false;
 
-  const complianceChecklist = useMemo(() => {
-    if (!activeUnlockCategoryObj) return [];
-    const schema = Array.isArray(activeUnlockCategoryObj.onboardingSchema)
-      ? activeUnlockCategoryObj.onboardingSchema
-      : [];
-    return schema
-      .filter((f) => f.required)
-      .map((f) => {
-        let completed = false;
-        let label = f.label || f.key;
-        if (f.type === "yesno") {
-          const val = onboardingDetails?.[f.key] ?? "No";
-          if (val === "Yes" && f.followUpKey) {
-            completed = Boolean(String(onboardingDetails?.[f.followUpKey] ?? "").trim());
-            if (!completed) {
-              label = f.followUpLabel || f.label || f.key;
-            }
-          } else {
-            completed = true;
+  const complianceSchema = Array.isArray(activeUnlockCategoryObj?.onboardingSchema)
+    ? activeUnlockCategoryObj.onboardingSchema
+    : [];
+  const complianceChecklist = complianceSchema
+    .map((f) => {
+      let completed = true;
+      let label = f.label || f.key;
+      if (f.type === "yesno") {
+        const val = effectiveOnboardingDetails?.[f.key] ?? "No";
+        if (val === "Yes" && f.followUpKey) {
+          const clean = String(effectiveOnboardingDetails?.[f.followUpKey] ?? "").trim();
+          const rule = resolveComplianceFieldRule(f, true);
+          if (f.required && !clean) {
+            completed = false;
+            label = f.followUpLabel || f.label || f.key;
+          } else if (clean && rule.exactLength && clean.length !== rule.exactLength) {
+            completed = false;
+            label = `${f.followUpLabel || f.label || f.key} (${rule.exactLength} ${rule.mode === "digits" ? "digits" : "chars"})`;
           }
-        } else {
-          completed = Boolean(String(onboardingDetails?.[f.key] ?? "").trim());
         }
-        return {
-          key: f.key,
-          label,
-          completed,
-        };
-      });
-  }, [activeUnlockCategoryObj, onboardingDetails]);
+      } else {
+        const clean = String(effectiveOnboardingDetails?.[f.key] ?? "").trim();
+        const rule = resolveComplianceFieldRule(f, false);
+        if (f.required && !clean) {
+          completed = false;
+        } else if (clean && f.type !== "date" && f.type !== "select" && rule.exactLength && clean.length !== rule.exactLength) {
+          completed = false;
+          label = `${f.label || f.key} (${rule.exactLength} ${rule.mode === "digits" ? "digits" : "chars"})`;
+        }
+      }
+      return {
+        key: f.key,
+        label,
+        completed,
+      };
+    });
 
-  const missingComplianceLabels = useMemo(
-    () => complianceChecklist.filter((c) => !c.completed).map((c) => c.label),
-    [complianceChecklist]
-  );
+  const missingComplianceLabels = complianceChecklist
+    .filter((c) => !c.completed)
+    .map((c) => c.label);
 
   const areRequiredDocsReady =
     Boolean(activeUnlockCategoryObj) &&
@@ -396,6 +523,13 @@ function SellerSubscriptionContent() {
 
     if (!activeUnlockCategoryObj) return;
 
+    if (activeUnlockStage !== "APPROVED_FOR_PAYMENT") {
+      setPaymentError(
+        "Admin approval is required before paying. Please submit your documents & details for review first."
+      );
+      return;
+    }
+
     if (!areDocsUploaded) {
       setPaymentError(
         "Please upload all required verification documents before paying."
@@ -418,28 +552,13 @@ function SellerSubscriptionContent() {
     setShowComplianceErrors(false);
 
     setIsProcessingPayment(true);
-    setPaymentNotice("Saving verification details & initializing Razorpay checkout...");
+    setPaymentNotice("Initializing secure Razorpay checkout...");
 
     try {
-      const now = new Date();
-      const applicationId = `US_UNLOCK_${Date.now().toString().slice(-6)}`;
-
-      await submitApplication({
-        applicationId,
-        role: "SELLER",
-        subType: activeUnlockCategoryObj.name,
-        account: mergedUser,
-        selectedCategories: [activeUnlockCategoryObj.id],
-        selectedSellerTypes: [activeUnlockCategoryObj.name],
-        profile: {
-          ...(mergedUser?.sellerData || {}),
-          ...onboardingDetails,
-        },
-        documents: uploadedDocs,
-        status: "pending_payment",
-        submittedAt: now.toISOString(),
-      }).catch(() => {});
-
+      // Do NOT call submitApplication() here — doing so overwrites an approved seller's
+      // profile status to "Pending Review" and creates a duplicate PENDING_REVIEW application
+      // that blocks Razorpay order creation. Unlock details are already persisted & approved
+      // inside public.category_requests (flow: "CATEGORY_UNLOCK", stage: "APPROVED_FOR_PAYMENT").
       const orderRes = await createRazorpayOrder([activeUnlockCategoryObj.id]);
       const orderData = orderRes?.data || orderRes?.raw?.data || orderRes;
       const orderId = orderData?.orderId || orderData?.id;
@@ -690,8 +809,25 @@ function SellerSubscriptionContent() {
         </div>
       )}
 
+      {/* Request New Category ("Other") Flow */}
+      {!isLoadingCategories && isOtherMode && (
+        <div className="space-y-5">
+          <OtherCategoryRequestCard
+            onSubmit={handleSubmitOtherCategory}
+            onBack={handleClearUnlock}
+            isSubmitting={isSubmittingOther}
+            error={otherError}
+            successMsg={otherSuccess}
+          />
+          <SellerUnlockRequestsStrip
+            requests={unlockRequests}
+            onOpenCategory={handleSelectUnlockCategory}
+          />
+        </div>
+      )}
+
       {/* Selected Category Unlock Workspace */}
-      {!isLoadingCategories && (activeUnlockCategory || requestedAlreadyUnlocked) && (
+      {!isLoadingCategories && !isOtherMode && (activeUnlockCategory || requestedAlreadyUnlocked) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           <div className="lg:col-span-7 min-w-0">
             <UnlockCategoryFlow
@@ -703,25 +839,25 @@ function SellerSubscriptionContent() {
               requestedAlreadyUnlocked={requestedAlreadyUnlocked}
               onSelectCategory={handleSelectUnlockCategory}
               onClearUnlock={handleClearUnlock}
-              uploadedDocs={uploadedDocs}
+              uploadedDocs={effectiveUploadedDocs}
               onUploadSuccess={(docType, doc) => {
                 setPaymentError("");
                 setUploadedDocs((prev) => ({ ...prev, [docType]: doc }));
               }}
               onRemoveDoc={(docType) =>
-                setUploadedDocs((prev) => {
-                  const next = { ...prev };
-                  delete next[docType];
-                  return next;
-                })
+                setUploadedDocs((prev) => ({ ...prev, [docType]: null }))
               }
-              onboardingDetails={onboardingDetails}
+              onboardingDetails={effectiveOnboardingDetails}
               onOnboardingDetailChange={handleOnboardingDetailChange}
               showComplianceErrors={showComplianceErrors}
               docRequirements={docRequirements}
               areDocsUploaded={areDocsUploaded}
               missingComplianceLabels={missingComplianceLabels}
               areRequiredDocsReady={areRequiredDocsReady}
+              unlockStage={activeUnlockStage}
+              adminNotes={activeUnlockRequest?.adminNotes || ""}
+              onSubmitForApproval={handleSubmitForAdminApproval}
+              isSubmittingApproval={isSubmittingApproval}
               unlockResult={activeUnlockResult}
             />
           </div>
@@ -732,11 +868,12 @@ function SellerSubscriptionContent() {
                 planPrice={planPriceLabel}
                 unlockCategory={activeUnlockCategory}
                 docRequirements={docRequirements}
-                uploadedDocs={uploadedDocs}
+                uploadedDocs={effectiveUploadedDocs}
                 areDocsUploaded={areDocsUploaded}
                 complianceChecklist={complianceChecklist}
                 missingComplianceLabels={missingComplianceLabels}
                 areRequiredDocsReady={areRequiredDocsReady}
+                unlockStage={activeUnlockStage}
                 onPay={handlePay}
                 isProcessing={isProcessingPayment}
                 paymentNotice={paymentNotice}
@@ -749,7 +886,7 @@ function SellerSubscriptionContent() {
       )}
 
       {/* Clean Browse Mode: Active Categories on Top + 2-Col Available & Plan Details */}
-      {!isLoadingCategories && !activeUnlockCategory && !requestedAlreadyUnlocked && (() => {
+      {!isLoadingCategories && !isOtherMode && !activeUnlockCategory && !requestedAlreadyUnlocked && (() => {
         const filteredLocked = lockedCategoryCards.filter((cat) => {
           if (!catSearch.trim()) return true;
           const q = catSearch.trim().toLowerCase();
@@ -773,6 +910,31 @@ function SellerSubscriptionContent() {
 
         return (
           <div className="space-y-5">
+            {/* TOP: Live DB Category Unlock & "Other" Requests Status */}
+            <SellerUnlockRequestsStrip
+              requests={unlockRequests}
+              onOpenCategory={handleSelectUnlockCategory}
+            />
+
+            {/* "Other" Request New Classification Trigger Card */}
+            <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-sm font-extrabold text-amber-950">
+                  Don&apos;t see your category? Request &ldquo;Other&rdquo;
+                </div>
+                <p className="text-xs text-amber-900/80">
+                  Ask Admin to create a new category with required documents &amp; details. After Admin approves your submission, payment unlocks.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSelectUnlockCategory("__OTHER__")}
+                className="shrink-0 px-4 py-2.5 rounded-xl bg-[#11472C] hover:bg-[#0B311E] text-white text-xs font-extrabold cursor-pointer transition-colors"
+              >
+                + Request New Category (Other)
+              </button>
+            </div>
+
             {/* TOP: Your Active Categories */}
             {unlockedCategories.length > 0 && (
               <div className="bg-white border border-[#D6E8CA] rounded-2xl p-4 sm:p-5 shadow-[0_6px_20px_rgba(17,71,44,0.05)] space-y-3">

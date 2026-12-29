@@ -50,10 +50,13 @@ export default function ProductViewModal({ product, onClose }) {
   const productId = String(raw._id || raw.id || product?.id || "").trim();
 
   useEffect(() => {
-    setShowAllReviews(false);
     if (!productId) return;
     let active = true;
-    setReviewsLoading(true);
+    queueMicrotask(() => {
+      if (!active) return;
+      setShowAllReviews(false);
+      setReviewsLoading(true);
+    });
     fetchProductReviews(productId)
       .then((res) => {
         if (!active) return;
@@ -101,6 +104,9 @@ export default function ProductViewModal({ product, onClose }) {
   const moqDisplay = moqQty ? `${moqQty} ${moqUnit}` : product.moq || "";
   const numericPrice = Number(raw.price ?? product.price);
   const hasPrice = Number.isFinite(numericPrice) && numericPrice > 0;
+  const viewsCount = Number(
+    raw.viewsCount ?? raw.views_count ?? product.viewsCount ?? product.views_count ?? 0
+  );
 
   const descriptionText =
     raw.description ||
@@ -153,6 +159,7 @@ export default function ProductViewModal({ product, onClose }) {
     ...(raw.moq?.availability || product.availability
       ? [["Availability", formatSentenceCase(raw.moq?.availability || product.availability)]]
       : []),
+    ["Product Views", viewsCount.toLocaleString("en-IN")],
     ...(placeOfOrigin ? [["Place of Origin", formatTitleCase(placeOfOrigin)]] : []),
     ...(productionLocation ? [["Production Location", formatTitleCase(productionLocation)]] : []),
     ...(specsText ? [["Specifications", specsText]] : []),
@@ -263,6 +270,10 @@ export default function ProductViewModal({ product, onClose }) {
                         {formatSentenceCase(raw.moq?.availability || product.availability)}
                       </span>
                     )}
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F5F8F1] border border-[#D6E8CA] text-[#0B3C26] text-[11px] font-bold">
+                      <Eye className="w-3.5 h-3.5 text-[#2D8A3E]" />
+                      {viewsCount.toLocaleString("en-IN")} {viewsCount === 1 ? "view" : "views"}
+                    </span>
                   </div>
                 </div>
 
@@ -404,6 +415,10 @@ export default function ProductViewModal({ product, onClose }) {
                 <span className="inline-flex items-center gap-1 text-[#586B5E]">
                   <Package className="w-3.5 h-3.5 text-[#68B82B]" />
                   Status: <strong className="text-[#0B3C26]">{product.listingStatus}</strong>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[#586B5E]">
+                  <Eye className="w-3.5 h-3.5 text-[#68B82B]" />
+                  Views: <strong className="text-[#0B3C26]">{viewsCount.toLocaleString("en-IN")}</strong>
                 </span>
               </div>
             </div>

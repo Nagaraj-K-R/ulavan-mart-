@@ -107,25 +107,18 @@ export async function proxyBackendRequest(
   const firstTabCookie = request.cookies
     .getAll()
     .find((c) => c.name.startsWith(`${USER_TOKEN_COOKIE}__`) && Boolean(c.value))?.value;
-  const referer = request.headers.get("referer") || "";
-  const isDocPreview = paths.some((p) => String(p).includes("/documents/"));
 
   if (!headers.has("authorization")) {
     let cookieToken = "";
     if (isAdminScope) {
+      // Strictly isolate admin scope to ADMIN_TOKEN_COOKIE (H-04)
       cookieToken = request.cookies.get(ADMIN_TOKEN_COOKIE)?.value || "";
-    } else if (isDocPreview && referer.includes("/admin")) {
+    } else {
+      // Never branch auth token selection on spoofable Referer headers (H-04)
       cookieToken =
-        request.cookies.get(ADMIN_TOKEN_COOKIE)?.value ||
         (tabId && request.cookies.get(getTabUserTokenCookieName(tabId))?.value) ||
         request.cookies.get(USER_TOKEN_COOKIE)?.value ||
         firstTabCookie ||
-        "";
-    } else {
-      cookieToken =
-        (tabId && request.cookies.get(getTabUserTokenCookieName(tabId))?.value) ||
-        request.cookies.get(USER_TOKEN_COOKIE)?.value ||
-        (isDocPreview ? firstTabCookie || request.cookies.get(ADMIN_TOKEN_COOKIE)?.value : "") ||
         "";
     }
     if (cookieToken) {
@@ -256,10 +249,13 @@ export async function proxyBackendRequest(
 
     return nextRes;
   } catch (err) {
+    const isProd = process.env.NODE_ENV === "production";
     return NextResponse.json(
       {
         success: false,
-        message: `Unable to connect to backend server. Error: ${err.message}`,
+        message: isProd
+          ? "Backend service temporarily unavailable."
+          : `Unable to connect to backend server. Error: ${err.message}`,
       },
       { status: 502 }
     );

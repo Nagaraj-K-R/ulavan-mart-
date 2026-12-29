@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Leaf, ArrowRight, Image as ImageIcon, Plus } from "lucide-react";
+import { Leaf, ArrowRight, Image as ImageIcon, Plus, Eye } from "lucide-react";
 import { formatTitleCase } from "@/utils/textFormat";
 
 function getPillStyle(status) {
@@ -60,6 +60,7 @@ export default function ProductStatusGrid({ products = [] }) {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {previewProducts.map((p) => {
             const pill = getPillStyle(p.listingStatus);
+            const viewsCount = Number(p.viewsCount ?? p.raw?.viewsCount ?? p.raw?.views_count ?? 0);
             return (
               <Link
                 key={p.id}
@@ -80,9 +81,15 @@ export default function ProductStatusGrid({ products = [] }) {
                 </div>
 
                 <div className="px-2.5 pb-2.5 pt-1 flex items-center justify-between gap-1.5 min-w-0">
-                  <span className="text-xs font-bold text-[#0B3C26] truncate">
-                    {formatTitleCase(p.name)}
-                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#0B3C26] truncate">
+                      {formatTitleCase(p.name)}
+                    </div>
+                    <div className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#586B5E] mt-0.5">
+                      <Eye className="w-3 h-3 text-[#68B82B] shrink-0" />
+                      <span>{viewsCount.toLocaleString("en-IN")} {viewsCount === 1 ? "view" : "views"}</span>
+                    </div>
+                  </div>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${pill.cls}`}
                   >

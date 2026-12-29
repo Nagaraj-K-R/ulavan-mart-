@@ -12,6 +12,13 @@ async function proxyAuthRequest(request, { params }) {
   const url = new URL(request.url);
 
   if (path === "logout") {
+    // SECURITY (M-04): Restrict logout strictly to POST to prevent GET logout CSRF
+    if (request.method !== "POST") {
+      return NextResponse.json(
+        { success: false, message: "Method Not Allowed. Use POST to log out." },
+        { status: 405, headers: { Allow: "POST" } }
+      );
+    }
     const res = NextResponse.json({ success: true, message: "Logged out." });
     clearUserCookies(res, request);
     clearAdminCookies(res);

@@ -25,8 +25,12 @@ import {
   normalizeOnboardingFieldsPayload,
   normalizeFormFieldsPayload,
   toEditableOnboardingField,
+  toEditableQuantityLimits,
+  normalizeQuantityLimitsPayload,
+  formatQuantityLimitsList,
   uploadCategoryImageFile,
   CategoryImageField,
+  QuantityLimitsEditor,
   DocumentRequirementsSelector,
   OnboardingSchemaBuilder,
   FormSchemaBuilder,
@@ -99,7 +103,7 @@ export default function CategoriesTab({ onNotify, setCategories }) {
   const [uploadingCatImg, setUploadingCatImg] = useState(false);
   const [newCatSubcategories, setNewCatSubcategories] = useState("");
   const [newCatRequiresBusinessName, setNewCatRequiresBusinessName] = useState(true);
-  const [newCatMaxKg, setNewCatMaxKg] = useState("");
+  const [newCatQuantityLimits, setNewCatQuantityLimits] = useState([]);
 
   // Dynamic Add-Product form fields & required docs for Create Category modal
   const [newCatDocs, setNewCatDocs] = useState([{ type: "ID_PROOF", required: true }]);
@@ -315,6 +319,7 @@ export default function CategoriesTab({ onNotify, setCategories }) {
         newCatRole === "seller" ? normalizeFormFieldsPayload(newCatFields) : undefined;
 
       const roleCategories = newCatRole === "seller" ? sellerCats : buyerCats;
+      const normalizedLimits = normalizeQuantityLimitsPayload(newCatQuantityLimits);
       const res = await createAdminCategory(
         {
           role: newCatRole,
@@ -327,7 +332,8 @@ export default function CategoriesTab({ onNotify, setCategories }) {
             ? { formSchema, imageUrl: newCatImageUrl.trim(), showOnBuyerHome: true }
             : {
                 requiresBusinessName: Boolean(newCatRequiresBusinessName),
-                maxKg: newCatMaxKg !== "" && Number(newCatMaxKg) > 0 ? Number(newCatMaxKg) : null,
+                maxKg: normalizedLimits.maxKg,
+                quantityLimits: normalizedLimits.quantityLimits,
               }),
           planId: newCatRole === "buyer" ? "BUYER_ANNUAL" : "SELLER_ANNUAL",
           sortOrder: roleCategories.length + 1,
@@ -346,7 +352,7 @@ export default function CategoriesTab({ onNotify, setCategories }) {
         setNewCatImageUrl("");
         setNewCatSubcategories("");
         setNewCatRequiresBusinessName(true);
-        setNewCatMaxKg("");
+        setNewCatQuantityLimits([]);
         setNewCatDocs([{ type: "ID_PROOF", required: true }]);
         setNewCatOnboardingFields(
           newCatRole === "seller"
@@ -410,12 +416,11 @@ export default function CategoriesTab({ onNotify, setCategories }) {
 
   // Handle Open Edit Modal
   const handleOpenEdit = (cat) => {
-    const fallbackMaxKg = cat.maxKg ?? cat.max_kg ?? null;
     setEditingCategory({
       ...cat,
       description: cat.description || "",
       requiresBusinessName: cat.requiresBusinessName !== false,
-      maxKg: fallbackMaxKg != null && Number(fallbackMaxKg) > 0 ? String(fallbackMaxKg) : "",
+      quantityLimitsEntries: toEditableQuantityLimits(cat),
       requiredDocuments: ensureSellerAadhaarDoc(cat.requiredDocuments, activeRole),
       onboardingFields: Array.isArray(cat.onboardingSchema)
         ? cat.onboardingSchema.map(toEditableOnboardingField)
@@ -456,6 +461,11 @@ export default function CategoriesTab({ onNotify, setCategories }) {
     const formSchema =
       activeRole === "seller" ? normalizeFormFieldsPayload(editingCategory.formFields || []) : undefined;
 
+    const normalizedEditLimits =
+      activeRole === "buyer"
+        ? normalizeQuantityLimitsPayload(editingCategory.quantityLimitsEntries || [])
+        : null;
+
     const res = await updateAdminCategory(
       editingCategory.id,
       {
@@ -467,10 +477,8 @@ export default function CategoriesTab({ onNotify, setCategories }) {
         ...(activeRole === "buyer"
           ? {
               requiresBusinessName: Boolean(editingCategory.requiresBusinessName),
-              maxKg:
-                editingCategory.maxKg !== "" && Number(editingCategory.maxKg) > 0
-                  ? Number(editingCategory.maxKg)
-                  : null,
+              maxKg: normalizedEditLimits.maxKg,
+              quantityLimits: normalizedEditLimits.quantityLimits,
             }
           : { imageUrl: String(editingCategory.imageUrl || "").trim(), formSchema }),
       },
@@ -663,7 +671,7 @@ export default function CategoriesTab({ onNotify, setCategories }) {
                 const isActive = cat.status === "Active";
                 const requiresBiz = cat.requiresBusinessName !== false;
                 const docEntries = ensureSellerAadhaarDoc(cat.requiredDocuments, activeRole);
-                const kgVal = cat.maxKg ?? cat.max_kg ?? null;
+                const limitBadges = formatQuantityLimitsList(cat);
 
                 return (
                   <div
@@ -721,7 +729,7 @@ export default function CategoriesTab({ onNotify, setCategories }) {
                           {requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#174B35] border border-emerald-200 text-[10.5px] font-bold">
-                          {kgVal && Number(kgVal) > 0 ? `Max: ${kgVal} kg` : "Max: Unlimited"}
+                          {limitBadges.length > 0 ? `Max: ${limitBadges.join(" · ")}` : "Max: Unlimited"}
                         </span>
                       </div>
                     )}
@@ -916,10 +924,21 @@ export default function CategoriesTab({ onNotify, setCategories }) {
                                 {requiresBiz ? "Business Name Required" : "Personal / No Business Name"}
                               </span>
                               {(() => {
-                                const kgVal = cat.maxKg ?? cat.max_kg ?? null;
-                                return (
+                                const limitBadges = formatQuantityLimitsList(cat);
+                                return limitBadges.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1">
+                                    {limitBadges.map((lbl) => (
+                                      <span
+                                        key={lbl}
+                                        className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-[#174B35] border border-emerald-200 text-[10.5px] font-bold"
+                                      >
+                                        Max: {lbl}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
                                   <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-[#174B35] border border-emerald-200 text-[10.5px] font-bold">
-                                    {kgVal && Number(kgVal) > 0 ? `Max: ${kgVal} kg` : "Max: Unlimited"}
+                                    Max: Unlimited
                                   </span>
                                 );
                               })()}
@@ -1206,22 +1225,10 @@ export default function CategoriesTab({ onNotify, setCategories }) {
                       </span>
                     </div>
                   </label>
-                  <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80">
-                    <label className="block text-xs font-bold text-[#174B35] mb-1">
-                      Max Quantity Limit (kg)
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      placeholder="e.g. 40 (leave blank for Unlimited)"
-                      value={newCatMaxKg}
-                      onChange={(e) => setNewCatMaxKg(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#174B35]"
-                    />
-                    <span className="block text-[11px] text-gray-500 mt-1">
-                      Products above this kg still show to buyers, but chatting above this limit asks for confirmation.
-                    </span>
-                  </div>
+                  <QuantityLimitsEditor
+                    entries={newCatQuantityLimits}
+                    setEntries={setNewCatQuantityLimits}
+                  />
                 </div>
               )}
 
@@ -1549,27 +1556,18 @@ export default function CategoriesTab({ onNotify, setCategories }) {
                       </span>
                     </div>
                   </label>
-                  <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/80">
-                    <label className="block text-xs font-bold text-[#174B35] mb-1">
-                      Max Quantity Limit (kg)
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      placeholder="e.g. 40 (leave blank for Unlimited)"
-                      value={editingCategory.maxKg ?? ""}
-                      onChange={(e) =>
-                        setEditingCategory((prev) => ({
-                          ...prev,
-                          maxKg: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-2 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#174B35]"
-                    />
-                    <span className="block text-[11px] text-gray-500 mt-1">
-                      Products above this kg still show to buyers, but chatting above this limit asks for confirmation.
-                    </span>
-                  </div>
+                  <QuantityLimitsEditor
+                    entries={editingCategory.quantityLimitsEntries || []}
+                    setEntries={(updater) =>
+                      setEditingCategory((prev) => ({
+                        ...prev,
+                        quantityLimitsEntries:
+                          typeof updater === "function"
+                            ? updater(prev.quantityLimitsEntries || [])
+                            : updater,
+                      }))
+                    }
+                  />
                 </div>
               )}
 

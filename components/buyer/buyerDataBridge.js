@@ -5,6 +5,7 @@ import { logoutSession, syncAuthCookies, getSessionUserSnapshot } from "@/servic
 import {
   fetchMarketplaceProducts,
   fetchMarketplaceProductById,
+  trackMarketplaceProductView,
   fetchBuyerAccess,
   fetchBuyerSavedProducts,
   toggleBuyerSavedProduct,
@@ -20,6 +21,9 @@ import {
   createEnquiry,
   getBuyerEnquiries,
   replyToEnquiryAsBuyer,
+  editEnquiryMessage,
+  deleteEnquiryMessage,
+  reactToEnquiryMessage,
   hasReviewAccessFromEnquiry,
 } from "@/services/enquiryApi";
 import {
@@ -296,6 +300,9 @@ export function createBuyerBackendBridge(navigate) {
     toggleSaved: toggleBuyerSavedProduct,
     submitEnquiry: createEnquiry,
     sendChatMessage: replyToEnquiryAsBuyer,
+    editChatMessage: editEnquiryMessage,
+    deleteChatMessage: deleteEnquiryMessage,
+    reactChatMessage: reactToEnquiryMessage,
     refreshEnquiries: getBuyerEnquiries,
     updateProfile: updateBuyerProfile,
     upgradeSellerSlots,
@@ -309,5 +316,6 @@ export function createBuyerBackendBridge(navigate) {
     unlockSellerAccess: unlockBuyerSellerAccess,
     hasReviewAccessFromEnquiry,
     fetchProductDetail: fetchMarketplaceProductById,
+    trackProductView: trackMarketplaceProductView,
   };
 }

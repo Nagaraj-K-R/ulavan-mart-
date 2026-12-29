@@ -14,6 +14,7 @@ import {
   OnboardingSchemaBuilder,
   FormSchemaBuilder,
 } from "./CategorySchemaFields";
+import SellerUnlockRequestsAdminCard from "./SellerUnlockRequestsAdminCard";
 
 export const TAMIL_NADU_DISTRICTS = [
   "Coimbatore",
@@ -289,9 +290,39 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
     return matchesSearch && matchesStatus;
   });
 
+  const getPendingActionTimestamp = (seller) => {
+    let latestTs = 0;
+    if (seller.categoryRequest?.status === "PENDING") {
+      const t = new Date(
+        seller.categoryRequest.updatedAt || seller.categoryRequest.createdAt || 0
+      ).getTime();
+      if (t > latestTs) latestTs = t;
+    }
+    if (Array.isArray(seller.categoryUnlockRequests)) {
+      for (const req of seller.categoryUnlockRequests) {
+        const stage = String(req?.businessContext?.stage || "").toUpperCase();
+        if (
+          stage === "PENDING_ADMIN_CATEGORY_SETUP" ||
+          stage === "AWAITING_FINAL_ADMIN_APPROVAL"
+        ) {
+          const t = new Date(req.updatedAt || req.createdAt || 0).getTime();
+          if (t > latestTs) latestTs = t;
+        }
+      }
+    }
+    return latestTs;
+  };
+
   const sortedSellers = [...filteredSellers].sort((a, b) => {
     if (sortBy === "name") {
       return String(a.businessName || "").localeCompare(String(b.businessName || ""));
+    }
+    if (sortBy === "newest") {
+      const pa = getPendingActionTimestamp(a);
+      const pb = getPendingActionTimestamp(b);
+      if (pa > 0 || pb > 0) {
+        if (pa !== pb) return pb - pa;
+      }
     }
     const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
     const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
@@ -759,9 +790,15 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                         <td className="py-4 px-2 align-middle">
                           <div className="text-xs sm:text-[13px] font-bold text-gray-900 group-hover:text-[#1D7A47] transition-colors flex items-center gap-1.5 flex-wrap">
                             <span className="truncate max-w-full" title={seller.businessName}>{seller.businessName}</span>
-                            {seller.categoryRequest?.status === "PENDING" && (
+                            {(seller.categoryRequest?.status === "PENDING" ||
+                              (Array.isArray(seller.categoryUnlockRequests) &&
+                                seller.categoryUnlockRequests.some((r) =>
+                                  ["PENDING_ADMIN_CATEGORY_SETUP", "AWAITING_FINAL_ADMIN_APPROVAL"].includes(
+                                    String(r.businessContext?.stage || "").toUpperCase()
+                                  )
+                                ))) && (
                               <span
-                                title="Other Category Request"
+                                title="Category / Unlock Request Pending"
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200"
                               >
                                 <Sparkles className="w-2.5 h-2.5" />
@@ -1209,6 +1246,29 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                 </div>
               </div>
             </div>
+
+            {/* Additional Category Unlock & "Other" Requests (Post-Onboarding) */}
+            <SellerUnlockRequestsAdminCard
+              seller={fullViewSeller}
+              sellerCategories={sellerCategories}
+              onNotify={onNotify}
+              onPreviewDoc={(doc) => {
+                setDocLoadError(false);
+                setPreviewDoc(doc);
+              }}
+              onUpdated={(nextList) => {
+                setFullViewSeller((prev) =>
+                  prev ? { ...prev, categoryUnlockRequests: nextList } : prev
+                );
+                setSellers((prev) =>
+                  prev.map((s) =>
+                    s.id === fullViewSeller.id
+                      ? { ...s, categoryUnlockRequests: nextList }
+                      : s
+                  )
+                );
+              }}
+            />
 
             {/* Custom "Other" Classification Review Audit Card */}
             {(fullViewSeller.categoryRequest || /\bother\b/i.test(String(fullViewSeller.sellerType || ""))) && (

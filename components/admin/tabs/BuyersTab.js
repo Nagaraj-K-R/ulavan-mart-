@@ -36,6 +36,8 @@ import {
   toEditableDocEntries,
   ensureSellerAadhaarDoc,
   normalizeOnboardingFieldsPayload,
+  normalizeQuantityLimitsPayload,
+  QuantityLimitsEditor,
   DocumentRequirementsSelector,
   OnboardingSchemaBuilder,
 } from "./CategorySchemaFields";
@@ -134,7 +136,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
   const [newCategorySubcategories, setNewCategorySubcategories] = useState("");
   const [newCategoryDescription, setNewCategoryDescription] = useState("");
   const [newRequiresBusinessName, setNewRequiresBusinessName] = useState(true);
-  const [newMaxKg, setNewMaxKg] = useState("");
+  const [newQuantityLimits, setNewQuantityLimits] = useState([]);
   const [newCategoryDocs, setNewCategoryDocs] = useState([{ type: "ID_PROOF", required: true }]);
   const [newCategoryOnboardingFields, setNewCategoryOnboardingFields] = useState([
     { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
@@ -160,7 +162,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
     setNewCategorySubcategories("");
     setNewCategoryDescription(reqDesc);
     setNewRequiresBusinessName(true);
-    setNewMaxKg("");
+    setNewQuantityLimits([]);
     setNewCategoryDocs([{ type: "ID_PROOF", required: true }]);
     setNewCategoryOnboardingFields([
       { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
@@ -270,7 +272,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
       reqDesc,
       subcategoriesStr: "",
       requiresBusinessName: true,
-      maxKg: "",
+      quantityLimitsEntries: [],
       requiredDocuments: [{ type: "ID_PROOF", required: true }],
       onboardingFields: [
         { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
@@ -289,7 +291,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
       reqDesc: editedDesc,
       subcategoriesStr,
       requiresBusinessName,
-      maxKg,
+      quantityLimitsEntries,
       requiredDocuments,
       onboardingFields,
       targetCategoryId,
@@ -320,13 +322,17 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
               addSubcategoryName: String(addSubcategoryName || mapSubcategoryInput || "").trim() || undefined,
             }
           : action === "CREATE_NEW"
-            ? {
-                subcategories: subList.length > 0 ? subList : [reqName],
-                requiresBusinessName: Boolean(requiresBusinessName),
-                maxKg: maxKg !== "" && Number(maxKg) > 0 ? Number(maxKg) : null,
-                requiredDocuments: ensureSellerAadhaarDoc(requiredDocuments || [], "buyer"),
-                onboardingSchema: normalizeOnboardingFieldsPayload(onboardingFields || []),
-              }
+            ? (() => {
+                const normalized = normalizeQuantityLimitsPayload(quantityLimitsEntries || []);
+                return {
+                  subcategories: subList.length > 0 ? subList : [reqName],
+                  requiresBusinessName: Boolean(requiresBusinessName),
+                  maxKg: normalized.maxKg,
+                  quantityLimits: normalized.quantityLimits,
+                  requiredDocuments: ensureSellerAadhaarDoc(requiredDocuments || [], "buyer"),
+                  onboardingSchema: normalizeOnboardingFieldsPayload(onboardingFields || []),
+                };
+              })()
             : {}),
       }).catch((err) => ({ success: false, error: err?.message || "Network error" }));
       if (res?.success) {
@@ -1146,16 +1152,9 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                           </label>
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                            Max Quantity Limit (kg)
-                          </label>
-                          <input
-                            type="number"
-                            min="1"
-                            value={newMaxKg}
-                            onChange={(e) => setNewMaxKg(e.target.value)}
-                            placeholder="e.g. 40 (leave blank for Unlimited)"
-                            className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
+                          <QuantityLimitsEditor
+                            entries={newQuantityLimits}
+                            setEntries={setNewQuantityLimits}
                           />
                         </div>
                         <div className="sm:col-span-2 pt-1 space-y-3.5 border-t border-amber-200/70">
@@ -1203,7 +1202,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                             reqDesc: newCategoryDescription,
                             subcategoriesStr: newCategorySubcategories,
                             requiresBusinessName: newRequiresBusinessName,
-                            maxKg: newMaxKg,
+                            quantityLimitsEntries: newQuantityLimits,
                             requiredDocuments: newCategoryDocs,
                             onboardingFields: newCategoryOnboardingFields,
                             targetCategoryId: mapTargetCategoryId,
@@ -1580,21 +1579,18 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                       </div>
                     </label>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Max Quantity Limit (kg)
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        placeholder="e.g. 40 (leave blank for Unlimited)"
-                        value={buyerApprovalPopup.maxKg || ""}
-                        onChange={(e) =>
-                          setBuyerApprovalPopup((p) => ({ ...p, maxKg: e.target.value }))
-                        }
-                        className="w-full h-9 px-3 rounded-xl border border-gray-300 bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#174B35]"
-                      />
-                    </div>
+                    <QuantityLimitsEditor
+                      entries={buyerApprovalPopup.quantityLimitsEntries || []}
+                      setEntries={(updater) =>
+                        setBuyerApprovalPopup((p) => ({
+                          ...p,
+                          quantityLimitsEntries:
+                            typeof updater === "function"
+                              ? updater(p.quantityLimitsEntries || [])
+                              : updater,
+                        }))
+                      }
+                    />
 
                     <DocumentRequirementsSelector
                       role="buyer"
