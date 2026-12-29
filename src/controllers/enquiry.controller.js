@@ -62,6 +62,59 @@ export const replyToEnquiry = async (req, res) => {
   }
 };
 
+export const editEnquiryMessage = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.editEnquiryMessageService({
+      enquiryId: req.params.id,
+      messageId: req.params.messageId,
+      userId: authUser.id,
+      message: req.body?.message,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to edit message.',
+    });
+  }
+};
+
+export const deleteEnquiryMessage = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.deleteEnquiryMessageService({
+      enquiryId: req.params.id,
+      messageId: req.params.messageId,
+      userId: authUser.id,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to delete message.',
+    });
+  }
+};
+
+export const reactToEnquiryMessage = async (req, res) => {
+  try {
+    const authUser = assertAuthenticated(req);
+    const result = await enquiryService.reactToEnquiryMessageService({
+      enquiryId: req.params.id,
+      messageId: req.params.messageId,
+      userId: authUser.id,
+      emoji: req.body?.emoji,
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to react to message.',
+    });
+  }
+};
+
 export const updateEnquiryStatus = async (req, res) => {
   try {
     const authUser = assertAuthenticated(req);

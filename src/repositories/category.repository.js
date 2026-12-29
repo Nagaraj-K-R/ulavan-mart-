@@ -86,7 +86,19 @@ const ensureBuyerMaxKgColumn = async () => {
   try {
     await db.execute(sql`
       ALTER TABLE public.buyer_categories
-      ADD COLUMN IF NOT EXISTS max_kg INTEGER;
+      ADD COLUMN IF NOT EXISTS max_kg INTEGER,
+      ADD COLUMN IF NOT EXISTS quantity_limits JSONB NOT NULL DEFAULT '{}'::jsonb;
+    `);
+    await db.execute(sql`
+      UPDATE public.buyer_categories
+      SET quantity_limits = jsonb_build_object('max', max_kg, 'appliesToAllUnits', true)
+      WHERE max_kg IS NOT NULL
+        AND max_kg > 0
+        AND (
+          quantity_limits IS NULL
+          OR quantity_limits = '{}'::jsonb
+          OR NOT (quantity_limits ? 'max')
+        );
     `);
     buyerMaxKgColEnsured = true;
   } catch {
@@ -190,6 +202,7 @@ const buildPlanJoinSelect = (table, includeTimestamps = false) => ({
     ? {
         requiresBusinessName: buyerCategories.requiresBusinessName,
         maxKg: buyerCategories.maxKg,
+        quantityLimits: buyerCategories.quantityLimits,
       }
     : {}),
   sortOrder: table.sortOrder,

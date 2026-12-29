@@ -3,6 +3,14 @@ import { mailTransporter } from '../config/mail.js';
 const SENDER_EMAIL = (process.env.USER_EMAIL || '').trim();
 const SENDER_NAME = 'Ulavan Santhai';
 
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 /**
  * Sends a 6-digit verification code to the user's email address
  * @param {object} params
@@ -40,7 +48,7 @@ export const sendVerificationEmail = async ({ to, name, otp, expiresInMinutes = 
             <td style="padding: 32px 28px;">
               <h2 style="color: #212121; margin: 0 0 12px 0; font-size: 18px; font-weight: 600;">Verify Your Email Address</h2>
               <p style="color: #555555; font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
-                Hello <strong>${name}</strong>,<br>
+                Hello <strong>${escapeHtml(name)}</strong>,<br>
                 Thank you for creating an account with Ulavan Santhai. Please enter the following 6-digit verification code on your screen to activate your account:
               </p>
               
@@ -110,7 +118,7 @@ export const sendPasswordResetEmail = async ({ to, name, otp, expiresInMinutes =
             <td style="padding: 32px 28px;">
               <h2 style="color: #212121; margin: 0 0 12px 0; font-size: 18px; font-weight: 600;">Reset Your Password</h2>
               <p style="color: #555555; font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
-                Hello <strong>${safeName}</strong>,<br>
+                Hello <strong>${escapeHtml(safeName)}</strong>,<br>
                 We received a request to reset the password for your Ulavan Santhai account. Enter the 6-digit code below to proceed:
               </p>
 

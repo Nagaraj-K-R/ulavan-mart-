@@ -33,7 +33,7 @@ router.get('/public/:id/reviews', optionalVerifyToken, getProductReviews);
 router.post('/public/:id/reviews', verifyToken, submitProductReview);
 router.get('/:id/reviews', optionalVerifyToken, getProductReviews);
 router.post('/:id/reviews', verifyToken, submitProductReview);
-router.get('/public/:id', getPublicMarketplaceProductById);
+router.get('/public/:id', optionalVerifyToken, getPublicMarketplaceProductById);
 router.get('/public', getPublicMarketplaceProducts);
 
 // 3. Upload Product Image to 'product_images' bucket

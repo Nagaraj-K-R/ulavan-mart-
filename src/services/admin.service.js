@@ -865,9 +865,10 @@ export const getAllSellersService = async () => {
     ...sellers.map((s) => s.userId),
     ...onboardedSellerUsers.map((u) => u.id),
   ];
-  const categoryRequestByUser = await categoryRequestRepository
-    .findLatestByUserIds(allLookupUserIds)
-    .catch(() => ({}));
+  const [categoryRequestByUser, unlockRequestsByUser] = await Promise.all([
+    categoryRequestRepository.findLatestByUserIds(allLookupUserIds).catch(() => ({})),
+    categoryRequestRepository.findUnlockRequestsByUserIds(allLookupUserIds).catch(() => ({})),
+  ]);
 
   // Map latest seller application per userId
   const latestAppByUser = new Map();
@@ -1071,6 +1072,7 @@ export const getAllSellersService = async () => {
       rawCategoryDetails: details,
       rawProfilePayload: app?.profilePayload || {},
       categoryRequest,
+      categoryUnlockRequests: unlockRequestsByUser[sp.userId] || [],
       insights,
     };
   });
@@ -1169,6 +1171,7 @@ export const getAllSellersService = async () => {
         rawCategoryDetails: {},
         rawProfilePayload: app?.profilePayload || {},
         categoryRequest: categoryRequestByUser[u.id] || null,
+        categoryUnlockRequests: unlockRequestsByUser[u.id] || [],
         insights: fallbackInsights,
       });
     }
@@ -1348,6 +1351,8 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
   }
 
   const adminActor = adminUser?.email || adminUser?.id || 'admin';
+  const isCategoryUnlockFlow =
+    String(catRequest?.businessContext?.flow || '').toUpperCase() === 'CATEGORY_UNLOCK';
   const currentSellerTypes = Array.isArray(existingSeller.sellerType)
     ? existingSeller.sellerType
     : [];
@@ -1380,6 +1385,40 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
           'seller'
         );
       }
+    }
+
+    if (isCategoryUnlockFlow) {
+      const approvalRemark =
+        String(payload.comments || '').trim() ||
+        `Custom classification "${catRequest.requestedName}" mapped to "${targetCategory.name}"${
+          addSubcategoryName ? ` (Subcategory: ${addSubcategoryName})` : ''
+        }. Please complete the required documents & details in Subscription to request final Admin approval before payment.`;
+
+      const resolvedReq = await categoryRequestRepository.updateRequestStateById(catRequest.id, {
+        status: 'MAPPED_EXISTING',
+        resolvedCategoryId: targetCategory.id,
+        resolvedCategoryName: targetCategory.name,
+        resolvedSubcategoryName: addSubcategoryName || null,
+        adminNotes: approvalRemark,
+        resolvedBy: adminActor,
+        resolvedAt: new Date(),
+        businessContext: {
+          ...(catRequest.businessContext || {}),
+          role: 'SELLER',
+          flow: 'CATEGORY_UNLOCK',
+          stage: 'AWAITING_SELLER_DETAILS',
+          targetCategoryId: targetCategory.id,
+          targetCategoryName: targetCategory.name,
+          action: 'MAPPED_EXISTING',
+        },
+      });
+
+      return {
+        action: 'MAP_EXISTING',
+        categoryRequest: resolvedReq,
+        category: targetCategory,
+        seller: existingSeller,
+      };
     }
 
     const mappedSellerTypes = Array.from(
@@ -1484,6 +1523,37 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
       'seller'
     );
 
+    if (isCategoryUnlockFlow) {
+      const approvalRemark =
+        String(payload.comments || '').trim() ||
+        `New classification "${createdCategory.name}" created. Please upload the required documents & complete the compliance details in Subscription for final Admin approval before payment.`;
+
+      const resolvedReq = await categoryRequestRepository.updateRequestStateById(catRequest.id, {
+        status: 'APPROVED_NEW',
+        resolvedCategoryId: createdCategory.id,
+        resolvedCategoryName: createdCategory.name,
+        adminNotes: approvalRemark,
+        resolvedBy: adminActor,
+        resolvedAt: new Date(),
+        businessContext: {
+          ...(catRequest.businessContext || {}),
+          role: 'SELLER',
+          flow: 'CATEGORY_UNLOCK',
+          stage: 'AWAITING_SELLER_DETAILS',
+          targetCategoryId: createdCategory.id,
+          targetCategoryName: createdCategory.name,
+          action: 'APPROVED_NEW',
+        },
+      });
+
+      return {
+        action: 'CREATE_NEW',
+        categoryRequest: resolvedReq,
+        category: createdCategory,
+        seller: existingSeller,
+      };
+    }
+
     const nextSellerTypes = Array.from(
       new Set([
         ...currentSellerTypes.filter((t) => String(t).trim().toUpperCase() !== 'OTHER'),
@@ -1534,6 +1604,27 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
     String(payload.comments || '').trim() ||
     `Requested classification "${catRequest.requestedName}" was declined as not eligible for this marketplace.`;
 
+  if (isCategoryUnlockFlow) {
+    const resolvedReq = await categoryRequestRepository.updateRequestStateById(catRequest.id, {
+      status: 'REJECTED',
+      adminNotes: rejectComments,
+      resolvedBy: adminActor,
+      resolvedAt: new Date(),
+      businessContext: {
+        ...(catRequest.businessContext || {}),
+        role: 'SELLER',
+        flow: 'CATEGORY_UNLOCK',
+        stage: 'REJECTED',
+      },
+    });
+    return {
+      action: 'REJECT',
+      categoryRequest: resolvedReq,
+      category: null,
+      seller: existingSeller,
+    };
+  }
+
   const resolvedReq = await categoryRequestRepository.resolveById(catRequest.id, {
     status: 'REJECTED',
     adminNotes: rejectComments,
@@ -1550,6 +1641,89 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
     categoryRequest: resolvedReq,
     category: null,
     seller: updatedSeller,
+  };
+};
+
+/**
+ * Service: Admin final approval/rejection for a Seller Category Unlock request
+ * Enables Razorpay payment for the seller ONLY after Admin clicks Approve.
+ */
+export const approveSellerCategoryUnlockRequestService = async (
+  sellerId,
+  requestId,
+  payload = {},
+  adminUser = null
+) => {
+  const cleanReqId = String(requestId || '').trim();
+  const decision = String(payload.decision || payload.status || 'APPROVED').trim().toUpperCase();
+  if (!['APPROVED', 'REJECTED'].includes(decision)) {
+    const err = new Error('Invalid decision. Expected APPROVED or REJECTED.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existingSeller =
+    (await profileRepository.findSellerById(sellerId)) ||
+    (await profileRepository.findSellerByUserId(sellerId));
+  if (!existingSeller) {
+    const err = new Error('Seller profile not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const catRequest = await categoryRequestRepository.findById(cleanReqId);
+  if (!catRequest || catRequest.userId !== existingSeller.userId) {
+    const err = new Error('Category unlock request not found for this seller.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const adminActor = adminUser?.email || adminUser?.id || 'admin';
+  const notes =
+    String(payload.comments || '').trim() ||
+    (decision === 'APPROVED'
+      ? `Approved for payment! You can now pay and unlock "${catRequest.resolvedCategoryName || catRequest.requestedName}".`
+      : `Documents/details for "${catRequest.resolvedCategoryName || catRequest.requestedName}" need revision before payment.`);
+
+  const updated = await categoryRequestRepository.updateRequestStateById(catRequest.id, {
+    status: decision === 'APPROVED' ? 'APPROVED_FOR_PAYMENT' : 'REJECTED',
+    adminNotes: notes,
+    resolvedBy: adminActor,
+    resolvedAt: new Date(),
+    businessContext: {
+      ...(catRequest.businessContext || {}),
+      role: 'SELLER',
+      flow: 'CATEGORY_UNLOCK',
+      stage: decision === 'APPROVED' ? 'APPROVED_FOR_PAYMENT' : 'REJECTED',
+      ...(decision === 'APPROVED'
+        ? { finalApprovedAt: new Date().toISOString(), finalApprovedBy: adminActor }
+        : { rejectedAt: new Date().toISOString(), rejectedBy: adminActor }),
+    },
+  });
+
+  // If an already-paid seller's profile status was previously overwritten to Pending Review
+  // during an unlock attempt, restore it cleanly to Approved upon final unlock approval.
+  if (
+    decision === 'APPROVED' &&
+    String(existingSeller.categoryDetails?.adminStatus || '') === 'Pending Review'
+  ) {
+    const userRecord = await userRepository.findById(existingSeller.userId).catch(() => null);
+    if (userRecord?.sellerPaid) {
+      await profileRepository
+        .updateSellerProfile(existingSeller.userId, {
+          categoryDetails: {
+            ...(existingSeller.categoryDetails || {}),
+            adminStatus: 'Approved',
+          },
+        })
+        .catch(() => {});
+    }
+  }
+
+  return {
+    decision,
+    categoryRequest: updated,
+    seller: existingSeller,
   };
 };
 
@@ -1740,8 +1914,13 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
             onboardingSchema: Array.isArray(payload.onboardingSchema) ? payload.onboardingSchema : [],
             requiresBusinessName:
               payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
-            ...(payload.maxKg !== undefined
-              ? { maxKg: Number(payload.maxKg) > 0 ? Math.round(Number(payload.maxKg)) : null }
+            ...(payload.maxKg !== undefined || payload.quantityLimits !== undefined
+              ? {
+                  ...(payload.quantityLimits !== undefined ? { quantityLimits: payload.quantityLimits } : {}),
+                  ...(payload.maxKg !== undefined
+                    ? { maxKg: Number(payload.maxKg) > 0 ? Math.round(Number(payload.maxKg)) : null }
+                    : {}),
+                }
               : {}),
             isActive: true,
           },

@@ -166,6 +166,15 @@ const ensureProductViewsColumn = async () => {
     await db.execute(sql`
       ALTER TABLE public.products
       ADD COLUMN IF NOT EXISTS views_count INTEGER DEFAULT 0 NOT NULL;
+      CREATE TABLE IF NOT EXISTS public.product_views (
+        id VARCHAR(64) PRIMARY KEY,
+        product_id VARCHAR(64) NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+        viewer_key VARCHAR(128) NOT NULL,
+        user_id VARCHAR(64) REFERENCES public.users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_product_views_product_viewer
+        ON public.product_views(product_id, viewer_key);
     `);
     viewsColEnsured = true;
   } catch {
@@ -173,29 +182,65 @@ const ensureProductViewsColumn = async () => {
   }
 };
 
-export const incrementProductViews = async (productId) => {
-  if (!productId) return 0;
+export const incrementProductViews = async (productId, viewer = {}) => {
+  const cleanPid = String(productId || '').trim();
+  if (!cleanPid) return { viewsCount: 0, counted: false };
   await ensureProductViewsColumn();
+
+  const cleanUserId = String(viewer?.userId || '').trim() || null;
+  let viewerKey = '';
+  if (cleanUserId) {
+    viewerKey = `user:${cleanUserId}`;
+  } else {
+    const rawIp = String(viewer?.ip || 'unknown').split(',')[0].trim();
+    const rawUa = String(viewer?.userAgent || '').trim().slice(0, 120);
+    const anonHash = crypto
+      .createHash('sha256')
+      .update(`${rawIp}|${rawUa}`)
+      .digest('hex')
+      .slice(0, 32);
+    viewerKey = `anon:${anonHash}`;
+  }
+
   try {
-    const [updated] = await db
-      .update(products)
-      .set({
-        viewsCount: sql`COALESCE(${products.viewsCount}, 0) + 1`,
-      })
-      .where(eq(products.id, String(productId)))
-      .returning({ viewsCount: products.viewsCount });
-    return Number(updated?.viewsCount || 0);
+    const viewRowId = `pv_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const rows = await queryClient`
+      WITH inserted AS (
+        INSERT INTO public.product_views (id, product_id, viewer_key, user_id)
+        VALUES (${viewRowId}, ${cleanPid}, ${viewerKey}, ${cleanUserId})
+        ON CONFLICT (product_id, viewer_key) DO NOTHING
+        RETURNING product_id
+      ),
+      bumped AS (
+        UPDATE public.products
+        SET views_count = COALESCE(views_count, 0) + 1
+        WHERE id IN (SELECT product_id FROM inserted)
+        RETURNING views_count
+      )
+      SELECT
+        COALESCE(
+          (SELECT views_count FROM bumped),
+          (SELECT views_count FROM public.products WHERE id = ${cleanPid}),
+          0
+        ) AS views_count,
+        EXISTS(SELECT 1 FROM inserted) AS counted
+    `;
+    const first = rows?.[0];
+    return {
+      viewsCount: Number(first?.views_count || 0),
+      counted: Boolean(first?.counted),
+    };
   } catch {
-    return 0;
+    return { viewsCount: 0, counted: false };
   }
 };
 
-const mapPublicProductRow = (row) => {
+const mapPublicProductRow = (row, { includeSellerContact = false } = {}) => {
   const p = row.product || row;
   const sellerDisplayName =
     row.sellerBusinessName?.trim() || row.sellerUserName?.trim() || 'Verified Seller';
   const isSellerVerified = Boolean(row.sellerIsVerified || row.sellerOnboarded || row.sellerPaid);
-  return {
+  const mapped = {
     ...p,
     sellerId: p.sellerId,
     sellerName: sellerDisplayName,
@@ -203,10 +248,13 @@ const mapPublicProductRow = (row) => {
     sellerDistrict: row.sellerDistrict || p.originLocation?.placeOfOrigin || '',
     sellerVillage: row.sellerVillage || '',
     sellerVerified: isSellerVerified,
-    sellerEmail: isSellerVerified ? (row.sellerEmail || '') : '',
-    sellerMobile: isSellerVerified ? (row.sellerMobile || '') : '',
-    sellerPhone: isSellerVerified ? (row.sellerMobile || '') : '',
   };
+  if (includeSellerContact && isSellerVerified) {
+    mapped.sellerEmail = row.sellerEmail || '';
+    mapped.sellerMobile = row.sellerMobile || '';
+    mapped.sellerPhone = row.sellerMobile || '';
+  }
+  return mapped;
 };
 
 /**
@@ -324,7 +372,7 @@ export const findPublicApproved = async (filters = {}) => {
  * @param {string} productId
  * @returns {Promise<object|null>}
  */
-export const findPublicById = async (productId) => {
+export const findPublicById = async (productId, { includeSellerContact = false } = {}) => {
   if (!productId) return null;
   await ensureProductViewsColumn();
   const rows = await db
@@ -351,7 +399,7 @@ export const findPublicById = async (productId) => {
     )
     .limit(1);
 
-  return rows[0] ? mapPublicProductRow(rows[0]) : null;
+  return rows[0] ? mapPublicProductRow(rows[0], { includeSellerContact }) : null;
 };
 
 /**

@@ -2,6 +2,11 @@ import crypto from 'node:crypto';
 import { eq, and, desc, inArray } from 'drizzle-orm';
 import { db, queryClient } from '../config/db.js';
 import {
+  buildQuantityDetailsPayload,
+  extractCategoryLimitValue,
+  normalizeUnitKey,
+} from '../utils/quantityLimits.js';
+import {
   users,
   buyerProfiles,
   buyerSellerAccess,
@@ -25,6 +30,21 @@ export const ensureBuyerSlotsColumns = async () => {
  * @param {string} buyerId
  * @returns {Promise<object>}
  */
+export const hasBuyerUnlockedSeller = async (buyerId, sellerId) => {
+  if (!buyerId || !sellerId) return false;
+  const rows = await db
+    .select({ id: buyerSellerAccess.id })
+    .from(buyerSellerAccess)
+    .where(
+      and(
+        eq(buyerSellerAccess.buyerId, buyerId),
+        eq(buyerSellerAccess.sellerId, sellerId)
+      )
+    )
+    .limit(1);
+  return Boolean(rows && rows.length > 0);
+};
+
 export const getBuyerAccessState = async (buyerId) => {
   await ensureBuyerSlotsColumns();
   const [userRow] = await db
@@ -399,24 +419,52 @@ export const buildMoqAccessState = (profile) => {
   };
 };
 
+const resolveBuyerCategoryRowForProfile = async (profile) => {
+  if (!profile) return null;
+  if (profile.buyerCategoryId) {
+    const byId = await queryClient`
+      SELECT id, name, max_kg, quantity_limits
+      FROM public.buyer_categories
+      WHERE id = ${profile.buyerCategoryId}
+      LIMIT 1
+    `;
+    if (byId[0]) return byId[0];
+  }
+  if (profile.buyerType) {
+    const byName = await queryClient`
+      SELECT id, name, max_kg, quantity_limits
+      FROM public.buyer_categories
+      WHERE LOWER(TRIM(name)) = LOWER(TRIM(${profile.buyerType}))
+      LIMIT 1
+    `;
+    if (byName[0]) return byName[0];
+  }
+  return null;
+};
+
 export const recordPendingMoqUpgradeIfNeeded = async ({
   buyerId,
   requestedQty,
   unit = 'kg',
   productTitle = 'Product',
+  productId = null,
 }) => {
-  const rawNum = parseFloat(String(requestedQty || '').replace(/[^0-9.]/g, '')) || 0;
-  const u = String(unit || 'kg').trim().toLowerCase();
-  const qtyInKg =
-    u === 'ton' || u === 'tons' || u === 'tonne'
-      ? rawNum * 1000
-      : u === 'quintal'
-        ? rawNum * 100
-        : u === 'g' || u === 'gram' || u === 'grams'
-          ? rawNum / 1000
-          : rawNum;
-
-  if (qtyInKg <= 0) return null;
+  let resolvedUnit = normalizeUnitKey(unit || 'kg', 'kg');
+  let productMoq = null;
+  if (productId) {
+    const pRows = await queryClient`
+      SELECT moq FROM public.products WHERE id = ${String(productId).slice(0, 120)} LIMIT 1
+    `;
+    productMoq = pRows[0]?.moq || null;
+    if (!unit && productMoq?.unit) {
+      resolvedUnit = normalizeUnitKey(productMoq.unit, 'kg');
+    }
+  }
+  const rawNum =
+    parseFloat(String(requestedQty || '').replace(/[^0-9.]/g, '')) ||
+    Number(productMoq?.quantity || 0) ||
+    0;
+  if (rawNum <= 0) return null;
 
   const [profile] = await db
     .select()
@@ -425,37 +473,60 @@ export const recordPendingMoqUpgradeIfNeeded = async ({
     .limit(1);
 
   if (!profile) return null;
-  const currentState = buildMoqAccessState(profile);
-  if (qtyInKg <= currentState.effectiveMaxKg) return null;
+  const matchedCategory = await resolveBuyerCategoryRowForProfile(profile);
+  const categoryLimit = matchedCategory
+    ? extractCategoryLimitValue(matchedCategory, resolvedUnit)
+    : getBaseMaxKgForBuyerType(profile?.buyerType || 'Individual');
 
-  let suggestedTier = 'Business';
-  let targetMaxKg = 500;
-  if (qtyInKg > 500) {
-    suggestedTier = 'Manufacturer / Factory (Unlimited)';
-    targetMaxKg = 999999;
-  } else if (currentState.effectiveMaxKg < 500) {
-    suggestedTier = 'Business';
-    targetMaxKg = 500;
-  }
+  if (!categoryLimit || rawNum <= categoryLimit) return null;
 
-  const existingDetails =
+  const details =
     profile.categoryDetails && typeof profile.categoryDetails === 'object'
       ? profile.categoryDetails
       : {};
+  const unlockedMax = Number(details.moqUnlockedMaxKg || 0);
+  if (unlockedMax >= rawNum) return null;
 
+  const effectiveLimit = Math.max(categoryLimit, unlockedMax);
+  if (rawNum <= effectiveLimit) return null;
+
+  let suggestedTier = 'Industrial Manufacturer';
+  let targetMaxKg = 999999;
+  const higherCats = await queryClient`
+    SELECT id, name, max_kg, quantity_limits
+    FROM public.buyer_categories
+    WHERE is_active = TRUE
+  `;
+  const matchingHigher = higherCats
+    .map((c) => ({ cat: c, lim: extractCategoryLimitValue(c, resolvedUnit) }))
+    .filter((x) => x.lim === null || x.lim >= rawNum)
+    .sort((a, b) => {
+      if (a.lim === null && b.lim === null) return 0;
+      if (a.lim === null) return 1;
+      if (b.lim === null) return -1;
+      return a.lim - b.lim;
+    })[0];
+  if (matchingHigher?.cat) {
+    suggestedTier = matchingHigher.cat.name;
+    targetMaxKg = matchingHigher.lim || 999999;
+  }
+
+  const existingDetails = details;
   const existingPending = existingDetails.pendingMoqUpgrade;
   if (
     existingPending &&
-    Number(existingPending.targetMaxKg || 0) >= targetMaxKg
+    Number(existingPending.targetMaxKg || 0) >= targetMaxKg &&
+    Number(existingPending.requestedQty || 0) >= rawNum
   ) {
     return existingPending;
   }
 
   const pendingMoqUpgrade = {
     id: `moq_${Date.now()}`,
-    currentRole: currentState.buyerType,
-    currentMaxKg: currentState.effectiveMaxKg,
-    requestedQty: Math.round(qtyInKg * 100) / 100,
+    currentRole: matchedCategory?.name || profile.buyerType || 'Buyer',
+    currentMaxKg: effectiveLimit,
+    unit: resolvedUnit,
+    requestedQty: Math.round(rawNum * 100) / 100,
     suggestedTier,
     targetMaxKg,
     productTitle,
@@ -474,6 +545,95 @@ export const recordPendingMoqUpgradeIfNeeded = async ({
     .where(eq(buyerProfiles.userId, buyerId));
 
   return pendingMoqUpgrade;
+};
+
+export const recordBuyerQuantityAccessIfExceeded = async ({
+  buyerId,
+  productId = null,
+  productTitle = null,
+  requestedQty = null,
+  unit = null,
+  source = 'CONNECT_CHAT_MODAL',
+}) => {
+  await ensureBuyerQuantityAccessTable();
+  if (!buyerId) return null;
+
+  let productMoq = null;
+  let resolvedTitle = productTitle;
+  if (productId) {
+    const pRows = await queryClient`
+      SELECT name, moq FROM public.products WHERE id = ${String(productId).slice(0, 120)} LIMIT 1
+    `;
+    if (pRows[0]) {
+      productMoq = pRows[0].moq || null;
+      resolvedTitle = resolvedTitle || pRows[0].name;
+    }
+  }
+
+  const resolvedUnit = normalizeUnitKey(unit || productMoq?.unit || 'kg', 'kg');
+  const rawNum =
+    parseFloat(String(requestedQty || '').replace(/[^0-9.]/g, '')) ||
+    Number(productMoq?.quantity || 0) ||
+    0;
+  if (rawNum <= 0) return null;
+
+  const [profile] = await db
+    .select()
+    .from(buyerProfiles)
+    .where(eq(buyerProfiles.userId, buyerId))
+    .limit(1);
+  if (!profile) return null;
+
+  const matchedCategory = await resolveBuyerCategoryRowForProfile(profile);
+  const categoryLimit = matchedCategory
+    ? extractCategoryLimitValue(matchedCategory, resolvedUnit)
+    : getBaseMaxKgForBuyerType(profile?.buyerType || 'Individual');
+  if (!categoryLimit || categoryLimit <= 0 || rawNum <= categoryLimit) return null;
+
+  // Dedupe rapid duplicate writes when both frontend & backend fire on the same click
+  if (productId) {
+    const recent = await queryClient`
+      SELECT id FROM public.buyer_quantity_access
+      WHERE user_id = ${buyerId}
+        AND product_id = ${String(productId).slice(0, 120)}
+        AND created_at > NOW() - INTERVAL '15 seconds'
+      LIMIT 1
+    `;
+    if (recent[0]) return recent[0];
+  }
+
+  const higherCats = await queryClient`
+    SELECT id, name, max_kg, quantity_limits
+    FROM public.buyer_categories
+    WHERE is_active = TRUE
+  `;
+  const matchingHigher = higherCats
+    .map((c) => ({ cat: c, lim: extractCategoryLimitValue(c, resolvedUnit) }))
+    .filter((x) => x.lim === null || x.lim >= rawNum)
+    .sort((a, b) => {
+      if (a.lim === null && b.lim === null) return 0;
+      if (a.lim === null) return 1;
+      if (b.lim === null) return -1;
+      return a.lim - b.lim;
+    })[0];
+
+  return await recordBuyerQuantityAccessLog(
+    { id: buyerId },
+    {
+      fromCategory: matchedCategory?.name || profile.buyerType || 'Individual',
+      fromMaxKg: categoryLimit,
+      fromMaxValue: categoryLimit,
+      fromMaxUnit: resolvedUnit,
+      toCategory: matchingHigher?.cat?.name || 'Industrial Manufacturer',
+      requestedKg: rawNum,
+      requestedValue: rawNum,
+      requestedUnit: resolvedUnit,
+      unit: resolvedUnit,
+      productId,
+      productTitle: resolvedTitle,
+      source,
+    }
+  );
 };
 
 export const confirmPendingMoqUpgrade = async (buyerId) => {
@@ -535,8 +695,21 @@ export const ensureBuyerQuantityAccessTable = async () => {
       product_id VARCHAR(120),
       product_title VARCHAR(255),
       source VARCHAR(64),
+      quantity_details JSONB NOT NULL DEFAULT '{}'::jsonb,
       created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE public.buyer_quantity_access
+      ADD COLUMN IF NOT EXISTS quantity_details JSONB NOT NULL DEFAULT '{}'::jsonb;
+    UPDATE public.buyer_quantity_access b
+    SET quantity_details = jsonb_strip_nulls(jsonb_build_object(
+      'unit', COALESCE(NULLIF(LOWER(TRIM(p.moq->>'unit')), ''), 'kg'),
+      'productUnit', NULLIF(LOWER(TRIM(p.moq->>'unit')), ''),
+      'fromMax', CASE WHEN b.from_max_kg IS NOT NULL THEN jsonb_build_object('value', b.from_max_kg, 'unit', COALESCE(NULLIF(LOWER(TRIM(p.moq->>'unit')), ''), 'kg')) ELSE NULL END,
+      'requested', CASE WHEN b.requested_kg IS NOT NULL THEN jsonb_build_object('value', b.requested_kg, 'unit', COALESCE(NULLIF(LOWER(TRIM(p.moq->>'unit')), ''), 'kg')) ELSE NULL END
+    ))
+    FROM public.products p
+    WHERE b.product_id = p.id
+      AND (b.quantity_details IS NULL OR b.quantity_details = '{}'::jsonb);
   `);
   quantityAccessTableEnsured = true;
 };
@@ -550,23 +723,44 @@ export const recordBuyerQuantityAccessLog = async (user, payload = {}) => {
     .limit(1);
   const buyerName = userRow?.name || user.name || null;
   const buyerEmail = userRow?.email || user.email || null;
+  let productMoq = null;
+  if (payload.productId) {
+    const prodRows = await queryClient`
+      SELECT moq FROM public.products WHERE id = ${String(payload.productId).slice(0, 120)} LIMIT 1
+    `;
+    productMoq = prodRows[0]?.moq || null;
+  }
+  const quantityDetails = buildQuantityDetailsPayload(payload, productMoq);
+  const numericFromMax =
+    payload.fromMaxKg != null && Number(payload.fromMaxKg) > 0
+      ? Math.round(Number(payload.fromMaxKg))
+      : quantityDetails?.fromMax?.value && Number(quantityDetails.fromMax.value) > 0
+        ? Math.round(Number(quantityDetails.fromMax.value))
+        : null;
+  const numericRequested =
+    payload.requestedKg != null && !Number.isNaN(Number(payload.requestedKg))
+      ? Number(payload.requestedKg)
+      : quantityDetails?.requested?.value != null && !Number.isNaN(Number(quantityDetails.requested.value))
+        ? Number(quantityDetails.requested.value)
+        : null;
   const id = `BQA_${Date.now()}_${crypto.randomInt(1000, 9999)}`;
   const rows = await queryClient`
     INSERT INTO public.buyer_quantity_access (
       id, user_id, buyer_name, buyer_email, from_category, from_max_kg,
-      to_category, requested_kg, product_id, product_title, source
+      to_category, requested_kg, product_id, product_title, source, quantity_details
     ) VALUES (
       ${id},
       ${user.id},
       ${buyerName},
       ${buyerEmail},
       ${payload.fromCategory ? String(payload.fromCategory).slice(0, 120) : null},
-      ${payload.fromMaxKg != null && Number(payload.fromMaxKg) > 0 ? Math.round(Number(payload.fromMaxKg)) : null},
+      ${numericFromMax},
       ${payload.toCategory ? String(payload.toCategory).slice(0, 120) : null},
-      ${payload.requestedKg != null && !Number.isNaN(Number(payload.requestedKg)) ? Number(payload.requestedKg) : null},
+      ${numericRequested},
       ${payload.productId ? String(payload.productId).slice(0, 120) : null},
       ${payload.productTitle ? String(payload.productTitle).slice(0, 255) : null},
-      ${payload.source ? String(payload.source).slice(0, 64) : 'CONNECT_CHAT'}
+      ${payload.source ? String(payload.source).slice(0, 64) : 'CONNECT_CHAT'},
+      ${JSON.stringify(quantityDetails)}::jsonb
     )
     RETURNING *;
   `;

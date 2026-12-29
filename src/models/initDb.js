@@ -788,7 +788,6 @@ export const initAllTables = async () => {
         requested_quantity VARCHAR(100),
         unit VARCHAR(30) DEFAULT 'kg',
         delivery_location VARCHAR(255),
-        target_price VARCHAR(100),
         message TEXT NOT NULL,
         status VARCHAR(30) NOT NULL DEFAULT 'SENT',
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
@@ -817,6 +816,8 @@ export const initAllTables = async () => {
         required_documents JSONB NOT NULL DEFAULT '[]'::jsonb,
         onboarding_schema JSONB NOT NULL DEFAULT '[]'::jsonb,
         requires_business_name BOOLEAN NOT NULL DEFAULT TRUE,
+        max_kg INTEGER,
+        quantity_limits JSONB NOT NULL DEFAULT '{}'::jsonb,
         sort_order INTEGER NOT NULL DEFAULT 0,
         is_active BOOLEAN NOT NULL DEFAULT TRUE,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
@@ -1024,6 +1025,38 @@ export const initAllTables = async () => {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+
+      CREATE TABLE IF NOT EXISTS public.buyer_quantity_access (
+        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+        buyer_name VARCHAR(200),
+        buyer_email VARCHAR(200),
+        from_category VARCHAR(120),
+        from_max_kg INTEGER,
+        to_category VARCHAR(120),
+        requested_kg NUMERIC,
+        product_id VARCHAR(120),
+        product_title VARCHAR(255),
+        source VARCHAR(64),
+        quantity_details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      ALTER TABLE public.buyer_quantity_access
+        ADD COLUMN IF NOT EXISTS quantity_details JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+      ALTER TABLE public.buyer_categories
+        ADD COLUMN IF NOT EXISTS max_kg INTEGER,
+        ADD COLUMN IF NOT EXISTS quantity_limits JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+      CREATE TABLE IF NOT EXISTS public.product_views (
+        id VARCHAR(64) PRIMARY KEY,
+        product_id VARCHAR(64) NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+        viewer_key VARCHAR(128) NOT NULL,
+        user_id VARCHAR(64) REFERENCES public.users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_product_views_product_viewer
+        ON public.product_views(product_id, viewer_key);
 
       DROP TABLE IF EXISTS public.pending_registrations CASCADE;
     `);

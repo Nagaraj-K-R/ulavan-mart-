@@ -12,8 +12,12 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
 ]);
 
+const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp|pdf)$/i;
+
 const fileFilter = (req, file, cb) => {
-  if (ALLOWED_MIME_TYPES.has(file.mimetype.toLowerCase())) {
+  const mimeOk = ALLOWED_MIME_TYPES.has(String(file.mimetype || '').toLowerCase());
+  const extOk = ALLOWED_EXTENSIONS.test(String(file.originalname || ''));
+  if (mimeOk && extOk) {
     cb(null, true);
   } else {
     const error = new Error('Invalid file type. Only JPEG, PNG, WEBP, and PDF documents are allowed.');

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { verifyToken, verifyAdmin } from '../middleware/auth.middleware.js';
+import { otpRateLimiter } from '../middleware/rateLimiter.js';
 import { changePassword } from '../controllers/auth.controller.js';
 
 import {
@@ -11,6 +12,9 @@ import {
   markSellerNotificationsRead,
   sendSellerPhoneOtp,
   verifySellerPhoneOtp,
+  getSellerCategoryUnlockRequests,
+  createSellerCategoryUnlockRequest,
+  submitSellerCategoryUnlockDetails,
 } from '../controllers/seller.controller.js';
 import { getSellerEnquiries } from '../controllers/enquiry.controller.js';
 
@@ -34,6 +38,11 @@ router.put('/profile', verifyToken, updateSellerProfile);
 // Endpoints: GET /api/v1/seller/unlocked-categories & GET /api/seller/unlocked-categories
 router.get('/unlocked-categories', verifyToken, getUnlockedCategories);
 
+// Route: Seller Category Unlock & "Other" Custom Classification Requests (DB-backed)
+router.get('/category-unlock/requests', verifyToken, getSellerCategoryUnlockRequests);
+router.post('/category-unlock/request', verifyToken, createSellerCategoryUnlockRequest);
+router.post('/category-unlock/:requestId/submit', verifyToken, submitSellerCategoryUnlockDetails);
+
 // Route: Fetch Buyer Enquiries received by Seller
 // Endpoints: GET /api/v1/seller/enquiries & GET /api/seller/enquiries
 router.get('/enquiries', verifyToken, getSellerEnquiries);
@@ -43,8 +52,8 @@ router.get('/notifications', verifyToken, getSellerNotifications);
 router.patch('/notifications/read', verifyToken, markSellerNotificationsRead);
 
 // Route: Seller Mobile Number SMS OTP Verification (2Factor.in)
-router.post('/mobile/send-otp', verifyToken, sendSellerPhoneOtp);
-router.post('/mobile/verify-otp', verifyToken, verifySellerPhoneOtp);
+router.post('/mobile/send-otp', verifyToken, otpRateLimiter, sendSellerPhoneOtp);
+router.post('/mobile/verify-otp', verifyToken, otpRateLimiter, verifySellerPhoneOtp);
 
 // Route: Change Seller Password
 router.post('/change-password', verifyToken, changePassword);

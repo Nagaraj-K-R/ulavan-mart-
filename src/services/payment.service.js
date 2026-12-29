@@ -128,6 +128,25 @@ const activateSellerPlanAccess = async (userId, paymentRecord, confirmedPaymentI
       durationDays: 365,
     });
     console.log(`[PAYMENT] Unlocked ${paidCategoryIds.length} category(s) for seller ${userId}:`, paidCategoryIds);
+
+    // Mark any matching APPROVED_FOR_PAYMENT unlock request(s) as PAID in DB
+    const unlockReqs = await categoryRequestRepository.findUnlockRequestsByUserId(userId).catch(() => []);
+    for (const reqRow of unlockReqs) {
+      const targetId = reqRow.resolvedCategoryId || reqRow.businessContext?.targetCategoryId;
+      if (targetId && paidCategoryIds.includes(targetId) && reqRow.businessContext?.stage !== 'PAID') {
+        await categoryRequestRepository
+          .updateRequestStateById(reqRow.id, {
+            status: 'PAID',
+            businessContext: {
+              ...(reqRow.businessContext || {}),
+              stage: 'PAID',
+              paidAt: new Date().toISOString(),
+              paymentId: confirmedPaymentId,
+            },
+          })
+          .catch(() => {});
+      }
+    }
   }
 };
 
@@ -471,16 +490,37 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
     throw error;
   }
   if (!sellerState.sellerApproved) {
-    const blockedMsg =
-      sellerState.sellerStatus === 'Rejected'
-        ? 'Your seller application was declined by Admin. Payment is not enabled.'
-        : sellerState.sellerStatus === 'Suspended'
-          ? 'Your seller account is suspended by Admin.'
-          : 'Your profile is under Admin verification. Payment request will unlock once Admin approves.';
-    const error = new Error(blockedMsg);
-    error.statusCode = 403;
-    error.code = 'ADMIN_VERIFICATION_PENDING';
-    throw error;
+    // Allow already-paid sellers paying for an Admin-approved category unlock request
+    // even if a legacy unlock application accidentally set adminStatus to Pending Review.
+    const requestedCatList = Array.isArray(categories)
+      ? categories
+      : typeof categories === 'string' && categories.trim()
+        ? categories.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    let isApprovedUnlockPayment = false;
+    if (requestedCatList.length > 0 && sellerState.sellerStatus !== 'Suspended' && sellerState.sellerStatus !== 'Rejected') {
+      const unlockRows = await categoryRequestRepository.findUnlockRequestsByUserId(userId).catch(() => []);
+      const reqLowerSet = new Set(requestedCatList.map((v) => String(v).trim().toLowerCase()));
+      isApprovedUnlockPayment = unlockRows.some((r) => {
+        const st = String(r.businessContext?.stage || r.status || '').toUpperCase();
+        if (st !== 'APPROVED_FOR_PAYMENT') return false;
+        const cid = String(r.resolvedCategoryId || '').trim().toLowerCase();
+        const cname = String(r.resolvedCategoryName || r.requestedName || '').trim().toLowerCase();
+        return (cid && reqLowerSet.has(cid)) || (cname && reqLowerSet.has(cname));
+      });
+    }
+    if (!isApprovedUnlockPayment) {
+      const blockedMsg =
+        sellerState.sellerStatus === 'Rejected'
+          ? 'Your seller application was declined by Admin. Payment is not enabled.'
+          : sellerState.sellerStatus === 'Suspended'
+            ? 'Your seller account is suspended by Admin.'
+            : 'Your profile is under Admin verification. Payment request will unlock once Admin approves.';
+      const error = new Error(blockedMsg);
+      error.statusCode = 403;
+      error.code = 'ADMIN_VERIFICATION_PENDING';
+      throw error;
+    }
   }
 
   // Block checkout only if seller still has an unresolved SELLER "Other" custom classification request
@@ -858,9 +898,11 @@ export const processRazorpayWebhookService = async ({ rawBody, signature, body }
   }
 
   // 1. Strict Constant-Time Cryptographic Webhook Signature Verification
-  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;
+  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || (
+    process.env.NODE_ENV !== 'production' ? process.env.RAZORPAY_KEY_SECRET : ''
+  );
   if (!webhookSecret) {
-    throw new Error('[SECURITY FATAL] Razorpay webhook secret is not configured in environment variables.');
+    throw new Error('[SECURITY FATAL] RAZORPAY_WEBHOOK_SECRET is not configured in environment variables.');
   }
 
   const isAuthentic = verifyRazorpayWebhookSignature({
@@ -962,6 +1004,22 @@ export const processPaymentService = async ({
   if (!userId) {
     const error = new Error('User authentication required for payment. Unverified credentials rejected.');
     error.statusCode = 401;
+    throw error;
+  }
+
+  // SECURITY (C-01): Block unverified direct payment activation.
+  // All buyer/seller self-service payments MUST go through Razorpay signature verification
+  // (/api/v1/payments/verify) or HMAC-authenticated webhooks (/api/v1/payments/webhook).
+  const isAdminCaller = Boolean(
+    user?.isAdmin === true ||
+    ['ADMINISTRATOR', 'ADMIN', 'SUPER_ADMIN'].includes(String(user?.role || '').toUpperCase())
+  );
+  if (!isAdminCaller) {
+    const error = new Error(
+      'Direct unverified payment activation is disabled. Please complete payment through Razorpay checkout verification.'
+    );
+    error.statusCode = 403;
+    error.code = 'DIRECT_PAYMENT_DISABLED';
     throw error;
   }
 

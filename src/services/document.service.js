@@ -11,6 +11,43 @@ const sanitizeUserFolder = (user = {}, fallbackId = 'user') => {
   return String(rawName).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'user';
 };
 
+const sanitizeUserIdFolder = (userId = 'user') => {
+  const safe = String(userId || 'user').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return safe || 'user';
+};
+
+const isSafeStoragePath = (rawPath = '') => {
+  if (!rawPath || typeof rawPath !== 'string') return false;
+  let decoded = rawPath;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return false;
+  }
+  if (decoded.includes('\0') || decoded.includes('\\') || decoded.includes('..')) return false;
+  if (rawPath.includes('\0') || rawPath.includes('\\') || rawPath.includes('..')) return false;
+  return true;
+};
+
+const matchesAllowedMagicBytes = (buffer) => {
+  if (!buffer || buffer.length < 4) return false;
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
+  // PNG: 89 50 4E 47
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return true;
+  // WEBP: RIFF....WEBP
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true;
+  }
+  // PDF: %PDF
+  if (buffer.subarray(0, 4).toString('ascii') === '%PDF') return true;
+  return false;
+};
+
 const inferMimeType = (fileName = '') => {
   const lower = String(fileName).toLowerCase();
   if (lower.endsWith('.pdf')) return 'application/pdf';
@@ -49,11 +86,19 @@ export const uploadDocumentService = async ({ file, documentType, user } = {}) =
     throw error;
   }
 
-  // 1. Format storage path with sanitized user name
-  const sanitizedUserName = sanitizeUserFolder(user, user.id);
+  // SECURITY (M-01): Validate actual magic bytes, not just client-supplied MIME header
+  if (!matchesAllowedMagicBytes(file.buffer)) {
+    const error = new Error('Invalid file contents. Only real JPEG, PNG, WEBP, and PDF documents are allowed.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  // 1. Namespace storage path strictly by immutable user.id (prevents name collisions — H-03)
+  const safeUserFolder = `users/${sanitizeUserIdFolder(user.id)}`;
   const cleanOriginalName = String(file.originalname || 'document.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
   const timestamp = Date.now();
-  const storagePath = `${sanitizedUserName}/${timestamp}_${cleanOriginalName}`;
+  const nonce = crypto.randomBytes(4).toString('hex');
+  const storagePath = `${safeUserFolder}/${timestamp}_${nonce}_${cleanOriginalName}`;
 
   console.log(`[DOCUMENT] Uploading file to Supabase Storage bucket '${BUCKET_NAME}': ${storagePath}`);
 
@@ -267,9 +312,18 @@ export const viewDocumentService = async ({ documentId, userId, storagePath } = 
       error.statusCode = 404;
       throw error;
     }
-    const folder = sanitizeUserFolder(user, cleanUserId);
+    if (!isSafeStoragePath(storagePath)) {
+      const error = new Error('Invalid document path.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const legacyFolder = sanitizeUserFolder(user, cleanUserId);
+    const idFolder = `users/${sanitizeUserIdFolder(cleanUserId)}`;
     const normalizedPath = String(storagePath).replace(/^\/+/, '');
-    if (!normalizedPath.startsWith(`${folder}/`)) {
+    if (
+      !normalizedPath.startsWith(`${idFolder}/`) &&
+      !normalizedPath.startsWith(`${legacyFolder}/`)
+    ) {
       const error = new Error('Access denied: document path does not belong to this user.');
       error.statusCode = 403;
       throw error;

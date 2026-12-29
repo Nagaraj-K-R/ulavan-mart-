@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import { products, buyerProfiles } from '../models/schema.js';
 import * as categoryRepository from '../repositories/category.repository.js';
+import { normalizeQuantityLimits } from '../utils/quantityLimits.js';
 
 const normalizeRequiredDocuments = (docs = [], role = 'seller') =>
   categoryRepository.normalizeCategoryRequiredDocs(
@@ -151,13 +152,19 @@ export const createCategoryService = async (payload = {}, roleInput) => {
           imageUrl: payload.imageUrl ? String(payload.imageUrl).trim() : '',
           showOnBuyerHome: Boolean(payload.showOnBuyerHome),
         }
-      : {
-          requiresBusinessName:
-            payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
-          ...(payload.maxKg !== undefined
-            ? { maxKg: Number(payload.maxKg) > 0 ? Math.round(Number(payload.maxKg)) : null }
-            : {}),
-        }),
+      : (() => {
+          const { quantityLimits, maxKg } = normalizeQuantityLimits(
+            payload.quantityLimits,
+            payload.maxKg
+          );
+          return {
+            requiresBusinessName:
+              payload.requiresBusinessName !== undefined ? Boolean(payload.requiresBusinessName) : true,
+            ...(payload.maxKg !== undefined || payload.quantityLimits !== undefined
+              ? { maxKg, quantityLimits }
+              : {}),
+          };
+        })()),
     onboardingSchema,
     sortOrder: Number.isFinite(Number(payload.sortOrder)) ? Number(payload.sortOrder) : 0,
     isActive: payload.isActive !== false,
@@ -216,8 +223,13 @@ export const updateCategoryService = async (id, payload = {}, roleInput) => {
   if (role === 'buyer' && payload.requiresBusinessName !== undefined) {
     updates.requiresBusinessName = Boolean(payload.requiresBusinessName);
   }
-  if (role === 'buyer' && payload.maxKg !== undefined) {
-    updates.maxKg = Number(payload.maxKg) > 0 ? Math.round(Number(payload.maxKg)) : null;
+  if (role === 'buyer' && (payload.maxKg !== undefined || payload.quantityLimits !== undefined)) {
+    const { quantityLimits, maxKg } = normalizeQuantityLimits(
+      payload.quantityLimits,
+      payload.maxKg
+    );
+    updates.maxKg = maxKg;
+    updates.quantityLimits = quantityLimits;
   }
   if (Array.isArray(payload.onboardingSchema)) {
     updates.onboardingSchema = normalizeFormSchema(payload.onboardingSchema);

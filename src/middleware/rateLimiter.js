@@ -83,3 +83,43 @@ export const forgotPasswordRateLimiter = rateLimit({
     return res.status(options.statusCode || 429).json(options.message);
   },
 });
+
+/**
+ * Rate Limiter for OTP Verification / Resend / Password Reset endpoints (M-02)
+ * Limit: 15 requests per 15 minutes per IP
+ */
+export const otpRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
+  skip: (req) => process.env.NODE_ENV === 'test' && !req.headers['x-test-rate-limit'],
+  message: {
+    success: false,
+    message: 'Too many verification attempts. Please try again after 15 minutes.',
+  },
+  handler: (req, res, next, options) => {
+    return res.status(options.statusCode || 429).json(options.message);
+  },
+});
+
+/**
+ * Rate Limiter for File Upload endpoints (M-02)
+ * Limit: 30 uploads per 15 minutes per IP
+ */
+export const uploadRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
+  skip: (req) => process.env.NODE_ENV === 'test' && !req.headers['x-test-rate-limit'],
+  message: {
+    success: false,
+    message: 'Too many file uploads. Please try again after 15 minutes.',
+  },
+  handler: (req, res, next, options) => {
+    return res.status(options.statusCode || 429).json(options.message);
+  },
+});

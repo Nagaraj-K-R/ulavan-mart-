@@ -23,16 +23,26 @@ export const requestLogger = (req, res, next) => {
   if (process.env.NODE_ENV !== 'production' && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
     if (req.body && Object.keys(req.body).length > 0) {
       const sensitiveKeys = new Set([
-        'password', 'confirmPassword', 'otp', 'cleanOtp', 
-        'accountNumber', 'ifscCode', 'gstin', 'panNumber', 'aadhaarNumber',
-        'razorpay_signature', 'signature', 'razorpay_payment_id', 'paymentId', 'token'
+        'password', 'confirmPassword', 'currentPassword', 'newPassword',
+        'otp', 'cleanOtp', 'accountNumber', 'ifscCode', 'gstin',
+        'panNumber', 'pan', 'aadhaarNumber', 'aadhaar', 'pin',
+        'mobile', 'phone', 'email', 'authorization',
+        'razorpay_signature', 'signature', 'razorpay_payment_id', 'paymentId', 'token',
       ]);
-      
-      const sanitized = {};
-      for (const [key, value] of Object.entries(req.body)) {
-        sanitized[key] = sensitiveKeys.has(key) ? '********' : value;
-      }
-      console.log(`   Payload:   ${JSON.stringify(sanitized)}`);
+
+      const redactRecursive = (obj, depth = 0) => {
+        if (!obj || typeof obj !== 'object' || depth > 4) return obj;
+        if (Array.isArray(obj)) return obj.map((item) => redactRecursive(item, depth + 1));
+        const out = {};
+        for (const [key, value] of Object.entries(obj)) {
+          out[key] = sensitiveKeys.has(key) || sensitiveKeys.has(key.toLowerCase())
+            ? '********'
+            : redactRecursive(value, depth + 1);
+        }
+        return out;
+      };
+
+      console.log(`   Payload:   ${JSON.stringify(redactRecursive(req.body))}`);
     }
   }
 

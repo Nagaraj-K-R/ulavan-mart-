@@ -41,6 +41,9 @@ export const users = pgTable('users', {
   // Mobile OTP Verification Flag
   phoneVerified: boolean('phone_verified').default(false).notNull(),
 
+  // Real-time online presence timestamp (online if within last 60s)
+  lastSeenAt: timestamp('last_seen_at'),
+
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -257,6 +260,7 @@ export const buyerCategories = pgTable('buyer_categories', {
   onboardingSchema: jsonb('onboarding_schema').default([]).notNull(),
   requiresBusinessName: boolean('requires_business_name').default(true).notNull(),
   maxKg: integer('max_kg'),
+  quantityLimits: jsonb('quantity_limits').default({}).notNull(),
   sortOrder: integer('sort_order').default(0).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -381,7 +385,6 @@ export const enquiries = pgTable('enquiries', {
   requestedQuantity: varchar('requested_quantity', { length: 100 }),
   unit: varchar('unit', { length: 30 }).default('kg'),
   deliveryLocation: varchar('delivery_location', { length: 255 }),
-  targetPrice: varchar('target_price', { length: 100 }),
   message: text('message').notNull(),
   status: varchar('status', { length: 30 }).default('SENT').notNull(),
   reviewAllowed: boolean('review_allowed').default(false).notNull(),
@@ -399,6 +402,10 @@ export const enquiryMessages = pgTable('enquiry_messages', {
   senderId: varchar('sender_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }).notNull(),
   senderRole: varchar('sender_role', { length: 20 }).notNull(),
   message: text('message').notNull(),
+  editedAt: timestamp('edited_at'),
+  isDeleted: boolean('is_deleted').default(false).notNull(),
+  deletedAt: timestamp('deleted_at'),
+  reactions: jsonb('reactions').default({}).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -442,4 +449,15 @@ export const productReviews = pgTable('product_reviews', {
   images: jsonb('images').default([]).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/**
+ * 18. Product Views Table (1 unique view per viewer per product)
+ */
+export const productViews = pgTable('product_views', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  productId: varchar('product_id', { length: 64 }).references(() => products.id, { onDelete: 'cascade' }).notNull(),
+  viewerKey: varchar('viewer_key', { length: 128 }).notNull(),
+  userId: varchar('user_id', { length: 64 }).references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });

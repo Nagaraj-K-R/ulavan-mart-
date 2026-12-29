@@ -82,7 +82,11 @@ export const findLatestSellerByUserId = async (userId) => {
     .where(eq(categoryRequests.userId, userId))
     .orderBy(desc(categoryRequests.createdAt));
   return (
-    rows.find((row) => String(row.businessContext?.role || '').toUpperCase() !== 'BUYER') || null
+    rows.find(
+      (row) =>
+        String(row.businessContext?.role || '').toUpperCase() !== 'BUYER' &&
+        String(row.businessContext?.flow || '').toUpperCase() !== 'CATEGORY_UNLOCK'
+    ) || null
   );
 };
 
@@ -112,11 +116,113 @@ export const findLatestByUserIds = async (userIds = []) => {
 
   const latestMap = {};
   for (const row of rows) {
+    if (String(row.businessContext?.flow || '').toUpperCase() === 'CATEGORY_UNLOCK') continue;
     if (!latestMap[row.userId]) {
       latestMap[row.userId] = row;
     }
   }
   return latestMap;
+};
+
+/**
+ * Create a dedicated Seller Category Unlock request row (flow: CATEGORY_UNLOCK).
+ */
+export const createUnlockRequest = async ({
+  userId,
+  sellerProfileId = null,
+  requestedName,
+  description = '',
+  status = 'PENDING',
+  resolvedCategoryId = null,
+  resolvedCategoryName = null,
+  businessContext = {},
+}) => {
+  const now = new Date();
+  const [created] = await db
+    .insert(categoryRequests)
+    .values({
+      id: `catreq_${crypto.randomBytes(8).toString('hex')}`,
+      userId,
+      sellerProfileId,
+      applicationId: null,
+      requestedName: String(requestedName || '').trim(),
+      description: String(description || '').trim(),
+      resolvedCategoryId,
+      resolvedCategoryName,
+      businessContext: {
+        role: 'SELLER',
+        flow: 'CATEGORY_UNLOCK',
+        ...(businessContext || {}),
+      },
+      status,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  return created;
+};
+
+/**
+ * Fetch all Seller Category Unlock requests for a single userId.
+ */
+export const findUnlockRequestsByUserId = async (userId) => {
+  const rows = await db
+    .select()
+    .from(categoryRequests)
+    .where(eq(categoryRequests.userId, userId))
+    .orderBy(desc(categoryRequests.updatedAt));
+  return rows.filter(
+    (row) =>
+      String(row.businessContext?.flow || '').toUpperCase() === 'CATEGORY_UNLOCK' &&
+      String(row.businessContext?.role || '').toUpperCase() !== 'BUYER'
+  );
+};
+
+/**
+ * Fetch all Seller Category Unlock requests grouped by userId (for Admin sellers table/dossier).
+ */
+export const findUnlockRequestsByUserIds = async (userIds = []) => {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return {};
+
+  const rows = await db
+    .select()
+    .from(categoryRequests)
+    .where(inArray(categoryRequests.userId, uniqueIds))
+    .orderBy(desc(categoryRequests.updatedAt));
+
+  const map = {};
+  for (const row of rows) {
+    if (String(row.businessContext?.flow || '').toUpperCase() !== 'CATEGORY_UNLOCK') continue;
+    if (String(row.businessContext?.role || '').toUpperCase() === 'BUYER') continue;
+    if (!map[row.userId]) map[row.userId] = [];
+    map[row.userId].push(row);
+  }
+  return map;
+};
+
+/**
+ * Update a category request's stage, context, and optional status/resolution fields.
+ */
+export const updateRequestStateById = async (id, updates = {}) => {
+  await ensureResolvedCategoryFkDropped();
+  const now = new Date();
+  const patch = { updatedAt: now };
+  if (updates.status !== undefined) patch.status = updates.status;
+  if (updates.resolvedCategoryId !== undefined) patch.resolvedCategoryId = updates.resolvedCategoryId;
+  if (updates.resolvedCategoryName !== undefined) patch.resolvedCategoryName = updates.resolvedCategoryName;
+  if (updates.resolvedSubcategoryName !== undefined) patch.resolvedSubcategoryName = updates.resolvedSubcategoryName;
+  if (updates.adminNotes !== undefined) patch.adminNotes = updates.adminNotes;
+  if (updates.resolvedBy !== undefined) patch.resolvedBy = updates.resolvedBy;
+  if (updates.resolvedAt !== undefined) patch.resolvedAt = updates.resolvedAt;
+  if (updates.businessContext !== undefined) patch.businessContext = updates.businessContext;
+
+  const [updated] = await db
+    .update(categoryRequests)
+    .set(patch)
+    .where(eq(categoryRequests.id, id))
+    .returning();
+  return updated || null;
 };
 
 /**

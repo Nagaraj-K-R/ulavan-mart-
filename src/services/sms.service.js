@@ -1,3 +1,5 @@
+const delayMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
  * Send a 6-digit OTP to an Indian (+91) mobile number.
  * Priority:
@@ -6,7 +8,7 @@
  *  3. Fast2SMS (FAST2SMS_API_KEY)
  *  4. 2Factor.in (TWOFACTOR_API_KEY)
  * @param {{ phone10: string, otp: string }} params
- * @returns {Promise<{ provider: string, sessionId: string }>}
+ * @returns {Promise<{ provider: string, sessionId: string, deliveryState?: string }>}
  */
 export const sendOtpSms = async ({ phone10, otp }) => {
   const smsText = `Your Ulavan Santhai mobile verification OTP is ${otp}. Valid for 15 minutes.`;
@@ -16,12 +18,14 @@ export const sendOtpSms = async ({ phone10, otp }) => {
   const smsGatePass = String(process.env.SMS_GATE_PASS || '').trim();
   if (smsGateUser && smsGatePass) {
     const basicAuth = Buffer.from(`${smsGateUser}:${smsGatePass}`).toString('base64');
+    const authHeaders = {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/json',
+    };
     const response = await fetch('https://api.sms-gate.app/3rdparty/v1/messages', {
       method: 'POST',
-      headers: {
-        Authorization: `Basic ${basicAuth}`,
-        'Content-Type': 'application/json',
-      },
+      headers: authHeaders,
+      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         textMessage: {
           text: smsText,
@@ -39,9 +43,46 @@ export const sendOtpSms = async ({ phone10, otp }) => {
       throw error;
     }
 
+    const msgId = String(data?.id || '').trim();
+    let finalState = String(data?.state || 'Pending');
+
+    // Brief status check (3s) to catch immediate SIM failures or confirm instant dispatch;
+    // keep Pending messages queued so phones on slower/polling sync still deliver normally.
+    if (msgId && finalState === 'Pending') {
+      for (let poll = 0; poll < 2; poll += 1) {
+        await delayMs(1500);
+        const statusRes = await fetch(
+          `https://api.sms-gate.app/3rdparty/v1/messages/${encodeURIComponent(msgId)}`,
+          { method: 'GET', headers: { Authorization: `Basic ${basicAuth}` }, signal: AbortSignal.timeout(5000) }
+        ).catch(() => null);
+        if (!statusRes || !statusRes.ok) continue;
+        const statusData = await statusRes.json().catch(() => null);
+        if (!statusData) continue;
+
+        finalState = String(statusData.state || finalState);
+        const recipientErr = statusData?.recipients?.[0]?.error;
+        if (finalState === 'Failed') {
+          console.error('[SMS_OTP_SMSGATE_FAILED]', msgId, statusData);
+          const error = new Error(
+            `SMS delivery failed on gateway SIM${recipientErr ? `: ${recipientErr}` : '.'}`
+          );
+          error.statusCode = 502;
+          throw error;
+        }
+        if (finalState === 'Processed' || finalState === 'Sent' || finalState === 'Delivered') {
+          return {
+            provider: 'sms-gate',
+            sessionId: msgId,
+            deliveryState: finalState,
+          };
+        }
+      }
+    }
+
     return {
       provider: 'sms-gate',
-      sessionId: String(data?.id || ''),
+      sessionId: msgId,
+      deliveryState: finalState,
     };
   }
 
@@ -51,6 +92,7 @@ export const sendOtpSms = async ({ phone10, otp }) => {
     const traccarToken = String(process.env.TRACCAR_SMS_TOKEN || '').trim();
     const response = await fetch(traccarUrl, {
       method: 'POST',
+      signal: AbortSignal.timeout(8000),
       headers: {
         ...(traccarToken ? { Authorization: traccarToken } : {}),
         'Content-Type': 'application/json',
@@ -80,6 +122,7 @@ export const sendOtpSms = async ({ phone10, otp }) => {
   if (fast2smsKey) {
     const response = await fetch('https://www.fast2sms.com/dev/bulkV2', {
       method: 'POST',
+      signal: AbortSignal.timeout(8000),
       headers: {
         authorization: fast2smsKey,
         'Content-Type': 'application/json',
@@ -119,7 +162,7 @@ export const sendOtpSms = async ({ phone10, otp }) => {
   }
 
   const url = `https://2factor.in/API/V1/${encodeURIComponent(twoFactorKey)}/SMS/${encodeURIComponent(`+91${phone10}`)}/${encodeURIComponent(otp)}`;
-  const response = await fetch(url, { method: 'GET' });
+  const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(8000) });
   const data = await response.json().catch(() => null);
 
   if (!response.ok || String(data?.Status || '').toLowerCase() !== 'success') {

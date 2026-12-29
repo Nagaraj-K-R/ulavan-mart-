@@ -4,6 +4,7 @@ import * as userRepository from '../repositories/user.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
+import * as buyerRepository from '../repositories/buyer.repository.js';
 import { supabase } from '../config/supabase.js';
 import * as autoBotService from './autoBot.service.js';
 
@@ -557,13 +558,32 @@ export const getPublicMarketplaceProductsService = async (query = {}) => {
   };
 };
 
-export const getPublicMarketplaceProductByIdService = async (productId) => {
-  const product = await productRepository.findPublicById(productId);
-  if (!product) {
+export const getPublicMarketplaceProductByIdService = async (productId, viewer = null) => {
+  const baseProduct = await productRepository.findPublicById(productId, { includeSellerContact: false });
+  if (!baseProduct) {
     const error = new Error('Approved marketplace product not found.');
     error.statusCode = 404;
     throw error;
   }
+
+  let canSeeSellerContact = false;
+  if (viewer?.id) {
+    const isAdmin = Boolean(
+      viewer.isAdmin === true ||
+      ['ADMINISTRATOR', 'ADMIN', 'SUPER_ADMIN'].includes(String(viewer.role || '').toUpperCase())
+    );
+    if (isAdmin || viewer.id === baseProduct.sellerId) {
+      canSeeSellerContact = true;
+    } else {
+      const unlocked = await buyerRepository.hasBuyerUnlockedSeller(viewer.id, baseProduct.sellerId).catch(() => false);
+      canSeeSellerContact = Boolean(unlocked);
+    }
+  }
+
+  const product = canSeeSellerContact
+    ? await productRepository.findPublicById(productId, { includeSellerContact: true })
+    : baseProduct;
+
   return {
     success: true,
     product,

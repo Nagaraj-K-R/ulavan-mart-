@@ -33,22 +33,24 @@ const getActiveLocalIp = () => {
   return 'localhost';
 };
 
-// 1. Universal CORS Configuration (Accepts ANY Origin & ANY IP)
-app.use(cors(corsOptions));
+// Hide Express signature header
+app.disable('x-powered-by');
 
-// 2. Preflight & Wildcard Origin Handler
+// 1. Baseline HTTP Security Headers (H-05)
 app.use((req, res, next) => {
-  const requestOrigin = req.headers.origin || '*';
-  res.header('Access-Control-Allow-Origin', requestOrigin);
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, x-seller-id, x-user-id, Cache-Control');
-  res.header('Access-Control-Allow-Credentials', 'true');
-
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(200);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   next();
 });
+
+// 2. Strict CORS Configuration governed by corsOptions (H-01)
+app.use(cors(corsOptions));
 
 // 3. Body Parsers
 app.use(express.json({
@@ -61,8 +63,15 @@ app.use(express.urlencoded({ extended: true }));
 // 4. Request Logger
 app.use(requestLogger);
 
-// 5. Server Health Check
+// 5. Server Health Check (minimal info in production — L-01)
 app.get('/', (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.json({
+      status: 'ONLINE',
+      service: 'Ulavan Santhai API',
+      time: new Date().toISOString(),
+    });
+  }
   const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
   const activeIp = getActiveLocalIp();
 

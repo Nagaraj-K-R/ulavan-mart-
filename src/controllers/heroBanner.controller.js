@@ -25,21 +25,41 @@ const ALLOWED_BANNER_MIMES = new Set([
   'image/gif',
   'video/mp4',
   'video/webm',
-  'video/quicktime',
 ]);
+
+const ALLOWED_BANNER_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm']);
+
+const matchesBannerMagicBytes = (buf) => {
+  if (!buf || buf.length < 12) return false;
+  // JPEG
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // PNG
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  // GIF
+  const head4 = buf.subarray(0, 4).toString('ascii');
+  if (head4 === 'GIF8') return true;
+  // WEBP
+  if (head4 === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+  // MP4 ('ftyp' at bytes 4..8)
+  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') return true;
+  // WebM / Matroska (EBML header 1A 45 DF A3)
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return true;
+  return false;
+};
 
 // Use memory storage so banner media uploads directly to Supabase Storage (no local disk writes)
 export const bannerMediaUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 25 * 1024 * 1024, // 25 MB for images, GIFs, and videos
+    fileSize: 15 * 1024 * 1024, // 15 MB — aligned with Supabase bucket file_size_limit
   },
   fileFilter: (_req, file, cb) => {
     const mime = String(file.mimetype || '').toLowerCase();
-    if (ALLOWED_BANNER_MIMES.has(mime)) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (ALLOWED_BANNER_MIMES.has(mime) && ALLOWED_BANNER_EXTS.has(ext)) {
       cb(null, true);
     } else {
-      const err = new Error('Only JPG, PNG, WEBP, GIF, MP4, WEBM, or MOV files are allowed.');
+      const err = new Error('Only JPG, PNG, WEBP, GIF, MP4, or WEBM files are allowed.');
       err.statusCode = 400;
       cb(err, false);
     }
@@ -68,9 +88,14 @@ export const uploadBannerMedia = async (req, res, next) => {
         ? 'gif'
         : 'image';
 
-    const ext = path.extname(req.file.originalname || '').toLowerCase() || '.bin';
-    const safeExt = ext.replace(/[^a-z0-9.]/g, '') || '.bin';
-    const fileName = `banner_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`;
+    const ext = path.extname(req.file.originalname || '').toLowerCase();
+    if (!ALLOWED_BANNER_EXTS.has(ext)) {
+      return res.status(400).json({ success: false, message: 'Unsupported banner media file extension.' });
+    }
+    if (!matchesBannerMagicBytes(req.file.buffer)) {
+      return res.status(400).json({ success: false, message: 'Invalid media file contents.' });
+    }
+    const fileName = `banner_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
 
     await ensureBannerBucket();
 

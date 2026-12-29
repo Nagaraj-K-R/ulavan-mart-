@@ -219,7 +219,10 @@ export const getAdminAllProducts = async (req, res) => {
 
 export const getPublicMarketplaceProductById = async (req, res) => {
   try {
-    const result = await productService.getPublicMarketplaceProductByIdService(req.params.id);
+    const result = await productService.getPublicMarketplaceProductByIdService(
+      req.params.id,
+      req.user || null
+    );
     return res.status(200).json(result);
   } catch (err) {
     return res.status(err.statusCode || 500).json({
@@ -231,10 +234,15 @@ export const getPublicMarketplaceProductById = async (req, res) => {
 
 export const trackProductView = async (req, res) => {
   try {
-    const viewsCount = await productRepository.incrementProductViews(req.params.id);
+    const result = await productRepository.incrementProductViews(req.params.id, {
+      userId: req.user?.id || null,
+      ip: req.headers['x-forwarded-for'] || req.ip || req.socket?.remoteAddress || '',
+      userAgent: req.headers['user-agent'] || '',
+    });
     return res.status(200).json({
       success: true,
-      viewsCount,
+      viewsCount: result.viewsCount,
+      counted: result.counted,
     });
   } catch (err) {
     return res.status(500).json({
@@ -315,8 +323,25 @@ export const uploadReviewImage = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'No review image provided.' });
     }
-    const ext = path.extname(req.file.originalname || '').toLowerCase() || '.jpg';
-    const safeExt = ext.replace(/[^a-z0-9.]/g, '') || '.jpg';
+    const allowedExts = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+    const rawExt = path.extname(req.file.originalname || '').toLowerCase();
+    const safeExt = allowedExts.has(rawExt) ? rawExt : '';
+    if (!safeExt) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only JPG, JPEG, PNG, and WEBP review images are allowed.',
+      });
+    }
+    const buf = req.file.buffer;
+    const isJpeg = buf && buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    const isPng = buf && buf.length > 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    const isWebp = buf && buf.length > 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (!isJpeg && !isPng && !isWebp) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid image file contents. Please upload a real JPG, PNG, or WEBP image.',
+      });
+    }
     const fileName = `rev_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`;
 
     const { data: bucket } = await supabase.storage.getBucket('review_images');
@@ -350,7 +375,10 @@ export const submitProductReview = async (req, res) => {
     const authUser = assertAuthenticated(req);
     const rating = Number(req.body?.rating);
     const comment = String(req.body?.comment || '').trim();
-    const images = Array.isArray(req.body?.images) ? req.body.images : [];
+    const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
+    const images = rawImages
+      .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
+      .slice(0, 5);
     if (!rating || rating < 1 || rating > 5) {
       return res.status(400).json({ success: false, message: 'Please select a star rating between 1 and 5.' });
     }

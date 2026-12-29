@@ -1,5 +1,6 @@
 import * as adminService from '../services/admin.service.js';
 import * as autoBotService from '../services/autoBot.service.js';
+import * as enquiryRepository from '../repositories/enquiry.repository.js';
 
 /**
  * Controller: Admin Login
@@ -134,6 +135,32 @@ export const resolveSellerCategoryRequest = async (req, res) => {
     return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message || 'Failed to process custom classification request.',
+    });
+  }
+};
+
+export const approveSellerCategoryUnlockRequest = async (req, res) => {
+  try {
+    const { id, requestId } = req.params;
+    const result = await adminService.approveSellerCategoryUnlockRequestService(
+      id,
+      requestId,
+      req.body || {},
+      req.user || null
+    );
+    return res.status(200).json({
+      success: true,
+      message:
+        result.decision === 'APPROVED'
+          ? `Approved! Seller can now pay to unlock "${result.categoryRequest?.resolvedCategoryName || result.categoryRequest?.requestedName}".`
+          : 'Category unlock request rejected.',
+      data: result,
+    });
+  } catch (err) {
+    console.error('[ADMIN APPROVE CATEGORY UNLOCK ERROR]', err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to update category unlock approval.',
     });
   }
 };
@@ -354,6 +381,27 @@ export const createAdminAuditLog = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: err.message || 'Failed to persist audit log.',
+    });
+  }
+};
+
+/**
+ * Controller: Read-only Admin Chat Logs / Enquiries Inspector
+ * @route GET /api/v1/admin/enquiries
+ */
+export const getAllEnquiries = async (req, res) => {
+  try {
+    const data = await enquiryRepository.findAllForAdmin();
+    return res.status(200).json({
+      success: true,
+      count: data.length,
+      data,
+    });
+  } catch (err) {
+    console.error('[ADMIN ENQUIRIES ERROR]', err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || 'Failed to fetch enquiries.',
     });
   }
 };

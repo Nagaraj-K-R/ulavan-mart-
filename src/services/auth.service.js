@@ -32,6 +32,14 @@ export const hashOtp = (rawOtp) => {
   return crypto.createHash('sha256').update(String(rawOtp).trim()).digest('hex');
 };
 
+const safeOtpHashEquals = (expectedHash, candidateHash) => {
+  if (typeof expectedHash !== 'string' || typeof candidateHash !== 'string') return false;
+  const a = Buffer.from(expectedHash, 'hex');
+  const b = Buffer.from(candidateHash, 'hex');
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+};
+
 /**
  * Generates a cryptographically secure 6-digit random numeric code (100000 - 999999)
  * @returns {string} 6-digit OTP string
@@ -356,9 +364,9 @@ export const verifyEmailOtpService = async ({ email, otp, code } = {}) => {
     throw error;
   }
 
-  // 3. Strict cryptographic SHA-256 hash comparison against database record
+  // 3. Constant-time cryptographic SHA-256 hash comparison against database record
   const hashedInput = hashOtp(cleanOtp);
-  const isMatch = activeOtp.otpHash === hashedInput;
+  const isMatch = safeOtpHashEquals(activeOtp.otpHash, hashedInput);
 
   if (!isMatch) {
     const nextAttempts = (activeOtp.verificationAttempts || 0) + 1;
@@ -699,7 +707,7 @@ const validateOtpChallenge = async (activeOtp, cleanOtp) => {
   }
 
   const hashedInput = hashOtp(cleanOtp);
-  if (activeOtp.otpHash !== hashedInput) {
+  if (!safeOtpHashEquals(activeOtp.otpHash, hashedInput)) {
     const nextAttempts = (activeOtp.verificationAttempts || 0) + 1;
     await otpRepository.updateVerificationAttempt(activeOtp.id, nextAttempts);
 

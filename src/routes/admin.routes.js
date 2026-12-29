@@ -10,6 +10,7 @@ import {
   getAllSellers,
   updateSeller,
   resolveSellerCategoryRequest,
+  approveSellerCategoryUnlockRequest,
   resolveBuyerCategoryRequest,
   getAllPayments,
   getAdminSettings,
@@ -17,8 +18,9 @@ import {
   runAdminAutoBot,
   getAdminPlans,
   updateAdminPlan,
+  getAllEnquiries,
 } from '../controllers/admin.controller.js';
-import { getUserDocuments } from '../controllers/document.controller.js';
+import { getUserDocuments, viewDocument } from '../controllers/document.controller.js';
 import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
 import { verifyAdmin } from '../middleware/auth.middleware.js';
 import { upload } from '../middleware/upload.middleware.js';
@@ -78,6 +80,10 @@ router.put('/sellers/:id', updateSeller);
 // Endpoint: POST /api/v1/admin/sellers/:id/category-request/resolve
 router.post('/sellers/:id/category-request/resolve', resolveSellerCategoryRequest);
 
+// Route: Final Approval/Rejection for Seller Category Unlock Request (unlocks payment)
+// Endpoint: POST /api/v1/admin/sellers/:id/category-unlock/:requestId/approve
+router.post('/sellers/:id/category-unlock/:requestId/approve', approveSellerCategoryUnlockRequest);
+
 // Route: Resolve Custom "Other" Classification Request for Buyer
 // Endpoint: POST /api/v1/admin/buyers/:id/category-request/resolve
 router.post('/buyers/:id/category-request/resolve', resolveBuyerCategoryRequest);
@@ -86,8 +92,15 @@ router.post('/buyers/:id/category-request/resolve', resolveBuyerCategoryRequest)
 // Endpoints: GET /api/v1/admin/sellers/:userId/documents & GET /api/admin/sellers/:userId/documents
 router.get('/sellers/:userId/documents', getUserDocuments);
 
+// Route: Admin-scoped document stream preview (eliminates Referer-based token switching — H-04)
+// Endpoint: GET /api/v1/admin/documents/:id/view
+router.get('/documents/:id/view', viewDocument);
+
 // Route: Get All Payments / Transactions for Admin Portal
 router.get('/payments', getAllPayments);
+
+// Route: Read-only Chat Logs & Enquiries Audit (strictly verifyAdmin protected)
+router.get('/enquiries', getAllEnquiries);
 
 // Route: Platform Governance Settings & Unattended Auto-Approval Bot
 router.get('/settings', getAdminSettings);
