@@ -4178,9 +4178,30 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
       nav();
       var uObj = (S.userProfile && S.userProfile.user) || {};
       var pObj = (S.userProfile && S.userProfile.profile) || {};
-      var bType = pObj.buyerType || "Individual";
-      var bTypes = ["Individual", "Business", "Manufacturer", "Reseller", "Other"];
-      if (bTypes.indexOf(bType) < 0) bTypes.unshift(bType);
+      var pCatDetails = (pObj.categoryDetails && typeof pObj.categoryDetails === "object") ? pObj.categoryDetails : {};
+      var bType = String(pObj.buyerType || pCatDetails.buyerCategoryName || "").trim();
+      var bTypes = [];
+      var addOwnedBuyerType = function (val) {
+        if (!val) return;
+        if (Array.isArray(val)) { val.forEach(addOwnedBuyerType); return; }
+        String(val).split(",").forEach(function (part) {
+          var clean = String(part || "").trim();
+          if (!clean) return;
+          var exists = bTypes.some(function (x) { return x.toLowerCase() === clean.toLowerCase(); });
+          if (!exists) bTypes.push(clean);
+        });
+      };
+      // Show ONLY the classification(s) this buyer has selected/unlocked (never all DB categories)
+      addOwnedBuyerType(bType);
+      addOwnedBuyerType(pObj.buyerTypes);
+      addOwnedBuyerType(pObj.unlockedCategories);
+      addOwnedBuyerType(pCatDetails.buyerTypes);
+      addOwnedBuyerType(pCatDetails.unlockedCategories);
+      addOwnedBuyerType(uObj.buyerTypes);
+      addOwnedBuyerType(uObj.unlockedCategories);
+      if (bTypes.length === 0) bTypes = ["Individual"];
+      if (!bType) bType = bTypes[0];
+      var isSingleLockedClass = bTypes.length <= 1;
       var displayName = pObj.businessName || uObj.name || "Buyer Account";
       var initials = String(displayName).trim().split(/\s+/).slice(0, 2).map(function (w) { return w[0] || ""; }).join("").toUpperCase() || "B";
       var usedSlots = sellersUsed().size;
@@ -4210,7 +4231,11 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
               '<h3 style="margin:0 0 14px;color:#0B311E;font-size:18px;font-weight:800">Profile &amp; Business Details</h3>' +
               '<div class=f2>' +
                 '<div><label>Buyer / business name</label><input id=bp_bname value="' + esc(pObj.businessName || uObj.name || "") + '"></div>' +
-                '<div><label>Buyer classification</label><select id=bp_type>' + bTypes.map(function (o) { return '<option ' + (o === bType ? 'selected' : '') + '>' + esc(o) + '</option>'; }).join("") + '</select></div>' +
+                '<div><label>Buyer classification</label>' +
+                  (isSingleLockedClass
+                    ? '<input id=bp_type value="' + esc(bType) + '" readonly>'
+                    : '<select id=bp_type>' + bTypes.map(function (o) { return '<option ' + (o === bType ? 'selected' : '') + '>' + esc(o) + '</option>'; }).join("") + '</select>') +
+                '</div>' +
                 '<div><label>Email</label><input value="' + esc(uObj.email || "") + '" readonly></div>' +
                 '<div><label>Mobile</label><input value="' + esc(uObj.mobile || "") + '" readonly></div>' +
                 '<div><label>State</label><input id=bp_state value="' + esc(pObj.state || "") + '"></div>' +
@@ -4218,7 +4243,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
                 '<div><label>PIN code</label><input id=bp_pin value="' + esc(pObj.pinCode || "") + '"></div>' +
                 '<div><label>GSTIN (business only)</label><input id=bp_gst value="' + esc(pObj.gstin || "") + '" placeholder="33XXXXX0000X1Z5"></div>' +
               '</div>' +
-              '<p class=mt style="margin-top:12px">Your classification personalises recommendations. It does not restrict any category.</p>' +
+              '<p class=mt style="margin-top:12px">Only your registered / approved buyer classification is shown here.</p>' +
               '<button class="btn-primary-green" style="margin-top:8px" onclick="saveBuyerProfileForm()">Save Profile Changes →</button>' +
             '</div>' +
             '<div style="display:flex;flex-direction:column;gap:16px">' +
