@@ -5150,10 +5150,9 @@ body:has(.cw.solo) #v>.pbk {
     font-weight: 800 !important;
   }
 
-  /* Prominent Enquiry CTA inside product info on mobile */
+  /* Duplicate mobile 'Send enquiry' row hidden — use 'Seller · Connect & Chat' & 'Contact Seller' buttons */
   .m-enq-row {
-    display: block !important;
-    margin: 14px 0 18px !important;
+    display: none !important;
   }
 
   .m-enq-row .cta {
@@ -13834,5 +13833,147 @@ footer .in {
 
   .pibi-saved-loc-wrap {
     display: none !important;
+  }
+}
+
+/* Mobile WhatsApp-style clean Buyer Enquiries Chat (fixes squeezed 320px bubbles & wrapped names/times) */
+@media (max-width: 640px) {
+  .pibi-enq-wrap.mob-chat-open .pibi-enq-prod-card {
+    padding: 10px !important;
+    gap: 10px !important;
+    align-items: center !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-enq-prod-thumb {
+    width: 50px !important;
+    height: 50px !important;
+    border-radius: 10px !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-enq-prod-cat {
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-enq-prod-upd {
+    font-size: 10.5px !important;
+    white-space: nowrap !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-enq-conv {
+    padding: 12px 10px !important;
+    gap: 10px !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-row {
+    width: 100% !important;
+    gap: 0 !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-row.me {
+    justify-content: flex-end !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-row.seller {
+    justify-content: flex-start !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-av {
+    display: none !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-col {
+    max-width: 88% !important;
+    min-width: 0 !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-col.me {
+    align-items: flex-end !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-col.seller {
+    align-items: flex-start !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-bubble-wrap {
+    gap: 4px !important;
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-bubble-wrap.me {
+    flex-direction: column-reverse !important;
+    align-items: flex-end !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-bubble-wrap.seller {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-card {
+    flex: none !important;
+    width: auto !important;
+    min-width: 120px !important;
+    max-width: 100% !important;
+    padding: 9px 12px !important;
+    border-radius: 14px !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-card.me {
+    border-bottom-right-radius: 4px !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-card.seller {
+    border-bottom-left-radius: 4px !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-card > div:first-child {
+    flex-wrap: nowrap !important;
+    gap: 10px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-card > div:first-child > span:first-child {
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-card > div:first-child > span:last-child {
+    font-size: 10px !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-card > div:last-child {
+    font-size: 12.5px !important;
+    line-height: 1.45 !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-actions {
+    opacity: 0.9 !important;
+    gap: 4px !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-msg-act-btn {
+    width: 24px !important;
+    height: 24px !important;
+    box-shadow: none !important;
+    background: #f6faf3 !important;
+    border-color: #dce8d2 !important;
+  }
+
+  .pibi-enq-wrap.mob-chat-open .pibi-react-popover {
+    max-width: 260px !important;
+    flex-wrap: wrap !important;
+    border-radius: 16px !important;
+    bottom: calc(100% + 6px) !important;
   }
 }

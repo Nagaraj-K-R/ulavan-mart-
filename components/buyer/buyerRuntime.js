@@ -1105,6 +1105,10 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var p = P.find(function (x) { return x[0] == pid; });
     if (!p) return;
 
+    // Remove duplicate mobile 'Send enquiry' row inside product details card
+    var dupMobileEnqRow = document.querySelector("#v .azc .m-enq-row");
+    if (dupMobileEnqRow) dupMobileEnqRow.remove();
+
     var cta = document.querySelector("#v .azbx .btn.pr.cta");
     if (cta && !cta.disabled) {
       var connected = Boolean(S.enqIdByProduct && S.enqIdByProduct[pid]);
