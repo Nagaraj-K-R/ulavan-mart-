@@ -374,6 +374,14 @@ export const addExtraBuyerSellerSlots = async ({
         : {};
     const prevTopups = Array.isArray(prevDetails.slotTopups) ? prevDetails.slotTopups : [];
 
+    // Idempotency guard: never credit the same paymentId twice
+    if (
+      paymentId &&
+      prevTopups.some((t) => t?.paymentId && String(t.paymentId) === String(paymentId))
+    ) {
+      return existing;
+    }
+
     const [updated] = await db
       .update(buyerProfiles)
       .set({
