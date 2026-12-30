@@ -15,8 +15,6 @@ export default function SellerSettingsPage() {
     isSaving,
     saveNotice,
     saveError,
-    handleProfileFieldChange,
-    handleToggleChannel,
     handlePreferenceChange,
     persistUpdates,
     handleLogout,
@@ -36,7 +34,7 @@ export default function SellerSettingsPage() {
                 Settings
               </h1>
               <p className="text-xs text-[#D1E8D7]">
-                Password security, buyer access &amp; notifications
+                Password security, privacy &amp; account support
               </p>
             </div>
           </div>
@@ -51,28 +49,33 @@ export default function SellerSettingsPage() {
         </div>
       </div>
 
-      {/* Equal-Height 2-Column Settings Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-        <AccountSecurityCard />
+      {/* Balanced 12-Column Settings Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:col-span-7">
+          <AccountSecurityCard />
+        </div>
 
-        <BuyerRoleAndChannelsCard
-          useAsBuyerToo={profile.useAsBuyerToo}
-          onToggleBuyerRole={(checked) =>
-            handleProfileFieldChange("useAsBuyerToo", checked)
-          }
-          notificationChannels={profile.notificationChannels}
-          onToggleChannel={handleToggleChannel}
-          preferences={profile.preferences}
-          onPreferenceChange={handlePreferenceChange}
-          onSavePreferences={() => persistUpdates("settings")}
-          isSavingPreferences={isSaving}
-          preferencesNotice={saveNotice}
-          preferencesError={saveError}
-        />
+        <div className="lg:col-span-5 space-y-4">
+          <BuyerRoleAndChannelsCard
+            preferences={profile.preferences}
+            onPreferenceChange={(key, val) => {
+              handlePreferenceChange(key, val);
+              persistUpdates("settings", {
+                ...profile,
+                preferences: {
+                  ...profile.preferences,
+                  [key]: val,
+                },
+              });
+            }}
+            isSavingPreferences={isSaving}
+            preferencesNotice={saveNotice}
+            preferencesError={saveError}
+          />
+
+          <SettingsFooterBar onLogout={handleLogout} />
+        </div>
       </div>
-
-      {/* Compact Bottom Support & Sign Out Strip */}
-      <SettingsFooterBar onLogout={handleLogout} />
     </div>
   );
 }

@@ -11,7 +11,7 @@ import {
   FileText,
   Phone,
   SlidersHorizontal,
-  Save,
+  Shield,
 } from "lucide-react";
 
 function SwitchRow({ icon: Icon, label, description, checked, onChange }) {
@@ -54,106 +54,100 @@ function SwitchRow({ icon: Icon, label, description, checked, onChange }) {
 
 export function SettingsFooterBar({ onLogout }) {
   return (
-    <div className="bg-white border border-[#DDE7CE] rounded-2xl px-4 py-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-      <div className="flex flex-wrap items-center gap-2 text-[#4E6D45]">
-        <Link
-          href="/buyer/help"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F7EC] hover:bg-[#ECF9C4] text-[#0B3C26] font-semibold transition-colors"
-        >
-          <HelpCircle className="w-3.5 h-3.5 text-[#2D8A3E]" />
-          <span>Help &amp; FAQs</span>
-        </Link>
-        <Link
-          href="/buyer/terms"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F7EC] hover:bg-[#ECF9C4] text-[#0B3C26] font-semibold transition-colors"
-        >
-          <FileText className="w-3.5 h-3.5 text-[#2D8A3E]" />
-          <span>Terms &amp; Conditions</span>
-        </Link>
+    <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 min-w-0">
+      <div className="flex items-center gap-2 pb-2.5 border-b border-[#E7EEDB]">
+        <span className="w-7 h-7 rounded-lg bg-[#ECF9C4] text-[#0B3C26] flex items-center justify-center shrink-0">
+          <Shield className="w-3.5 h-3.5 stroke-[2.2]" />
+        </span>
+        <h2 className="text-sm font-extrabold text-[#0B3C26]">
+          Support &amp; account
+        </h2>
       </div>
 
-      <button
-        type="button"
-        onClick={onLogout}
-        className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#FDF2F2] hover:bg-[#FDE2E2] border border-[#F8C8C2] font-bold text-[#C53030] transition-colors cursor-pointer"
-      >
-        <LogOut className="w-3.5 h-3.5" />
-        <span>Log out</span>
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-[#4E6D45]">
+          <Link
+            href="/buyer/help"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F7EC] hover:bg-[#ECF9C4] text-[#0B3C26] font-semibold transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-[#2D8A3E]" />
+            <span>Help &amp; FAQs</span>
+          </Link>
+          <Link
+            href="/buyer/terms"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F7EC] hover:bg-[#ECF9C4] text-[#0B3C26] font-semibold transition-colors"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#2D8A3E]" />
+            <span>Terms &amp; Conditions</span>
+          </Link>
+        </div>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#FDF2F2] hover:bg-[#FDE2E2] border border-[#F8C8C2] font-bold text-[#C53030] transition-colors cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Log out</span>
+        </button>
+      </div>
     </div>
   );
 }
 
 export default function BuyerRoleAndChannelsCard({
-  useAsBuyerToo = false,
-  onToggleBuyerRole,
-  notificationChannels = {},
-  onToggleChannel,
   preferences = {},
   onPreferenceChange,
-  onSavePreferences,
   isSavingPreferences = false,
   preferencesNotice = "",
   preferencesError = "",
 }) {
   return (
-    <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5 h-full flex flex-col justify-between min-w-0">
-      <div className="space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E7EEDB]">
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg bg-[#ECF9C4] text-[#0B3C26] flex items-center justify-center shrink-0">
-              <SlidersHorizontal className="w-3.5 h-3.5 stroke-[2.2]" />
-            </span>
-            <h2 className="text-sm font-extrabold text-[#0B3C26]">
-              Preferences &amp; notifications
-            </h2>
-          </div>
-
-          <Link
-            href="/get-started"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F5F7EC] hover:bg-[#ECF9C4] border border-[#DDE7CE] text-[11px] font-bold text-[#0B3C26] transition-colors"
-          >
-            <ArrowRightLeft className="w-3 h-3 text-[#2D8A3E]" />
-            <span>Switch role</span>
-          </Link>
+    <div className="bg-white border border-[#DDE7CE] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E7EEDB]">
+        <div className="flex items-center gap-2">
+          <span className="w-7 h-7 rounded-lg bg-[#ECF9C4] text-[#0B3C26] flex items-center justify-center shrink-0">
+            <SlidersHorizontal className="w-3.5 h-3.5 stroke-[2.2]" />
+          </span>
+          <h2 className="text-sm font-extrabold text-[#0B3C26]">
+            Preferences &amp; notifications
+          </h2>
         </div>
 
-        <div className="divide-y divide-[#E7EEDB]">
-          <SwitchRow
-            icon={Phone}
-            label="Show phone number to verified buyers"
-            description="Display contact number on product enquiries"
-            checked={preferences?.showPhoneToBuyers !== false}
-            onChange={(val) => onPreferenceChange?.("showPhoneToBuyers", val)}
-          />
-        </div>
-
-        {preferencesError && (
-          <div className="flex items-start gap-2 text-xs text-[#B92C2C] font-semibold bg-[#FDF2F2] border border-[#F8C8C2] p-2.5 rounded-xl">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{preferencesError}</span>
-          </div>
-        )}
-
-        {preferencesNotice && (
-          <div className="flex items-start gap-2 text-xs text-[#0B3C26] font-semibold bg-[#ECF9C4] border border-[#C5E37A] p-2.5 rounded-xl">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#2D8A3E]" />
-            <span>{preferencesNotice}</span>
-          </div>
-        )}
+        <Link
+          href="/get-started"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F5F7EC] hover:bg-[#ECF9C4] border border-[#DDE7CE] text-[11px] font-bold text-[#0B3C26] transition-colors"
+        >
+          <ArrowRightLeft className="w-3 h-3 text-[#2D8A3E]" />
+          <span>Switch role</span>
+        </Link>
       </div>
 
-      {onSavePreferences && (
-        <div className="flex justify-end pt-1">
-          <button
-            type="button"
-            onClick={onSavePreferences}
-            disabled={isSavingPreferences}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#C5F340] hover:bg-[#d3fc59] text-[#0B3C26] text-xs font-extrabold rounded-xl transition-all shadow-xs cursor-pointer disabled:opacity-60"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>{isSavingPreferences ? "Saving..." : "Save settings"}</span>
-          </button>
+      <SwitchRow
+        icon={Phone}
+        label="Show phone number to verified buyers"
+        description="Display contact number on product enquiries"
+        checked={preferences?.showPhoneToBuyers !== false}
+        onChange={(val) => onPreferenceChange?.("showPhoneToBuyers", val)}
+      />
+
+      {isSavingPreferences && (
+        <div className="text-[11px] font-semibold text-[#54754B]">
+          Saving preference...
+        </div>
+      )}
+
+      {preferencesError && (
+        <div className="flex items-start gap-2 text-xs text-[#B92C2C] font-semibold bg-[#FDF2F2] border border-[#F8C8C2] p-2.5 rounded-xl">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{preferencesError}</span>
+        </div>
+      )}
+
+      {preferencesNotice && (
+        <div className="flex items-start gap-2 text-xs text-[#0B3C26] font-semibold bg-[#ECF9C4] border border-[#C5E37A] p-2.5 rounded-xl">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#2D8A3E]" />
+          <span>{preferencesNotice}</span>
         </div>
       )}
     </div>
