@@ -453,7 +453,7 @@ export default function BuyerHeader({
                 {userName || 'Buyer Account'}
               </Text>
               <Text style={styles.profileMenuSub}>
-                {sellersUsedCount} of {slotsLimit} sellers used
+                {Math.max(0, slotsLimit - sellersUsedCount)} of {slotsLimit} left · {sellersUsedCount} used
               </Text>
             </View>
 

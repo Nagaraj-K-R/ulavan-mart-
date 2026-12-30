@@ -1118,6 +1118,7 @@ export function normalizeSellerProduct(p) {
     description: p.description || '',
     category: p.category,
     subcategory: p.subcategory || '',
+    price: Number(p.price ?? 0) || 0,
     origin: originStr,
     originLocation: p.originLocation || {},
     moq: moqStr,

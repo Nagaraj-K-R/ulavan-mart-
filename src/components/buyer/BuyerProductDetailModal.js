@@ -877,7 +877,7 @@ export default function BuyerProductDetailModal({
               <View style={styles.slotCardTopRow}>
                 <Text style={styles.slotCardTitle}>Seller slots</Text>
                 <Text style={styles.slotCardCount}>
-                  {Math.max(0, slotsLimit - sellersUsedCount)} of {slotsLimit} left
+                  {Math.max(0, slotsLimit - sellersUsedCount)} of {slotsLimit} left · {sellersUsedCount} used
                 </Text>
               </View>
               <Text style={styles.slotCardSub}>

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -11,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { fetchProductReviews } from '../../services/sellerPortalApi';
+import { fetchProductReviews, resolveMediaUrl } from '../../services/sellerPortalApi';
 import { getSessionCache } from '../../services/authService';
 import {
   SELLER_CREAM,
@@ -65,6 +66,9 @@ export default function SellerProductsView({
   const [sortBy, setSortBy] = useState('Latest First');
   const [pickerType, setPickerType] = useState(null); // 'category' | 'status' | 'sort' | 'availability'
   const [viewProduct, setViewProduct] = useState(null);
+  const [activeViewImgIdx, setActiveViewImgIdx] = useState(0);
+  const [previewCertDoc, setPreviewCertDoc] = useState(null);
+  const [showAllViewReviews, setShowAllViewReviews] = useState(false);
   const [viewReviewsData, setViewReviewsData] = useState({
     loading: false,
     averageRating: 0,
@@ -73,6 +77,9 @@ export default function SellerProductsView({
   });
 
   useEffect(() => {
+    setActiveViewImgIdx(0);
+    setPreviewCertDoc(null);
+    setShowAllViewReviews(false);
     if (!viewProduct?.id) {
       setViewReviewsData({ loading: false, averageRating: 0, totalCount: 0, reviews: [] });
       return;
@@ -784,86 +791,122 @@ export default function SellerProductsView({
               showsVerticalScrollIndicator={false}
               contentContainerStyle={s.pvScrollContent}
             >
-              {/* Card 1: Hero Image (img2) */}
-              <View style={s.pvCard}>
-                <View style={s.pvHeroImgWrap}>
-                  {viewProduct?.image ? (
-                    <Image
-                      source={{ uri: viewProduct.image }}
-                      style={s.pvHeroImg}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <SellerIcon name="box" color="#24583B" size={44} />
-                  )}
-                </View>
-              </View>
-
-              {/* Card 2: Title, Pills, MOQ, Description, Status (img2) */}
-              <View style={s.pvCard}>
-                <Text style={s.pvTitle}>{viewProduct?.name}</Text>
-
-                <View style={s.pvPillsCol}>
-                  <View style={s.pvPillGreen}>
-                    <Text style={s.pvPillGreenText}>
-                      {viewProduct?.listingStatus || 'Draft'}
-                    </Text>
-                  </View>
-                  <View style={s.pvPillOutline}>
-                    <Text style={s.pvPillOutlineText}>
-                      🛡  {viewProduct?.category || 'Agricultural Produce'}
-                    </Text>
-                  </View>
-                  <View style={s.pvPillOutline}>
-                    <Text style={s.pvPillOutlineText}>
-                      🕒  {viewProduct?.availability || 'Available'}
-                    </Text>
-                  </View>
-                  <View style={[s.pvPillOutline, s.pvViewsPill]}>
-                    <SellerIcon name="eye" color="#2D8A3E" size={13} />
-                    <Text style={s.pvViewsPillText}>
-                      {(() => {
-                        const vc = Number(
-                          viewProduct?.viewsCount ??
-                            viewProduct?.views ??
-                            viewProduct?.raw?.viewsCount ??
-                            viewProduct?.raw?.views_count ??
-                            0
-                        ) || 0;
-                        return `${vc.toLocaleString('en-IN')} ${vc === 1 ? 'view' : 'views'}`;
-                      })()}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={s.pvMoqBox}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.pvMoqKicker}>MINIMUM ORDER QUANTITY (MOQ)</Text>
-                    <Text style={s.pvMoqVal}>{viewProduct?.moq || '—'}</Text>
-                  </View>
-                  <View style={s.pvMoqIconBox}>
-                    <SellerIcon name="box" color="#174B35" size={18} />
-                  </View>
-                </View>
-
-                <Text style={s.pvDescHeading}>Product Description</Text>
-                <Text style={s.pvDescBody}>
-                  {viewProduct?.description || 'No description provided.'}
-                </Text>
-
-                <View style={s.pvStatusLine}>
-                  <SellerIcon name="box" color="#4F9E1E" size={14} />
-                  <Text style={s.pvStatusLabel}>
-                    Status:{' '}
-                    <Text style={s.pvStatusBold}>
-                      {viewProduct?.listingStatus || 'Draft'}
-                    </Text>
-                  </Text>
-                </View>
-              </View>
-
-              {/* Card 3: Buyer Ratings & Reviews (img3 & img4) */}
               {(() => {
+                const raw = viewProduct?.raw || {};
+                const galleryImages = Array.isArray(raw.images)
+                  ? raw.images.map((i) => resolveMediaUrl(i?.url || i)).filter(Boolean)
+                  : Array.isArray(viewProduct?.images)
+                    ? viewProduct.images.map((i) => resolveMediaUrl(i?.url || i)).filter(Boolean)
+                    : [];
+                if (galleryImages.length === 0 && viewProduct?.image) {
+                  galleryImages.push(resolveMediaUrl(viewProduct.image));
+                }
+                const currentImg = galleryImages[activeViewImgIdx] || galleryImages[0] || '';
+                const moqUnit = raw.moq?.unit || viewProduct?.moqData?.unit || 'kg';
+                const moqQty = raw.moq?.quantity ?? viewProduct?.moqData?.quantity ?? '';
+                const moqDisplay = moqQty ? `${moqQty} ${moqUnit}` : viewProduct?.moq || '';
+                const numericPrice = Number(raw.price ?? viewProduct?.price ?? 0);
+                const hasPrice = Number.isFinite(numericPrice) && numericPrice > 0;
+                const viewsCount = Number(
+                  raw.viewsCount ??
+                    raw.views_count ??
+                    viewProduct?.viewsCount ??
+                    viewProduct?.views ??
+                    0
+                ) || 0;
+                const descriptionText =
+                  raw.description ||
+                  viewProduct?.description ||
+                  raw.shortDescription ||
+                  raw.summary ||
+                  '';
+                const rawCerts = Array.isArray(raw.certifications)
+                  ? raw.certifications
+                  : Array.isArray(viewProduct?.certifications)
+                    ? viewProduct.certifications
+                    : [];
+                const certList = rawCerts.filter(
+                  (c) =>
+                    c &&
+                    (typeof c === 'string' ||
+                      c.name ||
+                      c.certificationName ||
+                      c.number ||
+                      c.certificationNumber ||
+                      c.authority ||
+                      c.issuingAuthority ||
+                      c.documentUrl ||
+                      c.url ||
+                      c.documentName)
+                );
+                const placeOfOrigin =
+                  raw.originLocation?.placeOfOrigin ||
+                  viewProduct?.originLocation?.placeOfOrigin ||
+                  (viewProduct?.origin && viewProduct.origin !== 'India' ? viewProduct.origin : '');
+                const productionLocation =
+                  raw.originLocation?.productionLocation ||
+                  viewProduct?.originLocation?.productionLocation ||
+                  '';
+                const packagingText =
+                  raw.processing?.packagingDetails ||
+                  viewProduct?.processing?.packagingDetails ||
+                  raw.packaging?.details ||
+                  raw.packaging?.type ||
+                  '';
+                const rawSpecs = Array.isArray(raw.specifications)
+                  ? raw.specifications
+                  : Array.isArray(viewProduct?.specifications)
+                    ? viewProduct.specifications
+                    : [];
+                const specsText =
+                  rawSpecs.length > 0
+                    ? rawSpecs
+                        .filter((sp) => sp && (sp.name || sp.key) && (sp.value || sp.val))
+                        .map((sp) => `${sp.name || sp.key}: ${sp.value || sp.val}`)
+                        .join(', ')
+                    : typeof raw.specifications === 'string'
+                      ? raw.specifications
+                      : raw.processing?.specificationsText || '';
+                const dynamicEntries =
+                  raw.processing?.dynamicFields && typeof raw.processing.dynamicFields === 'object'
+                    ? Object.entries(raw.processing.dynamicFields).filter(([, v]) =>
+                        Boolean(String(v || '').trim())
+                      )
+                    : [];
+                const availLabel = raw.moq?.availability || viewProduct?.availability || 'Available';
+                const subcatLabel = raw.subcategory || viewProduct?.subcategory || '';
+                const prodTypeLabel = raw.productType || viewProduct?.productType || viewProduct?.type || '';
+                const varietyLabel = raw.variety || viewProduct?.variety || '';
+                const gradeLabel = raw.grade || raw.qualityGrade || viewProduct?.qualityGrade || '';
+                const sizeLabel = raw.size || viewProduct?.size || '';
+
+                const detailRows = [
+                  { label: 'Category', value: viewProduct?.category || raw.category || '—' },
+                  ...(subcatLabel ? [{ label: 'Subcategory', value: subcatLabel }] : []),
+                  ...(prodTypeLabel ? [{ label: 'Product Type', value: prodTypeLabel }] : []),
+                  ...(hasPrice
+                    ? [{ label: 'Price', value: `₹${numericPrice.toLocaleString('en-IN')} / ${moqUnit}` }]
+                    : []),
+                  ...(moqDisplay ? [{ label: 'Minimum Order (MOQ)', value: moqDisplay }] : []),
+                  ...(availLabel ? [{ label: 'Availability', value: availLabel }] : []),
+                  { label: 'Product Views', value: viewsCount.toLocaleString('en-IN') },
+                  ...(placeOfOrigin ? [{ label: 'Place of Origin', value: placeOfOrigin }] : []),
+                  ...(productionLocation ? [{ label: 'Production Location', value: productionLocation }] : []),
+                  ...(specsText ? [{ label: 'Specifications', value: specsText }] : []),
+                  ...(packagingText ? [{ label: 'Packaging Details', value: packagingText }] : []),
+                  ...(varietyLabel ? [{ label: 'Variety', value: varietyLabel }] : []),
+                  ...(gradeLabel ? [{ label: 'Quality Grade', value: gradeLabel }] : []),
+                  ...(sizeLabel ? [{ label: 'Size / Count', value: String(sizeLabel) }] : []),
+                  ...(raw.processing?.details ? [{ label: 'Processing Details', value: raw.processing.details }] : []),
+                  ...(raw.processing?.location ? [{ label: 'Processing Location', value: raw.processing.location }] : []),
+                  ...(raw.manufacturing?.details ? [{ label: 'Manufacturing Details', value: raw.manufacturing.details }] : []),
+                  ...(raw.manufacturing?.location ? [{ label: 'Manufacturing Location', value: raw.manufacturing.location }] : []),
+                  ...dynamicEntries.map(([k, v]) => ({
+                    label: String(k).replace(/_/g, ' '),
+                    value: String(v),
+                  })),
+                ];
+
                 const reviews = viewReviewsData.reviews || [];
                 const totalRatings = Math.max(
                   viewReviewsData.totalCount || 0,
@@ -879,153 +922,468 @@ export default function SellerProductsView({
                   if (sVal) counts[sVal] += 1;
                 });
                 const breakdown = [
-                  { star: 5, label: 'Very Good' },
-                  { star: 4, label: 'Good' },
-                  { star: 3, label: 'Ok-Ok' },
-                  { star: 2, label: 'Bad' },
-                  { star: 1, label: 'Very Bad' },
+                  { star: 5, label: 'Very Good', color: '#1C9C4B' },
+                  { star: 4, label: 'Good', color: '#1C9C4B' },
+                  { star: 3, label: 'Ok-Ok', color: '#F4B400' },
+                  { star: 2, label: 'Bad', color: '#F59E0B' },
+                  { star: 1, label: 'Very Bad', color: '#E07A16' },
                 ];
+                const visibleReviews = showAllViewReviews ? reviews : reviews.slice(0, 2);
+
                 return (
-                  <View style={s.pvCard}>
-                    <View style={s.pvRvHeadRow}>
-                      <Text style={s.pvSectionTitle}>Buyer Ratings &amp; Reviews</Text>
-                      <Text style={s.pvRvCountText}>
-                        {totalRatings} {totalRatings === 1 ? 'rating' : 'ratings'}
+                  <>
+                    {/* Card 1: Product Images + Thumbnails */}
+                    <View style={s.pvCard}>
+                      <View style={s.pvHeroImgWrap}>
+                        {currentImg ? (
+                          <Image
+                            source={{ uri: currentImg }}
+                            style={s.pvHeroImg}
+                            resizeMode="contain"
+                          />
+                        ) : (
+                          <SellerIcon name="box" color="#24583B" size={44} />
+                        )}
+                      </View>
+                      {galleryImages.length > 1 && (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={s.pvThumbsRow}
+                        >
+                          {galleryImages.map((imgUrl, idx) => (
+                            <TouchableOpacity
+                              key={`${imgUrl}-${idx}`}
+                              style={[
+                                s.pvThumbWrap,
+                                idx === activeViewImgIdx && s.pvThumbWrapActive,
+                              ]}
+                              onPress={() => setActiveViewImgIdx(idx)}
+                              activeOpacity={0.85}
+                            >
+                              <Image
+                                source={{ uri: imgUrl }}
+                                style={s.pvThumbImg}
+                                resizeMode="cover"
+                              />
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      )}
+                    </View>
+
+                    {/* Card 2: Title, Pills, Price, MOQ, Description, Certifications & Summary Strip */}
+                    <View style={s.pvCard}>
+                      <Text style={s.pvTitle}>{viewProduct?.name}</Text>
+
+                      <View style={s.pvPillsCol}>
+                        <View style={s.pvPillGreen}>
+                          <Text style={s.pvPillGreenText}>
+                            {viewProduct?.listingStatus || 'Draft'}
+                          </Text>
+                        </View>
+                        <View style={s.pvPillOutline}>
+                          <Text style={s.pvPillOutlineText}>
+                            🛡  {viewProduct?.category || 'Agricultural Produce'}
+                          </Text>
+                        </View>
+                        <View style={s.pvPillOutline}>
+                          <Text style={s.pvPillOutlineText}>
+                            🕒  {availLabel}
+                          </Text>
+                        </View>
+                        <View style={[s.pvPillOutline, s.pvViewsPill]}>
+                          <SellerIcon name="eye" color="#2D8A3E" size={13} />
+                          <Text style={s.pvViewsPillText}>
+                            {viewsCount.toLocaleString('en-IN')} {viewsCount === 1 ? 'view' : 'views'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {hasPrice && (
+                        <View style={s.pvMoqBox}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.pvMoqKicker}>SELLING PRICE</Text>
+                            <Text style={s.pvMoqVal}>
+                              ₹{numericPrice.toLocaleString('en-IN')}{' '}
+                              <Text style={s.pvPriceUnit}>/ {moqUnit}</Text>
+                            </Text>
+                          </View>
+                          <View style={s.pvPerUnitPill}>
+                            <Text style={s.pvPerUnitText}>Per {moqUnit}</Text>
+                          </View>
+                        </View>
+                      )}
+
+                      {!!moqDisplay && (
+                        <View style={s.pvMoqBox}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.pvMoqKicker}>MINIMUM ORDER QUANTITY (MOQ)</Text>
+                            <Text style={s.pvMoqVal}>{moqDisplay}</Text>
+                          </View>
+                          <View style={s.pvMoqIconBox}>
+                            <SellerIcon name="box" color="#174B35" size={18} />
+                          </View>
+                        </View>
+                      )}
+
+                      <Text style={s.pvDescHeading}>Product Description</Text>
+                      <Text style={s.pvDescBody}>
+                        {descriptionText || 'No description provided.'}
                       </Text>
+
+                      {/* Certifications & Uploaded Documents */}
+                      {certList.length > 0 && (
+                        <View style={s.pvCertSection}>
+                          <Text style={s.pvDescHeading}>
+                            Certifications &amp; Uploaded Documents
+                          </Text>
+                          <View style={{ gap: 10 }}>
+                            {certList.map((cert, idx) => {
+                              const isObj = typeof cert === 'object' && cert !== null;
+                              const label = isObj
+                                ? cert.name || cert.certificationName || 'Certificate'
+                                : String(cert);
+                              const certNum = isObj
+                                ? cert.number || cert.certificationNumber || ''
+                                : '';
+                              const certAuth = isObj
+                                ? cert.authority || cert.issuingAuthority || ''
+                                : '';
+                              const rawDocUrl = isObj
+                                ? cert.documentUrl || cert.url || ''
+                                : '';
+                              const docUrl = rawDocUrl ? resolveMediaUrl(rawDocUrl) : '';
+                              const docName = isObj
+                                ? cert.documentName ||
+                                  (rawDocUrl
+                                    ? decodeURIComponent(
+                                        String(rawDocUrl).split('/').pop().split('?')[0]
+                                      )
+                                    : 'Certificate Document')
+                                : '';
+                              const validFrom =
+                                isObj && cert.validFrom
+                                  ? String(cert.validFrom).slice(0, 10)
+                                  : '';
+                              const validUntil =
+                                isObj && cert.validUntil
+                                  ? String(cert.validUntil).slice(0, 10)
+                                  : '';
+                              const validityStr =
+                                validFrom || validUntil
+                                  ? `${validFrom || '—'} to ${validUntil || '—'}`
+                                  : '';
+                              return (
+                                <View key={`${label}-${idx}`} style={s.pvCertCard}>
+                                  <View style={s.pvCertTitleRow}>
+                                    <Text style={s.pvCertTitle}>
+                                      🛡  {label}
+                                      {certNum ? `  ·  #${certNum}` : ''}
+                                    </Text>
+                                  </View>
+                                  {(certAuth || validityStr) && (
+                                    <Text style={s.pvCertMeta}>
+                                      {certAuth ? `Issued by ${certAuth}` : ''}
+                                      {certAuth && validityStr ? ' · ' : ''}
+                                      {validityStr ? `Valid: ${validityStr}` : ''}
+                                    </Text>
+                                  )}
+                                  {!!docName && !docUrl && (
+                                    <Text style={s.pvCertMeta}>📄 {docName}</Text>
+                                  )}
+                                  {!!docUrl && (
+                                    <TouchableOpacity
+                                      style={s.pvViewDocBtn}
+                                      activeOpacity={0.85}
+                                      onPress={() =>
+                                        setPreviewCertDoc({
+                                          name: docName || label,
+                                          url: docUrl,
+                                        })
+                                      }
+                                    >
+                                      <SellerIcon name="eye" color="#D4F54A" size={14} />
+                                      <Text style={s.pvViewDocText}>View Document</Text>
+                                    </TouchableOpacity>
+                                  )}
+                                </View>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      )}
+
+                      {/* Bottom Summary Strip: Origin · Status · Views */}
+                      <View style={s.pvSummaryStrip}>
+                        {!!placeOfOrigin && (
+                          <View style={s.pvSummaryItem}>
+                            <SellerIcon name="pin" color="#4F9E1E" size={13} />
+                            <Text style={s.pvStatusLabel}>
+                              Origin: <Text style={s.pvStatusBold}>{placeOfOrigin}</Text>
+                            </Text>
+                          </View>
+                        )}
+                        <View style={s.pvSummaryItem}>
+                          <SellerIcon name="box" color="#4F9E1E" size={13} />
+                          <Text style={s.pvStatusLabel}>
+                            Status:{' '}
+                            <Text style={s.pvStatusBold}>
+                              {viewProduct?.listingStatus || 'Draft'}
+                            </Text>
+                          </Text>
+                        </View>
+                        <View style={s.pvSummaryItem}>
+                          <SellerIcon name="eye" color="#4F9E1E" size={13} />
+                          <Text style={s.pvStatusLabel}>
+                            Views:{' '}
+                            <Text style={s.pvStatusBold}>
+                              {viewsCount.toLocaleString('en-IN')}
+                            </Text>
+                          </Text>
+                        </View>
+                      </View>
                     </View>
 
-                    <View style={s.pvRvInnerBox}>
-                      <View style={s.pvRvScoreBanner}>
-                        <Text style={s.pvRvBigScore}>{avg} ★</Text>
-                        <Text style={s.pvRvBannerSub}>
-                          {totalRatings} {totalRatings === 1 ? 'rating' : 'ratings'}
-                        </Text>
-                        <Text style={s.pvRvBannerSub}>
-                          {reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}
-                        </Text>
+                    {/* Card 3: Buyer Ratings & Reviews */}
+                    <View style={s.pvCard}>
+                      <View style={s.pvRvHeadRow}>
+                        <Text style={s.pvSectionTitle}>Buyer Ratings &amp; Reviews</Text>
+                        {totalRatings > 0 && (
+                          <Text style={s.pvRvCountText}>
+                            {totalRatings} {totalRatings === 1 ? 'rating' : 'ratings'}
+                          </Text>
+                        )}
                       </View>
 
-                      <View style={s.pvRvBarsWrap}>
-                        {breakdown.map((row) => {
-                          const pct =
-                            reviews.length > 0
-                              ? Math.round((counts[row.star] / reviews.length) * 100)
-                              : 0;
-                          return (
-                            <View key={row.star} style={s.pvRvBarRow}>
-                              <Text style={s.pvRvBarLabel}>{row.label}</Text>
-                              <View style={s.pvRvBarTrack}>
-                                <View
-                                  style={[s.pvRvBarFill, { width: `${pct}%` }]}
-                                />
-                              </View>
-                              <Text style={s.pvRvBarPct}>{pct}%</Text>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    </View>
-
-                    {viewReviewsData.loading ? (
-                      <ActivityIndicator
-                        color={SELLER_GREEN}
-                        size="small"
-                        style={{ marginTop: 12 }}
-                      />
-                    ) : reviews.length === 0 ? (
-                      <Text style={s.pvRvEmpty}>No buyer reviews yet.</Text>
-                    ) : (
-                      <View style={{ gap: 10, marginTop: 12 }}>
-                        {reviews.map((rev, idx) => {
-                          const rName =
-                            rev.buyerName || rev.reviewerName || rev.userName || 'Verified Buyer';
-                          const rInitial = String(rName).trim().charAt(0).toUpperCase() || 'B';
-                          const rStars = Number(rev.rating || 5);
-                          const rDate = rev.createdAt
-                            ? new Date(rev.createdAt).toLocaleDateString('en-GB', {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                              })
-                            : '';
-                          return (
-                            <View key={rev.id || idx} style={s.pvRvItemCard}>
-                              <View style={s.pvRvItemTop}>
-                                <View style={s.pvRvAvatar}>
-                                  <Text style={s.pvRvAvatarText}>{rInitial}</Text>
-                                </View>
-                                <Text style={s.pvRvAuthor} numberOfLines={1}>
-                                  {rName}
-                                </Text>
-                                <View style={s.pvRvStarPill}>
-                                  <Text style={s.pvRvStarPillText}>{rStars}★</Text>
-                                </View>
-                                {!!rDate && <Text style={s.pvRvDate}>{rDate}</Text>}
-                              </View>
-                              <Text style={s.pvRvComment}>
-                                {rev.comment || rev.reviewText || ''}
+                      {viewReviewsData.loading ? (
+                        <ActivityIndicator
+                          color={SELLER_GREEN}
+                          size="small"
+                          style={{ marginTop: 12 }}
+                        />
+                      ) : totalRatings === 0 && reviews.length === 0 ? (
+                        <View style={s.pvRvEmptyBox}>
+                          <Text style={s.pvRvEmptyText}>
+                            No buyer ratings or reviews yet for this product.
+                          </Text>
+                        </View>
+                      ) : (
+                        <>
+                          <View style={s.pvRvInnerBox}>
+                            <View style={s.pvRvScoreBanner}>
+                              <Text style={s.pvRvBigScore}>{avg} ★</Text>
+                              <Text style={s.pvRvBannerSub}>
+                                {totalRatings} {totalRatings === 1 ? 'rating' : 'ratings'}
+                              </Text>
+                              <Text style={s.pvRvBannerSub}>
+                                {reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}
                               </Text>
                             </View>
-                          );
-                        })}
+
+                            <View style={s.pvRvBarsWrap}>
+                              {breakdown.map((row) => {
+                                const pct =
+                                  reviews.length > 0
+                                    ? Math.round((counts[row.star] / reviews.length) * 100)
+                                    : 0;
+                                return (
+                                  <View key={row.star} style={s.pvRvBarRow}>
+                                    <Text style={s.pvRvBarLabel}>{row.label}</Text>
+                                    <View style={s.pvRvBarTrack}>
+                                      <View
+                                        style={[
+                                          s.pvRvBarFill,
+                                          { width: `${pct}%`, backgroundColor: row.color },
+                                        ]}
+                                      />
+                                    </View>
+                                    <Text style={s.pvRvBarPct}>{pct}%</Text>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          </View>
+
+                          {reviews.length === 0 ? (
+                            <Text style={s.pvRvEmpty}>No written buyer comments yet.</Text>
+                          ) : (
+                            <View style={{ gap: 10, marginTop: 12 }}>
+                              {visibleReviews.map((rev, idx) => {
+                                const rName =
+                                  rev.buyerName ||
+                                  rev.reviewerName ||
+                                  rev.userName ||
+                                  'Verified Buyer';
+                                const rInitial =
+                                  String(rName).trim().charAt(0).toUpperCase() || 'B';
+                                const rStars = Math.min(
+                                  5,
+                                  Math.max(1, Math.round(Number(rev.rating || 5)))
+                                );
+                                const rDate = rev.createdAt
+                                  ? new Date(rev.createdAt).toLocaleDateString('en-GB', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    })
+                                  : '';
+                                const revImages = [
+                                  ...(Array.isArray(rev?.images) ? rev.images : []),
+                                  ...(Array.isArray(rev?.photos) ? rev.photos : []),
+                                  ...(rev?.imageUrl ? [rev.imageUrl] : []),
+                                ]
+                                  .map((u) => resolveMediaUrl(u))
+                                  .filter((u, i, arr) => u && arr.indexOf(u) === i);
+                                return (
+                                  <View key={rev.id || idx} style={s.pvRvItemCard}>
+                                    <View style={s.pvRvItemTop}>
+                                      <View style={s.pvRvAvatar}>
+                                        <Text style={s.pvRvAvatarText}>{rInitial}</Text>
+                                      </View>
+                                      <Text style={s.pvRvAuthor} numberOfLines={1}>
+                                        {rName}
+                                      </Text>
+                                      <View style={s.pvRvStarPill}>
+                                        <Text style={s.pvRvStarPillText}>{rStars}★</Text>
+                                      </View>
+                                      {!!rDate && <Text style={s.pvRvDate}>{rDate}</Text>}
+                                    </View>
+                                    {!!(rev.comment || rev.reviewText) && (
+                                      <Text style={s.pvRvComment}>
+                                        {rev.comment || rev.reviewText}
+                                      </Text>
+                                    )}
+                                    {revImages.length > 0 && (
+                                      <View style={s.pvRevPhotosRow}>
+                                        {revImages.map((imgUrl, imgIdx) => (
+                                          <Image
+                                            key={`${imgUrl}-${imgIdx}`}
+                                            source={{ uri: imgUrl }}
+                                            style={s.pvRevPhoto}
+                                            resizeMode="cover"
+                                          />
+                                        ))}
+                                      </View>
+                                    )}
+                                  </View>
+                                );
+                              })}
+                              {reviews.length > 2 && (
+                                <TouchableOpacity
+                                  style={s.pvViewMoreBtn}
+                                  onPress={() => setShowAllViewReviews((v) => !v)}
+                                  activeOpacity={0.8}
+                                >
+                                  <Text style={s.pvViewMoreText}>
+                                    {showAllViewReviews
+                                      ? 'Show Less'
+                                      : `View More (${reviews.length - 2} more)`}
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          )}
+                        </>
+                      )}
+                    </View>
+
+                    {/* Card 4: Complete Product Details */}
+                    <View style={s.pvCard}>
+                      <Text style={s.pvSectionTitle}>Product Details</Text>
+                      <View style={s.pvDetailsList}>
+                        {detailRows.map((row, idx, arr) => (
+                          <View
+                            key={`${row.label}-${idx}`}
+                            style={[
+                              s.pvDetailRow,
+                              idx === arr.length - 1 && {
+                                borderBottomWidth: 0,
+                                paddingBottom: 0,
+                              },
+                            ]}
+                          >
+                            <Text style={s.pvDetailLabel}>{row.label}</Text>
+                            <Text style={s.pvDetailVal}>{row.value}</Text>
+                          </View>
+                        ))}
                       </View>
-                    )}
-                  </View>
+
+                      <TouchableOpacity
+                        style={s.pvEditBtn}
+                        onPress={() => {
+                          const target = viewProduct;
+                          setViewProduct(null);
+                          onEditProduct(target);
+                        }}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={s.modalEditText}>✎  Edit this product</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
                 );
               })()}
-
-              {/* Card 4: Product Details (img3 & img4) */}
-              <View style={s.pvCard}>
-                <Text style={s.pvSectionTitle}>Product Details</Text>
-                <View style={s.pvDetailsList}>
-                  {[
-                    { label: 'Category', value: viewProduct?.category || '—' },
-                    { label: 'Product Type', value: viewProduct?.type || '—' },
-                    { label: 'Minimum Order (MOQ)', value: viewProduct?.moq || '—' },
-                    { label: 'Availability', value: viewProduct?.availability || '—' },
-                    {
-                      label: 'Product Views',
-                      value: String(
-                        (
-                          Number(
-                            viewProduct?.viewsCount ??
-                              viewProduct?.views ??
-                              viewProduct?.raw?.viewsCount ??
-                              viewProduct?.raw?.views_count ??
-                              0
-                          ) || 0
-                        ).toLocaleString('en-IN')
-                      ),
-                    },
-                  ].map((row, idx, arr) => (
-                    <View
-                      key={row.label}
-                      style={[
-                        s.pvDetailRow,
-                        idx === arr.length - 1 && { borderBottomWidth: 0, paddingBottom: 0 },
-                      ]}
-                    >
-                      <Text style={s.pvDetailLabel}>{row.label}</Text>
-                      <Text style={s.pvDetailVal}>{row.value}</Text>
-                    </View>
-                  ))}
-                </View>
-
-                <TouchableOpacity
-                  style={s.pvEditBtn}
-                  onPress={() => {
-                    const target = viewProduct;
-                    setViewProduct(null);
-                    onEditProduct(target);
-                  }}
-                  activeOpacity={0.85}
-                >
-                  <Text style={s.modalEditText}>✎  Edit this product</Text>
-                </TouchableOpacity>
-              </View>
             </ScrollView>
           </View>
         </View>
+
+        {/* Certificate Document Viewer Modal */}
+        <Modal
+          visible={!!previewCertDoc}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPreviewCertDoc(null)}
+        >
+          <View style={s.docModalBackdrop}>
+            <View style={s.docModalCard}>
+              <View style={s.docModalHead}>
+                <Text style={s.docModalTitle} numberOfLines={1}>
+                  📄  {previewCertDoc?.name || 'Document'}
+                </Text>
+                <TouchableOpacity
+                  style={s.pvCircleBtn}
+                  onPress={() => setPreviewCertDoc(null)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={s.pvCircleIcon}>✕</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={s.docModalBody}>
+                {previewCertDoc?.url && /\.pdf($|\?)/i.test(previewCertDoc.url) ? (
+                  <View style={s.docPdfBox}>
+                    <Text style={s.docPdfTitle}>PDF Certificate Document</Text>
+                    <Text style={s.docPdfSub}>
+                      Tap below to view or download this certificate PDF.
+                    </Text>
+                    <TouchableOpacity
+                      style={s.pvViewDocBtn}
+                      onPress={() => Linking.openURL(previewCertDoc.url).catch(() => {})}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={s.pvViewDocText}>Open PDF Document</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : previewCertDoc?.url ? (
+                  <Image
+                    source={{ uri: previewCertDoc.url }}
+                    style={s.docModalImg}
+                    resizeMode="contain"
+                  />
+                ) : null}
+              </View>
+              {!!previewCertDoc?.url && (
+                <TouchableOpacity
+                  style={s.docExternalBtn}
+                  onPress={() => Linking.openURL(previewCertDoc.url).catch(() => {})}
+                  activeOpacity={0.8}
+                >
+                  <Text style={s.docExternalText}>Open in browser / viewer</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </Modal>
       </Modal>
     </View>
   );
@@ -1966,6 +2324,220 @@ const s = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
+  },
+  pvThumbsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 10,
+  },
+  pvThumbWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#E2EBE0',
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  pvThumbWrapActive: {
+    borderColor: '#1B5E3A',
+  },
+  pvThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  pvPriceUnit: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#586B5E',
+  },
+  pvPerUnitPill: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  pvPerUnitText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1B5E3A',
+  },
+  pvCertSection: {
+    marginTop: 14,
+    gap: 8,
+  },
+  pvCertCard: {
+    backgroundColor: '#F8FCF5',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 14,
+    padding: 12,
+    gap: 6,
+  },
+  pvCertTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pvCertTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0B3C26',
+  },
+  pvCertMeta: {
+    fontSize: 12,
+    color: '#586B5E',
+    lineHeight: 17,
+  },
+  pvViewDocBtn: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: '#11472C',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  pvViewDocText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  pvSummaryStrip: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#EEF5EA',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  pvSummaryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  pvRvEmptyBox: {
+    marginTop: 10,
+    backgroundColor: '#F8FCF5',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 12,
+    padding: 14,
+  },
+  pvRvEmptyText: {
+    fontSize: 12.5,
+    color: '#586B5E',
+  },
+  pvRevPhotosRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  pvRevPhoto: {
+    width: 52,
+    height: 52,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+  },
+  pvViewMoreBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    borderRadius: 10,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  pvViewMoreText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0B5D29',
+  },
+  docModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.68)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  docModalCard: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '85%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    overflow: 'hidden',
+  },
+  docModalHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#F8FCF5',
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF5EA',
+  },
+  docModalTitle: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0B3C26',
+  },
+  docModalBody: {
+    minHeight: 240,
+    maxHeight: 420,
+    backgroundColor: '#F4FCEB',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 14,
+  },
+  docModalImg: {
+    width: '100%',
+    height: 360,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  docPdfBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#D6E8CA',
+    padding: 20,
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+  },
+  docPdfTitle: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#0B3C26',
+  },
+  docPdfSub: {
+    fontSize: 12.5,
+    color: '#586B5E',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  docExternalBtn: {
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#EEF5EA',
+    backgroundColor: '#FFFFFF',
+  },
+  docExternalText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#174B35',
   },
 });
 
