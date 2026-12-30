@@ -200,10 +200,16 @@ export const getAllBuyersService = async () => {
       uploadedDocs = [],
     },
     allPayments,
+    allPlanRows,
   ] = await Promise.all([
     profileRepository.findAllBuyersWithUserDetails(),
     paymentRepository.findAllWithUsers().catch(() => []),
+    planRepository.findAll().catch(() => []),
   ]);
+  const buyerAnnualPlanRow = allPlanRows.find((r) => String(r.id || '').toUpperCase() === 'BUYER_ANNUAL');
+  const buyerTopupPlanRow = allPlanRows.find((r) => String(r.id || '').toUpperCase() === 'BUYER_TOPUP_10');
+  const adminBaseBuyerSlots = Math.max(1, Number(buyerAnnualPlanRow?.sellerSlots) || 10);
+  const adminTopupBuyerSlots = Math.max(1, Number(buyerTopupPlanRow?.sellerSlots) || 10);
   const buyerCategoryRequestByUser = await categoryRequestRepository
     .findLatestByUserIds(buyers.map((b) => b.userId).filter(Boolean))
     .catch(() => ({}));
@@ -259,8 +265,24 @@ export const getAllBuyersService = async () => {
       return dt && new Date(dt).getTime() >= planStartedMs;
     });
 
-    const expectedMin = 10 + confirmedTopups.length * 10;
-    const sellerSlotsLimit = Math.max(Number(bpProfile?.sellerSlotsLimit || 10), expectedMin);
+    const slotTopupAudit = Array.isArray(bpProfile?.categoryDetails?.slotTopups)
+      ? bpProfile.categoryDetails.slotTopups
+      : [];
+    const auditByPayId = new Map();
+    for (const entry of slotTopupAudit) {
+      if (entry?.paymentId && Number(entry?.addedSlots) >= 1) {
+        auditByPayId.set(String(entry.paymentId), Math.round(Number(entry.addedSlots)));
+      }
+    }
+    const totalTopupAdded = confirmedTopups.reduce((sum, p) => {
+      const metaSlots = Number(p?.metadata?.addedSlots);
+      const auditSlots = auditByPayId.get(String(p.id));
+      if (Number.isFinite(metaSlots) && metaSlots >= 1) return sum + Math.round(metaSlots);
+      if (Number.isFinite(auditSlots) && auditSlots >= 1) return sum + Math.round(auditSlots);
+      return sum + adminTopupBuyerSlots;
+    }, 0);
+    const expectedMin = adminBaseBuyerSlots + totalTopupAdded;
+    const sellerSlotsLimit = Math.max(Number(bpProfile?.sellerSlotsLimit || adminBaseBuyerSlots), expectedMin);
 
     const paymentHistory = rawPayments.map((p) => ({
       id: p.id,
@@ -1996,6 +2018,12 @@ const formatAdminPlan = (p) => {
   const priceRupees = Math.round(Number(p.priceInPaise || 0) / 100);
   const roleUpper = String(p.role || 'SELLER').toUpperCase();
   const idUpper = String(p.id || '').toUpperCase();
+  const sellerSlots =
+    p.sellerSlots != null
+      ? Number(p.sellerSlots)
+      : roleUpper === 'BUYER'
+        ? 10
+        : null;
   return {
     id: p.id,
     name: p.name,
@@ -2005,7 +2033,11 @@ const formatAdminPlan = (p) => {
     price: `₹${priceRupees}`,
     currency: p.currency || 'INR',
     durationDays: Number(p.durationDays || 365),
-    period: idUpper === 'BUYER_TOPUP_10' ? 'per +10 sellers pack' : `${Number(p.durationDays || 365)} days`,
+    sellerSlots,
+    period:
+      idUpper === 'BUYER_TOPUP_10'
+        ? `per +${sellerSlots || 10} sellers pack`
+        : `${Number(p.durationDays || 365)} days`,
     target: p.description || '',
     description: p.description || '',
     badge: idUpper === 'SELLER_ANNUAL' ? 'Seller Plan' : idUpper === 'BUYER_TOPUP_10' ? 'Slot Top-up' : 'Buyer Plan',
@@ -2081,6 +2113,16 @@ export const updateAdminPlanService = async (planId, payload = {}) => {
       throw err;
     }
     updates.durationDays = days;
+  }
+
+  if (payload.sellerSlots !== undefined && payload.sellerSlots !== null && payload.sellerSlots !== '') {
+    const slots = Math.round(Number(payload.sellerSlots));
+    if (!Number.isFinite(slots) || slots < 1) {
+      const err = new Error('Seller slots must be at least 1.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.sellerSlots = slots;
   }
 
   if (payload.features !== undefined) {

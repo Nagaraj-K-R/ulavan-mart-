@@ -17,17 +17,22 @@ import * as categoryRequestRepository from '../repositories/categoryRequest.repo
 let topupPlanEnsured = false;
 const ensureBuyerTopupPlanExists = async () => {
   if (topupPlanEnsured) return;
-  await planRepository.create({
-    id: 'BUYER_TOPUP_10',
-    name: 'Additional 2 Seller Access Pack',
-    role: 'BUYER',
-    priceInPaise: 200,
-    currency: 'INR',
-    durationDays: 365,
-    description: 'Unlock access to 2 additional verified Sellers on Ulavan Santhai.',
-    features: ['+2 unique Seller enquiry slots', 'No extra expiry penalty'],
-    isActive: true,
-  });
+  await planRepository.ensureSellerSlotsColumn();
+  const existing = await planRepository.findById('BUYER_TOPUP_10');
+  if (!existing) {
+    await planRepository.create({
+      id: 'BUYER_TOPUP_10',
+      name: 'Additional 10 Seller Access Pack',
+      role: 'BUYER',
+      priceInPaise: 1000,
+      currency: 'INR',
+      durationDays: 365,
+      sellerSlots: 10,
+      description: 'Unlock access to 10 additional verified Sellers on Ulavan Santhai.',
+      features: ['+10 unique Seller enquiry slots', 'No extra expiry penalty'],
+      isActive: true,
+    });
+  }
   topupPlanEnsured = true;
 };
 
@@ -37,11 +42,16 @@ const activateBuyerPlanAccess = async (userId, planId, paymentId = null) => {
     buyerPaid: true,
   });
 
-  const isTopup = String(planId || '').toUpperCase() === 'BUYER_TOPUP_10';
+  await planRepository.ensureSellerSlotsColumn();
+  const normalizedPlanId = String(planId || '').toUpperCase();
+  const planRow = await planRepository.findById(normalizedPlanId).catch(() => null);
+  const configuredSlots = Math.max(1, Number(planRow?.sellerSlots) || 10);
+
+  const isTopup = normalizedPlanId === 'BUYER_TOPUP_10';
   if (isTopup) {
     await buyerRepository.addExtraBuyerSellerSlots({
       buyerId: userId,
-      extraSlots: 2,
+      extraSlots: configuredSlots,
       paymentId,
       planId: 'BUYER_TOPUP_10',
     });
@@ -51,16 +61,17 @@ const activateBuyerPlanAccess = async (userId, planId, paymentId = null) => {
   await buyerRepository.ensureBuyerSlotsColumns();
   const existingBuyerProfile = await profileRepository.findBuyerByUserId(userId);
   const now = new Date();
-  const oneYearLater = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+  const durationDays = Math.max(1, Number(planRow?.durationDays) || 365);
+  const oneYearLater = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
   if (existingBuyerProfile) {
     const prevDetails = existingBuyerProfile.categoryDetails && typeof existingBuyerProfile.categoryDetails === 'object'
       ? existingBuyerProfile.categoryDetails
       : {};
 
-    // Annual ₹365 plan activation/renewal: reset slots to 10 and start fresh 1-year (365-day) window
+    // Annual plan activation/renewal: reset slots to configured sellerSlots and start fresh duration window
     await profileRepository.upsertBuyer(userId, {
-      sellerSlotsLimit: 10,
+      sellerSlotsLimit: configuredSlots,
       planExpiresAt: oneYearLater,
       categoryDetails: {
         ...prevDetails,
@@ -73,7 +84,7 @@ const activateBuyerPlanAccess = async (userId, planId, paymentId = null) => {
       buyerType: 'Individual',
       businessName: buyerUser?.name?.trim() || null,
       district: 'Tamil Nadu',
-      sellerSlotsLimit: 10,
+      sellerSlotsLimit: configuredSlots,
       planExpiresAt: oneYearLater,
       categoryDetails: {
         planStartedAt: now.toISOString(),
@@ -273,6 +284,7 @@ const formatRupees = (paise) => {
  * @returns {Promise<Array<object>>}
  */
 export const getAvailablePlansService = async (role) => {
+  await planRepository.ensureSellerSlotsColumn();
   const dbPlans = await planRepository.findAllActive(role);
   return dbPlans.map((plan) => ({
     id: plan.id,
@@ -282,6 +294,12 @@ export const getAvailablePlansService = async (role) => {
     amountRupees: formatRupees(plan.priceInPaise),
     currency: plan.currency,
     durationDays: plan.durationDays,
+    sellerSlots:
+      plan.sellerSlots != null
+        ? Number(plan.sellerSlots)
+        : String(plan.role || '').toUpperCase() === 'BUYER'
+          ? 10
+          : null,
     description: plan.description,
     features: plan.features,
   }));

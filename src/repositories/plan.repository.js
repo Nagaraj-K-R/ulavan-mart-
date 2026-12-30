@@ -1,4 +1,4 @@
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import { membershipPlans } from '../models/schema.js';
 
@@ -97,7 +97,22 @@ export const create = async (planData) => {
   return created;
 };
 
+let sellerSlotsColumnEnsured = false;
+export const ensureSellerSlotsColumn = async () => {
+  if (sellerSlotsColumnEnsured) return;
+  try {
+    await db.execute(sql`
+      ALTER TABLE public.membership_plans
+      ADD COLUMN IF NOT EXISTS seller_slots integer
+    `);
+    sellerSlotsColumnEnsured = true;
+  } catch (err) {
+    console.warn('[PLAN] Could not ensure seller_slots column:', err.message);
+  }
+};
+
 export const ensureDefaultPlansExist = async () => {
+  await ensureSellerSlotsColumn();
   const defaults = [
     {
       id: 'SELLER_ANNUAL',
@@ -106,6 +121,7 @@ export const ensureDefaultPlansExist = async () => {
       priceInPaise: 36500,
       currency: 'INR',
       durationDays: 365,
+      sellerSlots: null,
       description: 'Showcase your products and reach interested buyers.',
       features: [
         'You can select multiple classifications. A ₹365 fee applies to each selected classification.',
@@ -122,6 +138,7 @@ export const ensureDefaultPlansExist = async () => {
       priceInPaise: 36500,
       currency: 'INR',
       durationDays: 365,
+      sellerSlots: 10,
       description: 'Find produce and connect with agricultural suppliers.',
       features: [
         'Access to 10 sellers',
@@ -137,6 +154,7 @@ export const ensureDefaultPlansExist = async () => {
       priceInPaise: 1000,
       currency: 'INR',
       durationDays: 365,
+      sellerSlots: 10,
       description: 'Need more connections? Adds access to another 10 sellers.',
       features: [
         '+10 unique Seller enquiry slots',

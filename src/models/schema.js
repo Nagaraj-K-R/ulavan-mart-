@@ -204,6 +204,7 @@ export const membershipPlans = pgTable('membership_plans', {
   priceInPaise: integer('price_in_paise').notNull(),
   currency: varchar('currency', { length: 10 }).default('INR').notNull(),
   durationDays: integer('duration_days').default(365).notNull(),
+  sellerSlots: integer('seller_slots'),
   description: text('description'),
   features: jsonb('features').default([]).notNull(),
   isActive: boolean('is_active').default(true).notNull(),

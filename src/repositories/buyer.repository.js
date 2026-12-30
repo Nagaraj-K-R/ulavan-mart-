@@ -12,6 +12,7 @@ import {
   buyerSellerAccess,
   buyerSavedProducts,
   payments,
+  membershipPlans,
 } from '../models/schema.js';
 
 let slotsSchemaEnsured = false;
@@ -82,21 +83,34 @@ export const getBuyerAccessState = async (buyerId) => {
     ? accessedRows.filter((r) => r.createdAt && new Date(r.createdAt).getTime() >= planStartedAt.getTime())
     : accessedRows;
 
-  // Authoritative reconciliation: count every CONFIRMED ₹10 BUYER_TOPUP_10 payment in current cycle
-  const topupPayments = await db
-    .select({
-      id: payments.id,
-      paidAt: payments.paidAt,
-      createdAt: payments.createdAt,
-    })
-    .from(payments)
-    .where(
-      and(
-        eq(payments.userId, buyerId),
-        eq(payments.planId, 'BUYER_TOPUP_10'),
-        inArray(payments.status, ['CONFIRMED', 'SUCCESS'])
-      )
-    );
+  // Authoritative reconciliation: sum dynamic sellerSlots for every CONFIRMED BUYER_TOPUP_10 payment in current cycle
+  const [planRows, topupPayments] = await Promise.all([
+    db
+      .select({ id: membershipPlans.id, sellerSlots: membershipPlans.sellerSlots })
+      .from(membershipPlans)
+      .where(inArray(membershipPlans.id, ['BUYER_ANNUAL', 'BUYER_TOPUP_10']))
+      .catch(() => []),
+    db
+      .select({
+        id: payments.id,
+        metadata: payments.metadata,
+        paidAt: payments.paidAt,
+        createdAt: payments.createdAt,
+      })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.userId, buyerId),
+          eq(payments.planId, 'BUYER_TOPUP_10'),
+          inArray(payments.status, ['CONFIRMED', 'SUCCESS'])
+        )
+      ),
+  ]);
+
+  const annualPlan = planRows.find((r) => String(r.id || '').toUpperCase() === 'BUYER_ANNUAL');
+  const topupPlan = planRows.find((r) => String(r.id || '').toUpperCase() === 'BUYER_TOPUP_10');
+  const baseAnnualSlots = Math.max(1, Number(annualPlan?.sellerSlots) || 10);
+  const currentTopupSlots = Math.max(1, Number(topupPlan?.sellerSlots) || 10);
 
   const cycleTopups = planStartedAt
     ? topupPayments.filter((p) => {
@@ -105,14 +119,38 @@ export const getBuyerAccessState = async (buyerId) => {
     })
     : topupPayments;
 
-  const expectedMinimumLimit = 10 + cycleTopups.length * 2;
-  let sellerSlotsLimit = expectedMinimumLimit;
+  const slotTopupAudit = Array.isArray(profile?.categoryDetails?.slotTopups)
+    ? profile.categoryDetails.slotTopups
+    : [];
+  const auditByPaymentId = new Map();
+  for (const entry of slotTopupAudit) {
+    if (entry?.paymentId && Number(entry?.addedSlots) >= 1) {
+      auditByPaymentId.set(String(entry.paymentId), Math.round(Number(entry.addedSlots)));
+    }
+  }
 
-  if (Number(profile?.sellerSlotsLimit || 10) !== expectedMinimumLimit) {
+  let totalAddedTopupSlots = 0;
+  for (const p of cycleTopups) {
+    const metaSlots = Number(p?.metadata?.addedSlots);
+    const auditSlots = auditByPaymentId.get(String(p.id));
+    if (Number.isFinite(metaSlots) && metaSlots >= 1) {
+      totalAddedTopupSlots += Math.round(metaSlots);
+    } else if (Number.isFinite(auditSlots) && auditSlots >= 1) {
+      totalAddedTopupSlots += Math.round(auditSlots);
+    } else {
+      totalAddedTopupSlots += currentTopupSlots;
+    }
+  }
+
+  const expectedMinimumLimit = baseAnnualSlots + totalAddedTopupSlots;
+  const currentLimit = Number(profile?.sellerSlotsLimit || baseAnnualSlots);
+  const sellerSlotsLimit = Math.max(currentLimit, expectedMinimumLimit);
+
+  if (currentLimit !== sellerSlotsLimit) {
     if (profile) {
       await db
         .update(buyerProfiles)
-        .set({ sellerSlotsLimit: expectedMinimumLimit, updatedAt: new Date() })
+        .set({ sellerSlotsLimit, updatedAt: new Date() })
         .where(eq(buyerProfiles.userId, buyerId));
     }
   }
@@ -359,6 +397,23 @@ export const addExtraBuyerSellerSlots = async ({
       })
       .where(eq(buyerProfiles.userId, buyerId))
       .returning();
+
+    if (paymentId) {
+      const [payRow] = await db
+        .select({ metadata: payments.metadata })
+        .from(payments)
+        .where(eq(payments.id, paymentId))
+        .limit(1);
+      const prevMeta = payRow?.metadata && typeof payRow.metadata === 'object' ? payRow.metadata : {};
+      await db
+        .update(payments)
+        .set({
+          metadata: { ...prevMeta, addedSlots: incrementBy },
+          updatedAt: now,
+        })
+        .where(eq(payments.id, paymentId))
+        .catch(() => {});
+    }
 
     return updated;
   }

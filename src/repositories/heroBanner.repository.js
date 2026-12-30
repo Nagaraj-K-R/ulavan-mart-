@@ -22,6 +22,8 @@ export const ensureHeroBannersTable = async () => {
       eyebrow VARCHAR(160) NOT NULL DEFAULT '',
       badge_text VARCHAR(120) NOT NULL DEFAULT '',
       text_align VARCHAR(20) NOT NULL DEFAULT 'center',
+      bg_fit VARCHAR(20) NOT NULL DEFAULT 'auto',
+      bg_position VARCHAR(20) NOT NULL DEFAULT 'center',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
@@ -30,7 +32,9 @@ export const ensureHeroBannersTable = async () => {
     ALTER TABLE public.hero_banners
     ADD COLUMN IF NOT EXISTS eyebrow VARCHAR(160) NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS badge_text VARCHAR(120) NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS text_align VARCHAR(20) NOT NULL DEFAULT 'center'
+    ADD COLUMN IF NOT EXISTS text_align VARCHAR(20) NOT NULL DEFAULT 'center',
+    ADD COLUMN IF NOT EXISTS bg_fit VARCHAR(20) NOT NULL DEFAULT 'auto',
+    ADD COLUMN IF NOT EXISTS bg_position VARCHAR(20) NOT NULL DEFAULT 'center'
   `);
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS public.platform_settings (
@@ -60,6 +64,8 @@ const mapRow = (row) => ({
   ctaCategory: row.cta_category || '',
   textColor: row.text_color || '#FFFFFF',
   textAlign: ['left', 'center', 'right'].includes(row.text_align) ? row.text_align : 'center',
+  bgFit: ['auto', 'cover', 'contain'].includes(row.bg_fit) ? row.bg_fit : 'auto',
+  bgPosition: ['top', 'center', 'bottom'].includes(row.bg_position) ? row.bg_position : 'center',
   bgImageUrl: row.bg_image_url || '',
   sideMediaUrl: row.side_media_url || '',
   sideMediaType: row.side_media_type || 'image',
@@ -160,17 +166,19 @@ export const createHeroBanner = async (data) => {
     ? data.sideMediaType
     : 'image';
   const textAlign = ['left', 'center', 'right'].includes(data.textAlign) ? data.textAlign : 'center';
+  const bgFit = ['auto', 'cover', 'contain'].includes(data.bgFit) ? data.bgFit : 'auto';
+  const bgPosition = ['top', 'center', 'bottom'].includes(data.bgPosition) ? data.bgPosition : 'center';
   const isActive = data.isActive !== undefined ? Boolean(data.isActive) : true;
   const sortOrder = Number.isFinite(Number(data.sortOrder)) ? Number(data.sortOrder) : 0;
 
   const result = await db.execute(sql`
     INSERT INTO public.hero_banners (
       id, title, subtitle, cta_text, cta_category, text_color, text_align,
-      bg_image_url, side_media_url, side_media_type, is_active, sort_order
+      bg_image_url, bg_fit, bg_position, side_media_url, side_media_type, is_active, sort_order
     )
     VALUES (
       ${id}, ${title}, ${subtitle}, ${ctaText}, ${ctaCategory}, ${textColor}, ${textAlign},
-      ${bgImageUrl}, ${sideMediaUrl}, ${sideMediaType}, ${isActive}, ${sortOrder}
+      ${bgImageUrl}, ${bgFit}, ${bgPosition}, ${sideMediaUrl}, ${sideMediaType}, ${isActive}, ${sortOrder}
     )
     RETURNING *
   `);
@@ -196,6 +204,14 @@ export const updateHeroBanner = async (id, data) => {
     data.textAlign !== undefined && ['left', 'center', 'right'].includes(data.textAlign)
       ? data.textAlign
       : cur.textAlign;
+  const bgFit =
+    data.bgFit !== undefined && ['auto', 'cover', 'contain'].includes(data.bgFit)
+      ? data.bgFit
+      : cur.bgFit;
+  const bgPosition =
+    data.bgPosition !== undefined && ['top', 'center', 'bottom'].includes(data.bgPosition)
+      ? data.bgPosition
+      : cur.bgPosition;
   const bgImageUrl = data.bgImageUrl !== undefined ? String(data.bgImageUrl).trim() : cur.bgImageUrl;
   const sideMediaUrl = data.sideMediaUrl !== undefined ? String(data.sideMediaUrl).trim() : cur.sideMediaUrl;
   const sideMediaType =
@@ -218,6 +234,8 @@ export const updateHeroBanner = async (id, data) => {
       text_color = ${textColor},
       text_align = ${textAlign},
       bg_image_url = ${bgImageUrl},
+      bg_fit = ${bgFit},
+      bg_position = ${bgPosition},
       side_media_url = ${sideMediaUrl},
       side_media_type = ${sideMediaType},
       is_active = ${isActive},
