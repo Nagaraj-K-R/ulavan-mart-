@@ -13,6 +13,14 @@ import {
 } from 'react-native';
 import BuyerFooter from './BuyerFooter';
 import {
+  ChatDateDivider,
+  ChatMessageActions,
+  ChatReactionsBar,
+  PresenceBadge,
+  formatChatDateDivider,
+  getMessageDateKey,
+} from '../chat/ChatMessageTools';
+import {
   BUYER_THEME,
   formatEnquiryStatus,
   getCategoryFallbackImage,
@@ -100,10 +108,15 @@ export default function BuyerEnquiriesView({
   enquiries = [],
   products = [],
   buyerName = 'You',
+  currentUserId = '',
   selectedLocation = 'All India',
   activeEnquiryId = null,
   onSelectEnquiry,
   onSendReply,
+  onEditMessage,
+  onDeleteMessage,
+  onReactMessage,
+  onInteractionChange,
   onOpenProduct,
   onOpenDiscover,
   onOpenPlan,
@@ -115,7 +128,24 @@ export default function BuyerEnquiriesView({
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [lastHighlightedId, setLastHighlightedId] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState('');
+  const [reactOpenId, setReactOpenId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const convScrollRef = useRef(null);
+
+  useEffect(() => {
+    const busy = Boolean(editingId || reactOpenId || confirmDeleteId);
+    onInteractionChange?.(busy);
+  }, [editingId, reactOpenId, confirmDeleteId, onInteractionChange]);
+
+  useEffect(() => {
+    setEditingId(null);
+    setEditText('');
+    setReactOpenId(null);
+    setConfirmDeleteId(null);
+  }, [activeEnquiryId]);
 
   const threads = useMemo(() => {
     return [...enquiries]
@@ -128,10 +158,13 @@ export default function BuyerEnquiriesView({
         const msgs = Array.isArray(e.messages) ? e.messages : [];
         const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
         const statusLabel = formatEnquiryStatus(e.status);
+        const displayPreview = lastMsg?.isDeleted
+          ? 'This message was deleted'
+          : lastMsg?.message || e.message || '';
         return {
           ...e,
           statusLabel,
-          lastPreview: lastMsg?.message || e.message || '',
+          lastPreview: displayPreview,
           lastTime: formatWebsiteTime(lastMsg?.createdAt || e.updatedAt || e.createdAt),
           dateStr: formatWebsiteDate(e.updatedAt || e.createdAt),
           msgs,
@@ -232,6 +265,25 @@ export default function BuyerEnquiriesView({
           >
             <Text style={styles.backCircleChevron}>‹</Text>
           </TouchableOpacity>
+          <View style={styles.chatHeaderParty}>
+            <Text style={styles.chatHeaderSellerTxt} numberOfLines={1}>
+              {sellerTitle}
+            </Text>
+            <PresenceBadge isOnline={Boolean(activeThread.sellerOnline)} />
+          </View>
+          <TouchableOpacity
+            style={styles.viewProductPill}
+            onPress={() => {
+              if (matchedProd) {
+                onOpenProduct?.(matchedProd);
+              } else {
+                onOpenDiscover?.();
+              }
+            }}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.viewProductPillTxt}>View Product</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.chatBodyWrap}>
@@ -309,44 +361,140 @@ export default function BuyerEnquiriesView({
                     String(m.senderRole || '').toUpperCase() === 'BUYER';
                   const senderLabel = isBuyer ? buyerName : sellerTitle;
                   const timeLabel = formatWebsiteTime(m.createdAt);
+                  const dateKey = getMessageDateKey(m.createdAt);
+                  const prevDateKey = idx > 0 ? getMessageDateKey(displayMessages[idx - 1].createdAt) : '';
+                  const showDateDivider = idx === 0 || (dateKey && dateKey !== prevDateKey);
+                  const isDeleted = Boolean(m.isDeleted);
+                  const isPersisted = Boolean(m.id && !String(m.id).endsWith('_init'));
+                  const msgKey = m.id || idx;
                   return (
-                    <View key={m.id || idx} style={styles.msgRow}>
-                      <View style={styles.msgAvatarCircle}>
-                        <HomeGlyph color="#2D7A3A" />
-                      </View>
+                    <React.Fragment key={msgKey}>
+                      {showDateDivider && (
+                        <ChatDateDivider label={formatChatDateDivider(m.createdAt)} />
+                      )}
                       <View
                         style={[
-                          styles.msgCard,
-                          isBuyer ? styles.msgCardMe : styles.msgCardSeller,
+                          styles.msgRow,
+                          isBuyer ? styles.msgRowMe : styles.msgRowOther,
                         ]}
                       >
-                        <View style={styles.msgHeadRow}>
-                          <Text
+                        <View
+                          style={[
+                            styles.msgCol,
+                            isBuyer ? styles.msgColMe : styles.msgColOther,
+                          ]}
+                        >
+                          <View
                             style={[
-                              styles.msgSenderTxt,
-                              { color: isBuyer ? '#11472C' : '#1B5E3A' },
+                              styles.msgCard,
+                              isBuyer ? styles.msgCardMe : styles.msgCardSeller,
+                              isDeleted && styles.msgCardDeleted,
                             ]}
-                            numberOfLines={1}
                           >
-                            {senderLabel}
-                          </Text>
-                          <View style={styles.msgTimeWrap}>
-                            <Text style={styles.msgTimeTxt}>{timeLabel}</Text>
-                            <Text
-                              style={[
-                                styles.dblChkTxt,
-                                isBuyer && styles.dblChkBlue,
-                              ]}
-                            >
-                              ✓✓
-                            </Text>
+                            <View style={styles.msgHeadRow}>
+                              <Text
+                                style={[
+                                  styles.msgSenderTxt,
+                                  { color: isBuyer ? '#11472C' : '#1B5E3A' },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {senderLabel}
+                              </Text>
+                              <View style={styles.msgTimeWrap}>
+                                {Boolean(m.editedAt && !isDeleted) && (
+                                  <Text style={styles.editedTagTxt}>Edited</Text>
+                                )}
+                                <Text style={styles.msgTimeTxt}>{timeLabel}</Text>
+                                {isBuyer && !isDeleted && (
+                                  <Text style={[styles.dblChkTxt, styles.dblChkBlue]}>
+                                    ✓✓
+                                  </Text>
+                                )}
+                              </View>
+                            </View>
+                            {isDeleted ? (
+                              <Text style={styles.msgDeletedTxt}>
+                                This message was deleted
+                              </Text>
+                            ) : (
+                              <Text style={styles.msgBodyTxt}>
+                                {String(m.message || '')}
+                              </Text>
+                            )}
+                            {!isDeleted && (
+                              <ChatReactionsBar
+                                reactions={m.reactions}
+                                myUserId={currentUserId}
+                                onReact={async (emoji) => {
+                                  if (!isPersisted || !onReactMessage) return;
+                                  await onReactMessage(activeThread.id, m.id, emoji);
+                                }}
+                              />
+                            )}
                           </View>
+                          <ChatMessageActions
+                            msgId={m.id}
+                            isMine={isBuyer}
+                            isDeleted={isDeleted}
+                            isPersisted={isPersisted}
+                            editingId={editingId}
+                            editText={editText}
+                            reactOpenId={reactOpenId}
+                            confirmDeleteId={confirmDeleteId}
+                            busy={actionBusy}
+                            onStartEdit={() => {
+                              setReactOpenId(null);
+                              setConfirmDeleteId(null);
+                              setEditingId(m.id);
+                              setEditText(String(m.message || ''));
+                            }}
+                            onChangeEditText={setEditText}
+                            onSaveEdit={async () => {
+                              if (!editText.trim() || !onEditMessage) return;
+                              setActionBusy(true);
+                              const ok = await onEditMessage(
+                                activeThread.id,
+                                m.id,
+                                editText.trim()
+                              );
+                              setActionBusy(false);
+                              if (ok) {
+                                setEditingId(null);
+                                setEditText('');
+                              }
+                            }}
+                            onCancelEdit={() => {
+                              setEditingId(null);
+                              setEditText('');
+                            }}
+                            onToggleReactPicker={() => {
+                              setEditingId(null);
+                              setConfirmDeleteId(null);
+                              setReactOpenId((cur) => (cur === m.id ? null : m.id));
+                            }}
+                            onPickReact={async (emoji) => {
+                              setReactOpenId(null);
+                              if (!onReactMessage) return;
+                              await onReactMessage(activeThread.id, m.id, emoji);
+                            }}
+                            onAskDelete={() => {
+                              setEditingId(null);
+                              setReactOpenId(null);
+                              setConfirmDeleteId(m.id);
+                            }}
+                            onConfirmDelete={async () => {
+                              if (!onDeleteMessage) return;
+                              setActionBusy(true);
+                              const ok = await onDeleteMessage(activeThread.id, m.id);
+                              setActionBusy(false);
+                              if (ok) setConfirmDeleteId(null);
+                            }}
+                            onCancelDelete={() => setConfirmDeleteId(null)}
+                          />
                         </View>
-                        <Text style={styles.msgBodyTxt}>
-                          {String(m.message || '')}
-                        </Text>
                       </View>
-                    </View>
+                    </React.Fragment>
                   );
                 })
               )}
@@ -480,6 +628,12 @@ export default function BuyerEnquiriesView({
                   >
                     <View style={styles.threadStoreIconBox}>
                       <StoreGlyph color="#4F9A2A" />
+                      <View
+                        style={[
+                          styles.avatarPresenceDot,
+                          t.sellerOnline ? styles.avatarDotOnline : styles.avatarDotOffline,
+                        ]}
+                      />
                     </View>
                     <View style={styles.threadBody}>
                       <View style={styles.threadTopRow}>
@@ -936,6 +1090,58 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+  },
+  chatHeaderParty: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  chatHeaderSellerTxt: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#0B311E',
+    flexShrink: 1,
+  },
+  viewProductPill: {
+    backgroundColor: '#174B35',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  viewProductPillTxt: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  avatarPresenceDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  avatarDotOnline: {
+    backgroundColor: '#16A34A',
+  },
+  avatarDotOffline: {
+    backgroundColor: '#9CA3AF',
+  },
+  editedTagTxt: {
+    fontSize: 9.5,
+    fontStyle: 'italic',
+    color: '#6B7280',
+  },
+  msgDeletedTxt: {
+    fontSize: 12,
+    fontStyle: 'italic',
+    color: '#6B7280',
+    lineHeight: 17,
   },
   backCircleBtn: {
     width: 34,
@@ -1064,47 +1270,58 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
   },
   msgRow: {
+    width: '100%',
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
   },
-  msgAvatarCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#EDF7E6',
-    borderWidth: 1,
-    borderColor: '#D5E5C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
+  msgRowMe: {
+    justifyContent: 'flex-end',
+  },
+  msgRowOther: {
+    justifyContent: 'flex-start',
+  },
+  msgCol: {
+    maxWidth: '88%',
+    minWidth: 120,
+  },
+  msgColMe: {
+    alignItems: 'flex-end',
+  },
+  msgColOther: {
+    alignItems: 'flex-start',
   },
   msgCard: {
-    flex: 1,
-    borderRadius: 13,
-    paddingHorizontal: 11,
+    maxWidth: '100%',
+    minWidth: 120,
+    borderRadius: 14,
+    paddingHorizontal: 12,
     paddingVertical: 9,
     borderWidth: 1,
   },
   msgCardMe: {
-    backgroundColor: '#E2F7D3',
-    borderColor: '#C2E6AA',
+    backgroundColor: '#ECF8E5',
+    borderColor: '#D5ECCA',
+    borderBottomRightRadius: 4,
   },
   msgCardSeller: {
     backgroundColor: '#FFFFFF',
-    borderColor: '#DFEAE0',
+    borderColor: '#E8EFE4',
+    borderBottomLeftRadius: 4,
+  },
+  msgCardDeleted: {
+    backgroundColor: '#F4F6F4',
+    borderColor: '#E2E8E0',
   },
   msgHeadRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     marginBottom: 4,
   },
   msgSenderTxt: {
     fontSize: 11.5,
-    fontWeight: '700',
-    flex: 1,
+    fontWeight: '800',
+    flexShrink: 1,
   },
   msgTimeTxt: {
     fontSize: 10.5,

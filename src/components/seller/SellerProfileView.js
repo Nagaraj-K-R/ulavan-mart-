@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ActivityIndicator,
   Alert,
@@ -196,7 +195,27 @@ export default function SellerProfileView({
   const [otpMessage, setOtpMessage] = useState('');
   const [otpError, setOtpError] = useState('');
   const [localVerifiedPhone, setLocalVerifiedPhone] = useState(false);
+  const [editAccountOpen, setEditAccountOpen] = useState(false);
+  const [accountDraft, setAccountDraft] = useState({
+    ownerName: profile?.ownerName || user?.name || '',
+    businessName: profile?.businessName || '',
+    phone: String(profile?.phone || '').replace(/\D/g, '').slice(-10),
+  });
+  const [accountSaving, setAccountSaving] = useState(false);
+  const [accountNotice, setAccountNotice] = useState('');
+  const [accountIsErr, setAccountIsErr] = useState(false);
+
   const [editLocationOpen, setEditLocationOpen] = useState(false);
+  const [locationDraft, setLocationDraft] = useState({
+    state: profile?.state || '',
+    district: profile?.district || '',
+    city: profile?.city || '',
+    address: profile?.address || '',
+    pinCode: profile?.pinCode || '',
+  });
+  const [locationSaving, setLocationSaving] = useState(false);
+  const [locationNotice, setLocationNotice] = useState('');
+  const [locationIsErr, setLocationIsErr] = useState(false);
 
   useEffect(() => {
     if (verifyPhonePrompt) {
@@ -204,23 +223,6 @@ export default function SellerProfileView({
       setShowPhoneVerify(true);
     }
   }, [verifyPhonePrompt, profile?.phone, form.phone]);
-
-  useEffect(() => {
-    let active = true;
-    const emailKey = String(profile?.email || user?.email || '').trim().toLowerCase();
-    if (!emailKey) {
-      setLocalVerifiedPhone(false);
-      return undefined;
-    }
-    AsyncStorage.getItem(`@ulavan_phone_verified_${emailKey}`)
-      .then((val) => {
-        if (active) setLocalVerifiedPhone(val === 'true');
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [profile?.email, user?.email]);
 
   const isPhoneVerified = Boolean(
     profile?.phoneVerified ||
@@ -277,10 +279,6 @@ export default function SellerProfileView({
       if (!res?.success) {
         setOtpError(res?.error || 'Invalid or expired OTP. Please try again.');
         return;
-      }
-      const emailKey = String(profile?.email || user?.email || '').trim().toLowerCase();
-      if (emailKey) {
-        await AsyncStorage.setItem(`@ulavan_phone_verified_${emailKey}`, 'true').catch(() => {});
       }
       const oldDigits = String(form.phone || profile?.phone || '').replace(/\D/g, '').slice(-10);
       const nextPhone = digits && digits !== oldDigits ? `+91 ${digits}` : form.phone || `+91 ${digits}`;
@@ -698,6 +696,154 @@ export default function SellerProfileView({
     }));
   };
 
+  const handleOpenEditAccount = () => {
+    setAccountNotice('');
+    setAccountIsErr(false);
+    setAccountDraft({
+      ownerName: profile?.ownerName || user?.name || '',
+      businessName: form.businessName || profile?.businessName || '',
+      phone: String(form.phone || profile?.phone || '').replace(/\D/g, '').slice(-10),
+    });
+    setEditAccountOpen(true);
+  };
+
+  const handleSaveAccountDetails = async () => {
+    const cleanName = String(accountDraft.ownerName || '').trim();
+    const cleanBiz = String(accountDraft.businessName || '').trim();
+    const cleanDigits = String(accountDraft.phone || '').replace(/\D/g, '');
+    const cleanPhone10 =
+      cleanDigits.length === 12 && cleanDigits.startsWith('91')
+        ? cleanDigits.slice(2)
+        : cleanDigits;
+
+    if (cleanName && cleanName.length < 2) {
+      setAccountIsErr(true);
+      setAccountNotice('Owner / Full name must be at least 2 characters.');
+      return;
+    }
+    if (!cleanBiz || cleanBiz.length < 2) {
+      setAccountIsErr(true);
+      setAccountNotice('Business / Farm name must be at least 2 characters.');
+      return;
+    }
+    if (cleanPhone10 && !/^\d{10}$/.test(cleanPhone10)) {
+      setAccountIsErr(true);
+      setAccountNotice('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    const oldPhone10 = String(form.phone || profile?.phone || '').replace(/\D/g, '').slice(-10);
+    const phoneChanged = Boolean(cleanPhone10 && cleanPhone10 !== oldPhone10);
+    const nextPhone = cleanPhone10 ? `+91 ${cleanPhone10}` : form.phone;
+    const nextForm = {
+      ...form,
+      name: cleanName || profile?.ownerName || user?.name || '',
+      ownerName: cleanName || profile?.ownerName || user?.name || '',
+      businessName: cleanBiz,
+      phone: nextPhone,
+      ...(phoneChanged ? { phoneVerified: false, mobileVerified: false } : {}),
+    };
+
+    setAccountSaving(true);
+    setAccountIsErr(false);
+    setAccountNotice('');
+    try {
+      const res = await updateSellerProfileOnBackend(nextForm, user, token);
+      if (!res?.success) {
+        setAccountIsErr(true);
+        setAccountNotice(res?.error || 'Could not update account details in database.');
+        return;
+      }
+      const savedProfile = res?.data?.profile || res?.profile || null;
+      const resolvedPhoneVerified =
+        savedProfile?.phoneVerified !== undefined
+          ? Boolean(savedProfile.phoneVerified)
+          : !phoneChanged && isPhoneVerified;
+      if (phoneChanged || savedProfile?.phoneVerified === false) {
+        setLocalVerifiedPhone(false);
+      }
+      setForm((prev) => ({
+        ...prev,
+        businessName: savedProfile?.businessName || cleanBiz,
+        phone: savedProfile?.mobile ? `+91 ${String(savedProfile.mobile).replace(/\D/g, '').slice(-10)}` : nextPhone,
+      }));
+      await onProfileSaved?.({
+        ...nextForm,
+        ...(savedProfile?.businessName ? { businessName: savedProfile.businessName } : {}),
+        ...(savedProfile?.name ? { name: savedProfile.name, ownerName: savedProfile.name } : {}),
+        ...(savedProfile?.mobile ? { phone: `+91 ${String(savedProfile.mobile).replace(/\D/g, '').slice(-10)}` } : {}),
+        phoneVerified: resolvedPhoneVerified,
+      });
+      setEditAccountOpen(false);
+      setAccountIsErr(false);
+      setAccountNotice(
+        phoneChanged
+          ? 'Account details saved to database. Please re-verify your new mobile number.'
+          : 'Account details updated successfully!'
+      );
+      setTimeout(() => setAccountNotice(''), 4000);
+    } finally {
+      setAccountSaving(false);
+    }
+  };
+
+  const handleOpenEditLocation = () => {
+    setLocationNotice('');
+    setLocationIsErr(false);
+    setLocationDraft({
+      state: form.state || profile?.state || '',
+      district: form.district || profile?.district || '',
+      city: form.city || profile?.city || '',
+      address: form.address || profile?.address || '',
+      pinCode: form.pinCode || profile?.pinCode || '',
+    });
+    setEditLocationOpen(true);
+  };
+
+  const handleSaveLocationDetails = async () => {
+    const cleanPin = String(locationDraft.pinCode || '').replace(/\D/g, '').slice(0, 6);
+    if (cleanPin && cleanPin.length !== 6) {
+      setLocationIsErr(true);
+      setLocationNotice('PIN code must be 6 digits.');
+      return;
+    }
+    const nextForm = {
+      ...form,
+      state: String(locationDraft.state || '').trim(),
+      district: String(locationDraft.district || '').trim(),
+      city: String(locationDraft.city || '').trim(),
+      address: String(locationDraft.address || '').trim(),
+      pinCode: cleanPin,
+    };
+
+    setLocationSaving(true);
+    setLocationIsErr(false);
+    setLocationNotice('');
+    try {
+      const res = await updateSellerProfileOnBackend(nextForm, user, token);
+      if (!res?.success) {
+        setLocationIsErr(true);
+        setLocationNotice(res?.error || 'Could not update location in database.');
+        return;
+      }
+      setForm((prev) => ({
+        ...prev,
+        state: nextForm.state,
+        district: nextForm.district,
+        city: nextForm.city,
+        address: nextForm.address,
+        pinCode: nextForm.pinCode,
+      }));
+      await onProfileSaved?.(nextForm);
+      setEditLocationOpen(false);
+      setLocationIsErr(false);
+      setLocationNotice('Location updated successfully!');
+      setTimeout(() => setLocationNotice(''), 3500);
+    } finally {
+      setLocationSaving(false);
+    }
+  };
+
   const handleSaveSettings = async () => {
     setSaving(true);
     setSaveIsErr(false);
@@ -898,81 +1044,42 @@ export default function SellerProfileView({
             )}
           </View>
 
-          {[
-            {
-              key: 'useAsBuyerToo',
-              icon: 'store',
-              title: 'Use this account as a Buyer too',
-              subtitle: 'Browse and source produce with the same login',
-              value: form.useAsBuyerToo,
-            },
-            {
-              key: 'showPhoneToBuyers',
-              icon: 'phone',
-              title: 'Show phone number to verified buyers',
-              subtitle: 'Display contact number on product enquiries',
-              value: form.showPhoneToBuyers,
-            },
-          ].map((pref, idx) => (
-            <React.Fragment key={pref.key}>
-              {idx > 0 && <View style={s.divider} />}
-              <View style={s.prefToggleRow}>
-                <View style={s.prefIconBox}>
-                  <SellerIcon name={pref.icon} color={SELLER_DARK_GREEN} size={15} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.prefTitle}>{pref.title}</Text>
-                  <Text style={s.prefSub}>{pref.subtitle}</Text>
-                </View>
-                <PrefToggleSwitch
-                  accessibilityLabel={pref.title}
-                  value={pref.value}
-                  onToggle={() =>
-                    setForm((p) => ({ ...p, [pref.key]: !p[pref.key] }))
-                  }
-                />
-              </View>
-            </React.Fragment>
-          ))}
-
-          <View style={s.divider} />
-
-          <View style={{ gap: 10 }}>
-            <Text style={s.prefSectionLabel}>Notification channels</Text>
-            <View style={s.channelGrid}>
-              {[
-                { key: 'inApp', label: 'In-app', icon: 'bell' },
-                { key: 'email', label: 'Email', icon: 'mail' },
-                { key: 'sms', label: 'SMS', icon: 'chat' },
-              ].map((ch) => {
-                const active = Boolean(form.notificationChannels?.[ch.key]);
-                return (
-                  <TouchableOpacity
-                    key={ch.key}
-                    style={[
-                      s.channelGridBtn,
-                      active && s.channelGridBtnActive,
-                    ]}
-                    onPress={() => toggleChannel(ch.key)}
-                    activeOpacity={0.8}
-                  >
-                    <SellerIcon
-                      name={ch.icon}
-                      color={active ? SELLER_DARK_GREEN : '#526056'}
-                      size={15}
-                    />
-                    <Text
-                      style={[
-                        s.channelGridText,
-                        active && s.channelGridTextActive,
-                      ]}
-                    >
-                      {ch.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+          <View style={s.prefToggleRow}>
+            <View style={s.prefIconBox}>
+              <SellerIcon name="phone" color={SELLER_DARK_GREEN} size={15} />
             </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.prefTitle}>Show phone number to verified buyers</Text>
+              <Text style={s.prefSub}>Display contact number on product enquiries</Text>
+            </View>
+            <PrefToggleSwitch
+              accessibilityLabel="Show phone number to verified buyers"
+              value={form.showPhoneToBuyers}
+              onToggle={async () => {
+                if (saving) return;
+                const prevVal = Boolean(form.showPhoneToBuyers);
+                const nextForm = { ...form, showPhoneToBuyers: !prevVal };
+                setForm(nextForm);
+                setSaving(true);
+                setSaveIsErr(false);
+                setSaveNotice('');
+                try {
+                  const res = await updateSellerProfileOnBackend(nextForm, user, token);
+                  if (res?.success || !token) {
+                    setSaveIsErr(false);
+                    setSaveNotice('Preference saved.');
+                    onProfileSaved?.(nextForm);
+                  } else {
+                    setForm((p) => ({ ...p, showPhoneToBuyers: prevVal }));
+                    setSaveIsErr(true);
+                    setSaveNotice(res?.error || 'Could not save preference.');
+                  }
+                } finally {
+                  setSaving(false);
+                  setTimeout(() => setSaveNotice(''), 2500);
+                }
+              }}
+            />
           </View>
 
           {!!saveNotice && (
@@ -982,18 +1089,6 @@ export default function SellerProfileView({
               </Text>
             </View>
           )}
-
-          <TouchableOpacity
-            style={[s.savePillBtn, saving && { opacity: 0.65 }]}
-            disabled={saving}
-            onPress={handleSaveSettings}
-            activeOpacity={0.85}
-          >
-            <SellerIcon name="save" color={SELLER_DARK_GREEN} size={14} />
-            <Text style={s.savePillBtnText}>
-              {saving ? 'Saving...' : 'Save settings'}
-            </Text>
-          </TouchableOpacity>
         </View>
 
         <View style={s.card}>
@@ -1198,17 +1293,132 @@ export default function SellerProfileView({
             <Text style={s.profCardTitle}>Account Details</Text>
             <Text style={s.profCardSub}>Your basic account information</Text>
           </View>
-          {onNavigateTab && (
-            <TouchableOpacity
-              style={s.profEditPillBtn}
-              onPress={() => onNavigateTab('settings')}
-              activeOpacity={0.8}
-            >
-              <Text style={s.profEditPillText}>✎ Edit</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            style={s.profEditPillBtn}
+            onPress={() => {
+              if (editAccountOpen) {
+                setEditAccountOpen(false);
+                setAccountNotice('');
+              } else {
+                handleOpenEditAccount();
+              }
+            }}
+            disabled={accountSaving}
+            activeOpacity={0.8}
+          >
+            <Text style={s.profEditPillText}>
+              {editAccountOpen ? 'Cancel' : '✎ Edit'}
+            </Text>
+          </TouchableOpacity>
         </View>
 
+        {!!accountNotice && (
+          <View
+            style={[
+              s.noticeBox,
+              { marginTop: 10 },
+              accountIsErr && { backgroundColor: '#FDECEC' },
+            ]}
+          >
+            <Text style={[s.noticeText, accountIsErr && { color: '#C53030' }]}>
+              {accountNotice}
+            </Text>
+          </View>
+        )}
+
+        {editAccountOpen ? (
+          <View style={{ gap: 10, marginTop: 12 }}>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>Owner / Full Name</Text>
+              <TextInput
+                style={s.input}
+                value={accountDraft.ownerName}
+                onChangeText={(v) =>
+                  setAccountDraft((prev) => ({ ...prev, ownerName: v }))
+                }
+                placeholder="Enter full name"
+                placeholderTextColor="#9BA59E"
+              />
+            </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>Business / Farm Name *</Text>
+              <TextInput
+                style={s.input}
+                value={accountDraft.businessName}
+                onChangeText={(v) =>
+                  setAccountDraft((prev) => ({ ...prev, businessName: v }))
+                }
+                placeholder="Enter business or farm name"
+                placeholderTextColor="#9BA59E"
+              />
+            </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>Mobile Number (10 digits)</Text>
+              <TextInput
+                style={s.input}
+                keyboardType="phone-pad"
+                maxLength={10}
+                value={accountDraft.phone}
+                onChangeText={(v) =>
+                  setAccountDraft((prev) => ({
+                    ...prev,
+                    phone: String(v || '').replace(/\D/g, '').slice(0, 10),
+                  }))
+                }
+                placeholder="Enter 10-digit mobile number"
+                placeholderTextColor="#9BA59E"
+              />
+              <Text style={{ fontSize: 11, color: '#6B7C6E', marginTop: 3 }}>
+                Changing mobile number resets verification status until re-verified.
+              </Text>
+            </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>Email Address (Read-only)</Text>
+              <TextInput
+                style={[s.input, { backgroundColor: '#F3F6F1', color: '#6B7C6E' }]}
+                value={form.email || profile?.email || ''}
+                editable={false}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+              <TouchableOpacity
+                style={[
+                  s.profEditPillBtn,
+                  { flex: 1, alignItems: 'center', paddingVertical: 11 },
+                ]}
+                disabled={accountSaving}
+                onPress={() => {
+                  setEditAccountOpen(false);
+                  setAccountNotice('');
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={s.profEditPillText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  s.savePillBtn,
+                  {
+                    flex: 1.4,
+                    marginTop: 0,
+                    justifyContent: 'center',
+                    paddingVertical: 11,
+                  },
+                  accountSaving && { opacity: 0.65 },
+                ]}
+                disabled={accountSaving}
+                onPress={handleSaveAccountDetails}
+                activeOpacity={0.85}
+              >
+                <SellerIcon name="save" color={SELLER_DARK_GREEN} size={14} />
+                <Text style={s.savePillBtnText}>
+                  {accountSaving ? 'Saving...' : 'Save Changes'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
         <View style={s.profDetailRows}>
           <View style={s.profDetailRow}>
             <SellerIcon name="mail" color="#526458" size={16} />
@@ -1357,6 +1567,7 @@ export default function SellerProfileView({
             </View>
           </View>
         </View>
+        )}
       </View>
 
       {/* Location Details Card (img3) */}
@@ -1371,14 +1582,36 @@ export default function SellerProfileView({
           </View>
           <TouchableOpacity
             style={s.profEditPillBtn}
-            onPress={() => setEditLocationOpen((v) => !v)}
+            onPress={() => {
+              if (editLocationOpen) {
+                setEditLocationOpen(false);
+                setLocationNotice('');
+              } else {
+                handleOpenEditLocation();
+              }
+            }}
+            disabled={locationSaving}
             activeOpacity={0.8}
           >
             <Text style={s.profEditPillText}>
-              {editLocationOpen ? 'Done' : '✎ Edit'}
+              {editLocationOpen ? 'Cancel' : '✎ Edit'}
             </Text>
           </TouchableOpacity>
         </View>
+
+        {!!locationNotice && (
+          <View
+            style={[
+              s.noticeBox,
+              { marginTop: 10 },
+              locationIsErr && { backgroundColor: '#FDECEC' },
+            ]}
+          >
+            <Text style={[s.noticeText, locationIsErr && { color: '#C53030' }]}>
+              {locationNotice}
+            </Text>
+          </View>
+        )}
 
         {editLocationOpen ? (
           <View style={{ gap: 10, marginTop: 10 }}>
@@ -1386,18 +1619,36 @@ export default function SellerProfileView({
               <Text style={s.regLabel}>State</Text>
               <TextInput
                 style={s.input}
-                value={form.state}
-                onChangeText={(v) => setForm((prev) => ({ ...prev, state: v }))}
+                value={locationDraft.state}
+                onChangeText={(v) =>
+                  setLocationDraft((prev) => ({ ...prev, state: v }))
+                }
                 placeholder="State"
+                placeholderTextColor="#9BA59E"
               />
             </View>
             <View style={s.fieldBlock}>
               <Text style={s.regLabel}>District</Text>
               <TextInput
                 style={s.input}
-                value={form.district}
-                onChangeText={(v) => setForm((prev) => ({ ...prev, district: v }))}
+                value={locationDraft.district}
+                onChangeText={(v) =>
+                  setLocationDraft((prev) => ({ ...prev, district: v }))
+                }
                 placeholder="District"
+                placeholderTextColor="#9BA59E"
+              />
+            </View>
+            <View style={s.fieldBlock}>
+              <Text style={s.regLabel}>Address</Text>
+              <TextInput
+                style={s.input}
+                value={locationDraft.address}
+                onChangeText={(v) =>
+                  setLocationDraft((prev) => ({ ...prev, address: v }))
+                }
+                placeholder="Street / Farm address"
+                placeholderTextColor="#9BA59E"
               />
             </View>
             <View style={s.fieldBlock}>
@@ -1406,15 +1657,53 @@ export default function SellerProfileView({
                 style={s.input}
                 keyboardType="numeric"
                 maxLength={6}
-                value={form.pinCode}
+                value={locationDraft.pinCode}
                 onChangeText={(v) =>
-                  setForm((prev) => ({
+                  setLocationDraft((prev) => ({
                     ...prev,
                     pinCode: String(v || '').replace(/\D/g, '').slice(0, 6),
                   }))
                 }
-                placeholder="PIN Code"
+                placeholder="6-digit PIN Code"
+                placeholderTextColor="#9BA59E"
               />
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+              <TouchableOpacity
+                style={[
+                  s.profEditPillBtn,
+                  { flex: 1, alignItems: 'center', paddingVertical: 11 },
+                ]}
+                disabled={locationSaving}
+                onPress={() => {
+                  setEditLocationOpen(false);
+                  setLocationNotice('');
+                }}
+                activeOpacity={0.8}
+              >
+                <Text style={s.profEditPillText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  s.savePillBtn,
+                  {
+                    flex: 1.4,
+                    marginTop: 0,
+                    justifyContent: 'center',
+                    paddingVertical: 11,
+                  },
+                  locationSaving && { opacity: 0.65 },
+                ]}
+                disabled={locationSaving}
+                onPress={handleSaveLocationDetails}
+                activeOpacity={0.85}
+              >
+                <SellerIcon name="save" color={SELLER_DARK_GREEN} size={14} />
+                <Text style={s.savePillBtnText}>
+                  {locationSaving ? 'Saving...' : 'Save Location'}
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
         ) : (
@@ -1479,256 +1768,6 @@ export default function SellerProfileView({
           </View>
         )}
 
-        <View style={s.onboardPanel}>
-          <Text style={s.onboardKicker}>
-            {String(unlockedCategories[0] || form.sellerType || 'SELLER').toUpperCase()} ENTERPRISE
-          </Text>
-
-          <View style={s.fieldBlock}>
-            <Text style={s.regLabel}>Enterprise name</Text>
-            <View style={s.regReadBox}>
-              <Text style={s.regReadText} numberOfLines={1}>
-                {form.businessName || '—'}
-              </Text>
-            </View>
-          </View>
-
-          {Boolean(form.businessDetails) && (
-            <View style={s.fieldBlock}>
-              <Text style={s.regLabel}>Primary enterprise activity</Text>
-              <View style={s.regReadBox}>
-                <Text style={s.regReadText}>
-                  {form.businessDetails}
-                </Text>
-              </View>
-            </View>
-          )}
-
-          {complianceQuestions.length > 0 ? (
-            complianceQuestions.map((q) => {
-              const val = complianceAnswers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '');
-              const followKey = `${q.answerKey}_followUp`;
-
-              if (q.type === 'Yes / No') {
-                return (
-                  <View key={q.answerKey} style={s.fieldBlock}>
-                    <Text style={s.regLabel}>{q.question}</Text>
-                    <View style={s.segPillWrap}>
-                      {['Yes', 'No'].map((opt) => {
-                        const active = val === opt;
-                        return (
-                          <View
-                            key={opt}
-                            style={[s.segPillBtn, active && s.segPillBtnActive]}
-                          >
-                            <Text style={[s.segPillText, active && s.segPillTextActive]}>
-                              {opt}
-                            </Text>
-                          </View>
-                        );
-                      })}
-                    </View>
-                    {val === 'Yes' && (q.followUpLabel || q.followUpKey) ? (
-                      <View style={[s.fieldBlock, { marginTop: 6 }]}>
-                        <Text style={s.regLabel}>
-                          {q.followUpLabel || 'License / Registration Number'}
-                        </Text>
-                        <View style={s.regReadBox}>
-                          <Text style={s.regReadText} numberOfLines={1}>
-                            {complianceAnswers[followKey] || '—'}
-                          </Text>
-                        </View>
-                      </View>
-                    ) : null}
-                  </View>
-                );
-              }
-
-              return (
-                <View key={q.answerKey} style={s.fieldBlock}>
-                  <Text style={s.regLabel}>{q.question}</Text>
-                  <View style={s.regReadBox}>
-                    <Text style={s.regReadText}>
-                      {val || '—'}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })
-          ) : (
-            <View style={s.fieldBlock}>
-              <Text style={s.regLabel}>Are you GST registered?</Text>
-              <View style={s.segPillWrap}>
-                {['Yes', 'No'].map((opt) => {
-                  const active = form.gstRegistered === opt;
-                  return (
-                    <View
-                      key={opt}
-                      style={[s.segPillBtn, active && s.segPillBtnActive]}
-                    >
-                      <Text style={[s.segPillText, active && s.segPillTextActive]}>
-                        {opt}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-              {form.gstRegistered === 'Yes' && (
-                <View style={[s.fieldBlock, { marginTop: 6 }]}>
-                  <Text style={s.regLabel}>GSTIN Number</Text>
-                  <View style={s.regReadBox}>
-                    <Text style={s.regReadText} numberOfLines={1}>
-                      {form.gstin || '—'}
-                    </Text>
-                  </View>
-                </View>
-              )}
-            </View>
-          )}
-        </View>
-      </View>
-
-      {/* Location Details Card (View Only) */}
-      <View style={s.card}>
-        <View style={s.regCardHead}>
-          <View style={s.regIconBadge}>
-            <SellerIcon name="pin" color={SELLER_DARK_GREEN} size={15} />
-          </View>
-          <Text style={s.regCardTitle}>Location details</Text>
-        </View>
-
-        <View style={s.fieldBlock}>
-          <Text style={s.regLabel}>Street / farm address</Text>
-          <View style={s.regReadBox}>
-            <Text style={s.regReadText}>
-              {form.address || '—'}
-            </Text>
-          </View>
-        </View>
-
-        <View style={s.row2Col}>
-          <View style={[s.fieldBlock, { flex: 1 }]}>
-            <Text style={s.regLabel}>District</Text>
-            <View style={s.regReadBox}>
-              <Text style={s.regReadText} numberOfLines={1}>
-                {form.district || '—'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={[s.fieldBlock, { flex: 1 }]}>
-            <Text style={s.regLabel}>Village / Taluk</Text>
-            <View style={s.regReadBox}>
-              <Text style={s.regReadText} numberOfLines={1}>
-                {form.city || '—'}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={s.row2Col}>
-          <View style={[s.fieldBlock, { flex: 1 }]}>
-            <Text style={s.regLabel}>State</Text>
-            <View style={s.regReadBox}>
-              <Text style={s.regReadText} numberOfLines={1}>
-                {form.state || '—'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={[s.fieldBlock, { flex: 1 }]}>
-            <Text style={s.regLabel}>PIN code</Text>
-            <View style={s.regReadBox}>
-              <Text style={s.regReadText} numberOfLines={1}>
-                {form.pinCode || '—'}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </View>
-
-      {/* Verification Documents Card (View Only) */}
-      <View style={s.card}>
-        <View style={s.regCardHead}>
-          <View style={s.regIconBadge}>
-            <SellerIcon name="doc" color={SELLER_DARK_GREEN} size={15} />
-          </View>
-          <Text style={[s.regCardTitle, { flex: 1 }]}>Verification documents</Text>
-          <View style={s.docCountPill}>
-            <Text style={s.docCountText}>{uploadedDocsCount} uploaded</Text>
-          </View>
-        </View>
-
-        {verificationDocs.length === 0 ? (
-          <View style={s.docEmptyBox}>
-            <Text style={s.helper}>
-              No extra verification documents required for your active categories.
-            </Text>
-          </View>
-        ) : (
-          <View style={s.docListBox}>
-            {verificationDocs.map((docItem, idx) => {
-              const isUploaded = Boolean(
-                docItem.docRecord?.documentId || docItem.docRecord?.url || docItem.docRecord?.uri
-              );
-              const isDownloading = downloadingKey === (docItem.key || docItem.title || 'doc');
-              return (
-                <TouchableOpacity
-                  key={docItem.key}
-                  activeOpacity={0.78}
-                  onPress={() => openDocumentPreview(docItem.docRecord, docItem.title, docItem.code)}
-                  style={[
-                    s.docRow,
-                    idx < verificationDocs.length - 1 && s.docRowDivider,
-                  ]}
-                >
-                  <View style={s.regIconBadge}>
-                    <SellerIcon name="doc" color={SELLER_DARK_GREEN} size={15} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={s.docRowTitle} numberOfLines={1}>
-                      {docItem.title}
-                    </Text>
-                    <Text
-                      style={[
-                        s.docRowStatus,
-                        isUploaded && { color: '#15803D', fontWeight: '600' },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {isUploaded
-                        ? `Uploaded · ${docItem.docRecord.fileName || 'Document'}`
-                        : 'Tap Download to save document'}
-                    </Text>
-                  </View>
-
-                  <TouchableOpacity
-                    style={[s.docUploadBtn, isDownloading && { opacity: 0.65 }]}
-                    onPress={() => handleDownloadDocument(docItem)}
-                    disabled={Boolean(downloadingKey)}
-                    activeOpacity={0.8}
-                  >
-                    {isDownloading ? (
-                      <ActivityIndicator size="small" color={SELLER_DARK_GREEN} />
-                    ) : (
-                      <SellerIcon name="download" color={SELLER_DARK_GREEN} size={14} />
-                    )}
-                    <Text style={s.docUploadBtnText}>
-                      {isDownloading ? 'Saving...' : 'Download'}
-                    </Text>
-                  </TouchableOpacity>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
-      </View>
-
-      {/* Read-Only Sync Status Footer */}
-      <View style={s.saveCard}>
-        <Text style={s.syncStatusText}>
-          ✓ Registration &amp; onboarding details synced · View only
-        </Text>
       </View>
 
       {/* Document Preview Modal */}

@@ -10,7 +10,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   SELLER_CREAM,
   SELLER_DARK_GREEN,
@@ -31,7 +30,9 @@ import SellerNotificationsView from '../components/seller/notifications/SellerNo
 import SellerProfileView from '../components/seller/SellerProfileView';
 import {
   buildSellerProfileSummary,
+  deleteEnquiryMessage,
   deleteSellerProduct,
+  editEnquiryMessage,
   fetchLiveMembershipPlans,
   fetchMarketplaceProducts,
   fetchSellerDashboard,
@@ -46,6 +47,7 @@ import {
   normalizeSellerEnquiry,
   normalizeSellerNotification,
   normalizeSellerProduct,
+  reactToEnquiryMessage,
   respondToSellerEnquiry,
   toggleSellerProductStatus,
 } from '../services/sellerPortalApi';
@@ -94,8 +96,9 @@ export default function SellerPortal({
   const [verifyPhonePrompt, setVerifyPhonePrompt] = useState(false);
   const [productStatusFilter, setProductStatusFilter] = useState('All statuses');
   const [activeEnquiryId, setActiveEnquiryId] = useState(null);
+  const [chatInteracting, setChatInteracting] = useState(false);
   const [todayKey, setTodayKey] = useState(() => new Date().toDateString());
-  const [localActivatedAt, setLocalActivatedAt] = useState(null);
+  const localActivatedAt = null;
 
   const scrollRef = useRef(null);
   const activeToken = token || getSessionCache()?.token || '';
@@ -103,30 +106,6 @@ export default function SellerPortal({
     () => ({ ...(user || {}), ...(liveUser || {}) }),
     [user, liveUser]
   );
-
-  const sellerStorageId = String(
-    mergedUser?.id || mergedUser?.userId || mergedUser?.email || 'default'
-  ).toLowerCase();
-  const activationStorageKey = `@ulavan_seller_pass_activated_at_${sellerStorageId}`;
-
-  useEffect(() => {
-    let active = true;
-    AsyncStorage.getItem(activationStorageKey)
-      .then((saved) => {
-        if (!active) return;
-        if (saved) {
-          setLocalActivatedAt(saved);
-        } else {
-          const nowIso = new Date().toISOString();
-          setLocalActivatedAt(nowIso);
-          AsyncStorage.setItem(activationStorageKey, nowIso).catch(() => {});
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [activationStorageKey]);
 
   const profile = useMemo(
     () =>
@@ -343,7 +322,7 @@ export default function SellerPortal({
   };
 
   useEffect(() => {
-    if (activeTab !== 'enquiries') return;
+    if (activeTab !== 'enquiries' || chatInteracting) return;
     const timer = setInterval(async () => {
       const sellerId = mergedUser?.id || mergedUser?.userId || user?.id;
       const enqList = await fetchSellerEnquiries(sellerId, activeToken).catch(() => null);
@@ -352,7 +331,7 @@ export default function SellerPortal({
       }
     }, 5000);
     return () => clearInterval(timer);
-  }, [activeTab, activeToken, mergedUser?.id, mergedUser?.userId, user?.id]);
+  }, [activeTab, activeToken, mergedUser?.id, mergedUser?.userId, user?.id, chatInteracting]);
 
   const handleLogout = () => {
     clearSessionCache();
@@ -455,8 +434,10 @@ export default function SellerPortal({
           enquiries={enquiries}
           products={products}
           sellerName={profile.businessName || mergedUser?.name || 'You'}
+          currentUserId={mergedUser?.id || user?.id || ''}
           activeEnquiryId={activeEnquiryId}
           onSelectEnquiry={setActiveEnquiryId}
+          onInteractionChange={setChatInteracting}
           refreshing={refreshing}
           onRefresh={handleRefresh}
           onSendResponse={async (id, text) => {
@@ -472,6 +453,33 @@ export default function SellerPortal({
               )
             );
             if (res.success) await syncAllSellerData();
+          }}
+          onEditMessage={async (id, msgId, text) => {
+            const res = await editEnquiryMessage(id, msgId, text, activeToken, profile.id);
+            if (res?.success) {
+              const enqList = await fetchSellerEnquiries(profile.id, activeToken).catch(() => null);
+              if (Array.isArray(enqList)) setEnquiries(enqList);
+              return true;
+            }
+            return false;
+          }}
+          onDeleteMessage={async (id, msgId) => {
+            const res = await deleteEnquiryMessage(id, msgId, activeToken, profile.id);
+            if (res?.success) {
+              const enqList = await fetchSellerEnquiries(profile.id, activeToken).catch(() => null);
+              if (Array.isArray(enqList)) setEnquiries(enqList);
+              return true;
+            }
+            return false;
+          }}
+          onReactMessage={async (id, msgId, emoji) => {
+            const res = await reactToEnquiryMessage(id, msgId, emoji, activeToken, profile.id);
+            if (res?.success) {
+              const enqList = await fetchSellerEnquiries(profile.id, activeToken).catch(() => null);
+              if (Array.isArray(enqList)) setEnquiries(enqList);
+              return true;
+            }
+            return false;
           }}
           onToggleReviewAccess={async (id, allowReview) => {
             const res = await grantBuyerReviewAccess(
@@ -693,9 +701,12 @@ export default function SellerPortal({
               if (updatedForm.phoneVerified) setVerifyPhonePrompt(false);
               setLiveUser((prev) => ({
                 ...(prev || {}),
+                ...(updatedForm.name || updatedForm.ownerName
+                  ? { name: updatedForm.name || updatedForm.ownerName }
+                  : {}),
                 email: updatedForm.email || prev?.email,
                 mobile:
-                  String(updatedForm.phone || '').replace(/\D/g, '') ||
+                  String(updatedForm.phone || '').replace(/\D/g, '').slice(-10) ||
                   prev?.mobile,
                 ...(updatedForm.phoneVerified !== undefined
                   ? {

@@ -1,9 +1,6 @@
   import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getBaseUrl } from '../config/api';
 import { fetchLiveUser, getSessionCache } from './authService';
-
-const SELLER_DOCS_CACHE_PREFIX = '@ulavan_seller_uploaded_docs_v1_';
 
 export const SELLER_CATEGORIES_LIST = [];
 
@@ -798,36 +795,14 @@ function getSellerDocsStorageKeys(userOrProfile) {
   return Array.from(new Set(candidates)).map((k) => `${SELLER_DOCS_CACHE_PREFIX}${k}`);
 }
 
-export async function saveSellerUploadedDocsCache(docsInput, userOrProfile, { merge = true } = {}) {
-  const keys = getSellerDocsStorageKeys(userOrProfile || getSessionCache()?.user);
-  if (keys.length === 0) return;
-  const incoming = normalizeDocumentCollection(docsInput);
-  if (incoming.length === 0 && merge) return;
-  const existing = merge ? await loadSellerUploadedDocsCache(userOrProfile) : [];
-  const merged = merge ? mergeDocumentCollections(existing, incoming) : incoming;
-  const serialized = JSON.stringify(merged);
-  await Promise.all(keys.map((k) => AsyncStorage.setItem(k, serialized).catch(() => {})));
+export async function saveSellerUploadedDocsCache() {
+  // Intentionally disabled: PostgreSQL is the single source of truth for verification documents.
+  return;
 }
 
-export async function loadSellerUploadedDocsCache(userOrProfile) {
-  const keys = getSellerDocsStorageKeys(userOrProfile || getSessionCache()?.user);
-  if (keys.length === 0) return [];
-  const results = await Promise.all(
-    keys.map((k) => AsyncStorage.getItem(k).catch(() => null))
-  );
-  const parsed = [];
-  for (const raw of results) {
-    if (!raw) continue;
-    try {
-      const data = JSON.parse(raw);
-      if (Array.isArray(data) || (data && typeof data === 'object')) {
-        parsed.push(data);
-      }
-    } catch {
-      // Ignore corrupt cache entries
-    }
-  }
-  return parsed.length > 0 ? mergeDocumentCollections(...parsed) : [];
+export async function loadSellerUploadedDocsCache() {
+  // Intentionally disabled: always hydrate seller documents directly from backend APIs.
+  return [];
 }
 
 export async function fetchDocumentRecordById(documentId, token) {
@@ -945,9 +920,8 @@ export async function fetchLatestSellerDocs(
       '/api/v1/applications/me',
       '/api/v1/applications',
       '/api/v1/onboarding/application',
-      '/api/v1/onboarding/seller-profile',
-      '/api/v1/seller/application',
-      '/api/v1/onboarding/status',
+      '/api/v1/applications/status',
+      '/api/v1/onboarding/draft',
       ...(sellerId ? [`/api/v1/applications?sellerId=${encodeURIComponent(sellerId)}`] : []),
     ];
     const tasks = [
@@ -1095,10 +1069,18 @@ export async function fetchLiveMembershipPlans(token) {
     if (plan.price !== undefined && Number(plan.price) > 0) {
       return Number(plan.price);
     }
+    if (plan.priceInPaise !== undefined && Number(plan.priceInPaise) > 0) {
+      return Math.round(Number(plan.priceInPaise) / 100);
+    }
     if (plan.amountPaise !== undefined && Number(plan.amountPaise) > 0) {
       return Math.round(Number(plan.amountPaise) / 100);
     }
     return fallback;
+  };
+
+  const extractSlots = (plan, fallback) => {
+    const val = Number(plan?.sellerSlots);
+    return Number.isFinite(val) && val >= 1 ? Math.round(val) : fallback;
   };
 
   return {
@@ -1106,7 +1088,9 @@ export async function fetchLiveMembershipPlans(token) {
     plans: list,
     sellerAnnual: extractRupees(sellerPlan, 365),
     buyerAnnual: extractRupees(buyerAnnualPlan, 365),
-    buyerTopup10: extractRupees(buyerTopupPlan, 2),
+    buyerTopup10: extractRupees(buyerTopupPlan, 10),
+    buyerAnnualSlots: extractSlots(buyerAnnualPlan, 10),
+    buyerTopupSlots: extractSlots(buyerTopupPlan, 10),
     sellerPlan: sellerPlan || null,
     buyerAnnualPlan: buyerAnnualPlan || null,
     buyerTopupPlan: buyerTopupPlan || null,
@@ -1148,7 +1132,8 @@ export function normalizeSellerProduct(p) {
     listingStatus: formatListingStatus(p.status),
     image: primaryImg?.url || '',
     adminComments: p.adminComments || '',
-    views: Number(p.views ?? p.viewCount ?? p.clicks ?? p.impressions ?? 0) || 0,
+    views: Number(p.viewsCount ?? p.views_count ?? p.views ?? p.viewCount ?? 0) || 0,
+    viewsCount: Number(p.viewsCount ?? p.views_count ?? p.views ?? p.viewCount ?? 0) || 0,
     createdAt: p.createdAt || p.updatedAt || null,
     raw: p,
   };
@@ -1509,7 +1494,17 @@ export async function updateSellerProfileOnBackend(updates, existingUser, token)
     }
   }
 
+  const rawMobileDigits = String(updates.phone ?? updates.mobile ?? '').replace(/\D/g, '');
+  const cleanMobile10 =
+    rawMobileDigits.length === 12 && rawMobileDigits.startsWith('91')
+      ? rawMobileDigits.slice(2)
+      : rawMobileDigits.length >= 10
+        ? rawMobileDigits.slice(-10)
+        : rawMobileDigits;
+  const cleanOwnerName = String(updates.name ?? updates.ownerName ?? '').trim();
+
   const payload = {
+    ...(cleanOwnerName ? { name: cleanOwnerName } : {}),
     sellerType,
     sellerTypes: Array.isArray(updates.unlockedCategories) && updates.unlockedCategories.length > 0
       ? updates.unlockedCategories
@@ -1524,7 +1519,7 @@ export async function updateSellerProfileOnBackend(updates, existingUser, token)
     vaBrandName: businessName,
     otherSellerName: businessName,
     email: updates.email,
-    mobile: String(updates.phone || '').replace(/\D/g, ''),
+    ...(cleanMobile10 ? { mobile: cleanMobile10 } : {}),
     district: updates.district || updates.city || '',
     village: updates.city || '',
     farmAddress: updates.address || '',
@@ -1572,6 +1567,7 @@ export async function createSellerPlanOrder(planOrOpts = 'SELLER_ANNUAL', token)
         categories: Array.isArray(planOrOpts.categories) ? planOrOpts.categories : [],
         mode: planOrOpts.mode || (planOrOpts.isUnlock ? 'unlock' : 'initial'),
         isUnlock: Boolean(planOrOpts.isUnlock || planOrOpts.mode === 'unlock'),
+        ...(planOrOpts.unlockRequestId ? { unlockRequestId: planOrOpts.unlockRequestId } : {}),
       }
     : { planId: planOrOpts || 'SELLER_ANNUAL' };
 
@@ -1654,10 +1650,14 @@ export function normalizeSellerEnquiry(e, idx = 0) {
     message: e?.message || '',
     messages: Array.isArray(e?.messages) ? e.messages : [],
     quantityRequired: e?.quantity || e?.requestedQuantity || e?.quantityRequired || '',
-    targetPrice: e?.targetPrice || '',
     intendedUse: e?.intendedUse || e?.deliveryLocation || '',
     reviewAccessGranted: hasReviewAccessFromEnquiry(e),
+    buyerOnline: Boolean(e?.buyerOnline),
+    sellerOnline: Boolean(e?.sellerOnline),
+    buyerLastSeenAt: e?.buyerLastSeenAt || null,
+    sellerLastSeenAt: e?.sellerLastSeenAt || null,
     createdAt: e?.createdAt || e?.updatedAt || null,
+    updatedAt: e?.updatedAt || e?.createdAt || null,
     timeAgo:
       e?.timeAgo ||
       (e?.createdAt ? new Date(e.createdAt).toLocaleDateString('en-IN') : 'Recent'),
@@ -1713,6 +1713,83 @@ export async function respondToSellerEnquiry(enquiryId, message, token, sellerId
     token,
     sellerId,
   });
+}
+
+export async function editEnquiryMessage(enquiryId, messageId, message, token, sellerId) {
+  const cleanMsg = String(message || '').trim();
+  if (!cleanMsg) {
+    return { success: false, error: 'Message cannot be empty.' };
+  }
+  return apiRequest(
+    `/api/v1/enquiries/${encodeURIComponent(enquiryId)}/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: 'PATCH',
+      body: { message: cleanMsg },
+      token,
+      sellerId,
+    }
+  );
+}
+
+export async function deleteEnquiryMessage(enquiryId, messageId, token, sellerId) {
+  return apiRequest(
+    `/api/v1/enquiries/${encodeURIComponent(enquiryId)}/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: 'DELETE',
+      token,
+      sellerId,
+    }
+  );
+}
+
+export async function reactToEnquiryMessage(enquiryId, messageId, emoji, token, sellerId) {
+  return apiRequest(
+    `/api/v1/enquiries/${encodeURIComponent(enquiryId)}/messages/${encodeURIComponent(messageId)}/react`,
+    {
+      method: 'POST',
+      body: { emoji },
+      token,
+      sellerId,
+    }
+  );
+}
+
+// ============================================================
+// Seller Category Unlock & "Other" Request APIs (DB-backed)
+// ============================================================
+export async function fetchSellerCategoryUnlockRequests(token, sellerId) {
+  const res = await apiRequest('/api/v1/seller/category-unlock/requests', { token, sellerId });
+  const list = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray(res.raw?.data)
+      ? res.raw.data
+      : [];
+  return {
+    success: Boolean(res.success),
+    requests: list,
+    error: res.error || '',
+  };
+}
+
+export async function createSellerCategoryUnlockRequest(payload, token, sellerId) {
+  return apiRequest('/api/v1/seller/category-unlock/request', {
+    method: 'POST',
+    body: payload,
+    token,
+    sellerId,
+  });
+}
+
+export async function submitSellerCategoryUnlockDetails(requestId, payload, token, sellerId) {
+  return apiRequest(
+    `/api/v1/seller/category-unlock/${encodeURIComponent(requestId)}/submit`,
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      sellerId,
+    }
+  );
 }
 
 export function normalizeSellerNotification(n, idx = 0) {
@@ -2231,13 +2308,28 @@ export async function confirmBuyerMoqUpgrade(token) {
   }
 }
 
-export async function recordBuyerQuantityAccess(
-  { buyerType = '', selectedRange = '', maxKg = null, productId = null } = {},
-  token
-) {
+export async function recordBuyerQuantityAccess(payload = {}, token) {
+  const body = {
+    buyerType: payload.buyerType || payload.fromCategory || '',
+    selectedRange: payload.selectedRange || '',
+    maxKg: payload.maxKg ?? payload.fromMaxKg ?? null,
+    productId: payload.productId || null,
+    productTitle: payload.productTitle || null,
+    fromCategory: payload.fromCategory || payload.buyerType || null,
+    fromMaxKg: payload.fromMaxKg ?? payload.maxKg ?? null,
+    fromMaxValue: payload.fromMaxValue ?? payload.fromMaxKg ?? payload.maxKg ?? null,
+    fromMaxUnit: payload.fromMaxUnit || payload.unit || 'kg',
+    toCategory: payload.toCategory || null,
+    requestedKg: payload.requestedKg ?? payload.requestedValue ?? null,
+    requestedValue: payload.requestedValue ?? payload.requestedKg ?? null,
+    requestedUnit: payload.requestedUnit || payload.unit || 'kg',
+    unit: payload.unit || 'kg',
+    quantityDetails: payload.quantityDetails || null,
+    source: payload.source || 'CONNECT_CHAT_POPUP',
+  };
   return apiRequest('/api/v1/buyer/quantity-access', {
     method: 'POST',
-    body: { buyerType, selectedRange, maxKg, productId },
+    body,
     token,
   });
 }

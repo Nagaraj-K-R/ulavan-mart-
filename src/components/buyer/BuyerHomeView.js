@@ -848,9 +848,13 @@ export default function BuyerHomeView({
 
       {sortedProducts.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyTitle}>No live products yet</Text>
+          <Text style={styles.emptyTitle}>
+            {refreshing ? 'Loading live products...' : 'No live products yet'}
+          </Text>
           <Text style={styles.emptySub}>
-            Pull down to refresh or tap Discover to explore categories.
+            {refreshing
+              ? 'Fetching verified produce from sellers.'
+              : 'Pull down to refresh or tap Discover to explore categories.'}
           </Text>
         </View>
       ) : (

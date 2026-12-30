@@ -9,12 +9,16 @@ import {
 } from 'react-native';
 import BuyerCheckout from '../BuyerCheckout';
 import DocumentUploader from '../DocumentUploader';
+import SellerCategoryUnlockPanel from './SellerCategoryUnlockPanel';
 import { SellerIcon, StatusPill } from './SellerUiKit';
 import { downloadPaymentReceiptPdf } from '../../utils/receiptPdf';
-import { resolveSellerVerificationDocuments } from '../../services/categorySyncService';
 import {
+  formatDocumentTypeLabel,
+  resolveSellerVerificationDocuments,
+} from '../../services/categorySyncService';
+import {
+  createSellerCategoryUnlockRequest,
   createSellerPlanOrder,
-  saveSellerUploadedDocsCache,
   verifySellerPlanPayment,
 } from '../../services/sellerPortalApi';
 
@@ -106,7 +110,12 @@ export default function SellerSubscriptionView({
   const [notice, setNotice] = useState('');
   const [checkoutOrder, setCheckoutOrder] = useState(null);
   const [selectedUnlockCategory, setSelectedUnlockCategory] = useState(
-    initialUnlockCategory || null
+    initialUnlockCategory && initialUnlockCategory !== '__OTHER__'
+      ? initialUnlockCategory
+      : null
+  );
+  const [autoOpenOtherForm, setAutoOpenOtherForm] = useState(
+    initialUnlockCategory === '__OTHER__'
   );
   const [unlockDocs, setUnlockDocs] = useState({});
   const [uploadingDocMap, setUploadingDocMap] = useState({});
@@ -133,6 +142,13 @@ export default function SellerSubscriptionView({
   };
 
   useEffect(() => {
+    if (initialUnlockCategory === '__OTHER__') {
+      setSelectedUnlockCategory(null);
+      setAutoOpenOtherForm(true);
+      setUnlockDocs({});
+      setNotice('');
+      return;
+    }
     if (initialUnlockCategory) {
       setSelectedUnlockCategory(initialUnlockCategory);
       setUnlockDocs({});
@@ -243,33 +259,48 @@ export default function SellerSubscriptionView({
     ([title, , , required = true]) => required === false || Boolean(unlockDocs[title]?.documentId)
   );
 
-  const handlePayUnlock = async () => {
+  const handleSubmitExistingUnlockForApproval = async () => {
     if (processing || !selectedUnlockCategory) return;
     if (!allUnlockDocsUploaded) {
       setNotice('Please upload all required verification documents first.');
       return;
     }
-    setProcessing(true);
-    setNotice('Initializing payment for ' + selectedUnlockCategory + '...');
-
-    const created = await createSellerPlanOrder(
-      {
-        planId: 'SELLER_ANNUAL',
-        categories: [selectedUnlockCategory],
-        mode: 'unlock',
-        isUnlock: true,
-      },
-      token
+    const matchedCat = (Array.isArray(categories) ? categories : []).find(
+      (c) =>
+        String(c?.name || '').trim().toLowerCase() === selectedUnlockCategory.trim().toLowerCase() ||
+        String(c?.code || '').trim().toLowerCase() === selectedUnlockCategory.trim().toLowerCase()
     );
-    if (created.success && created.raw?.orderId && created.raw?.keyId) {
-      setProcessing(false);
-      setNotice('');
-      setCheckoutOrder(created.raw);
+    const uploadedDocsPayload = {};
+    for (const [title, info] of Object.entries(unlockDocs)) {
+      if (info) {
+        const codeKey = String(info.documentType || title).trim().toUpperCase();
+        uploadedDocsPayload[codeKey] = info;
+      }
+    }
+    setProcessing(true);
+    setNotice(`Submitting "${selectedUnlockCategory}" for Admin approval before payment...`);
+    const res = await createSellerCategoryUnlockRequest(
+      {
+        isOther: false,
+        categoryId: matchedCat?.id || '',
+        categoryName: selectedUnlockCategory,
+        complianceDetails: {},
+        uploadedDocs: uploadedDocsPayload,
+      },
+      token,
+      profile?.id
+    );
+    setProcessing(false);
+    if (!res?.success) {
+      setNotice(res?.error || 'Could not submit category unlock request.');
       return;
     }
-    setProcessing(false);
-    setNotice(created.error || 'Could not initialize payment order. Please try again.');
+    setSelectedUnlockCategory(null);
+    setUnlockDocs({});
+    setNotice('Submitted! Track Admin approval in "My Category Requests" — payment unlocks once approved.');
   };
+
+  const handlePayUnlock = handleSubmitExistingUnlockForApproval;
 
   const handleUnlockCheckoutResult = async (receipt) => {
     setCheckoutOrder(null);
@@ -288,7 +319,6 @@ export default function SellerSubscriptionView({
     setProcessing(false);
     if (verified.success) {
       const unlockedName = selectedUnlockCategory;
-      await saveSellerUploadedDocsCache(unlockDocs, profile).catch(() => {});
       setSelectedUnlockCategory(null);
       setUnlockDocs({});
       setNotice(`✓ "${unlockedName}" unlocked and active on your account!`);
@@ -394,7 +424,7 @@ export default function SellerSubscriptionView({
                       2
                     </Text>
                   </View>
-                  <Text style={s.stepCardTitle}>Pay &amp; Unlock</Text>
+                  <Text style={s.stepCardTitle}>Admin Approval</Text>
                 </View>
                 <Text
                   style={[
@@ -402,7 +432,7 @@ export default function SellerSubscriptionView({
                     allUnlockDocsUploaded && { color: '#0B3C26', fontWeight: '700' },
                   ]}
                 >
-                  {allUnlockDocsUploaded ? `Ready to pay ₹${unitPlanPrice}` : 'Pending docs'}
+                  {allUnlockDocsUploaded ? 'Ready to submit' : 'Pending docs'}
                 </Text>
               </View>
             </View>
@@ -455,7 +485,7 @@ export default function SellerSubscriptionView({
                 {requiredUnlockDocs.map(([title, desc, docCode, required = true]) => (
                   <DocumentUploader
                     key={title}
-                    title={title}
+                    title={formatDocumentTypeLabel({ type: docCode, title })}
                     description={desc}
                     documentType={docCode}
                     required={required}
@@ -485,10 +515,10 @@ export default function SellerSubscriptionView({
 
           <View style={s.card}>
             <View style={s.cardHead}>
-              <Text style={s.cardTitle}>Step 2 · Pay &amp; unlock category</Text>
+              <Text style={s.cardTitle}>Step 2 · Submit for Admin approval</Text>
               <View style={s.availCountPill}>
                 <Text style={s.availCountText}>
-                  {allUnlockDocsUploaded ? 'Ready to pay' : 'Upload docs first'}
+                  {allUnlockDocsUploaded ? 'Ready to submit' : 'Upload docs first'}
                 </Text>
               </View>
             </View>
@@ -531,7 +561,7 @@ export default function SellerSubscriptionView({
               onPress={handlePayUnlock}
             >
               <Text style={s.claimBtnText}>
-                {processing ? 'Processing...' : `Pay ₹${unitPlanPrice} & Unlock`}
+                {processing ? 'Submitting...' : 'Submit for Admin Approval Before Payment →'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -645,6 +675,17 @@ export default function SellerSubscriptionView({
             )}
           </View>
         </View>
+
+        {/* DB-backed "Other" Custom Category Request & Admin Approval-Before-Pay Tracker */}
+        <SellerCategoryUnlockPanel
+          token={token}
+          sellerId={profile?.id}
+          planPrice={unitPlanPrice}
+          categories={categories}
+          autoOpenOtherForm={autoOpenOtherForm}
+          onClearAutoOpenOther={() => setAutoOpenOtherForm(false)}
+          onUnlocked={(receipt) => onPaymentCompleted?.(receipt)}
+        />
 
         {/* Available Categories (img1 & img2) */}
         <View style={s.card}>

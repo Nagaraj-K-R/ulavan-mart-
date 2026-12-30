@@ -32,6 +32,8 @@ import {
   computeRemainingDaysFromDates,
   createBuyerMonthlyRenewalOrder,
   createBuyerTopupOrder,
+  deleteEnquiryMessage,
+  editEnquiryMessage,
   fetchBuyerAccess,
   fetchBuyerEnquiries,
   fetchBuyerPaymentHistory,
@@ -42,6 +44,7 @@ import {
   fetchMarketplaceProducts,
   fetchProductReviews,
   hasReviewAccessFromEnquiry,
+  reactToEnquiryMessage,
   recordBuyerQuantityAccess,
   replyToEnquiryAsBuyer,
   submitBuyerEnquiry,
@@ -53,7 +56,6 @@ import {
 } from '../services/sellerPortalApi';
 
 const SEEN_NOTIFS_KEY = '@ulavan_buyer_seen_notifs_v1';
-const BUYER_HOME_CACHE_KEY = '@ulavan_buyer_home_cache_v1';
 
 export default function HomeScreen({
   preOnboardOnly = false,
@@ -74,7 +76,12 @@ export default function HomeScreen({
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [buyerCategoriesMeta, setBuyerCategoriesMeta] = useState([]);
-  const [livePlanPrices, setLivePlanPrices] = useState({ buyerAnnual: 365, buyerTopup10: 2 });
+  const [livePlanPrices, setLivePlanPrices] = useState({
+    buyerAnnual: 365,
+    buyerTopup10: 10,
+    buyerAnnualSlots: 10,
+    buyerTopupSlots: 10,
+  });
   const [heroBanners, setHeroBanners] = useState([]);
   const [defaultSlides, setDefaultSlides] = useState({});
   const [pageTheme, setPageTheme] = useState(null);
@@ -95,6 +102,7 @@ export default function HomeScreen({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [activeEnquiryId, setActiveEnquiryId] = useState(null);
+  const [chatInteracting, setChatInteracting] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
   const [accountNavTarget, setAccountNavTarget] = useState(null);
@@ -120,28 +128,6 @@ export default function HomeScreen({
     AsyncStorage.getItem(SEEN_NOTIFS_KEY)
       .then((raw) => {
         if (raw) setSeenNotifsMap(JSON.parse(raw));
-      })
-      .catch(() => { });
-
-    AsyncStorage.getItem(BUYER_HOME_CACHE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const cached = JSON.parse(raw);
-        if (Array.isArray(cached?.products) && cached.products.length > 0) {
-          setProducts((prev) => (prev.length > 0 ? prev : cached.products));
-        }
-        if (Array.isArray(cached?.categories) && cached.categories.length > 0) {
-          setCategories((prev) => (prev.length > 0 ? prev : cached.categories));
-        }
-        if (Array.isArray(cached?.heroBanners) && cached.heroBanners.length > 0) {
-          setHeroBanners((prev) => (prev.length > 0 ? prev : cached.heroBanners));
-        }
-        if (cached?.defaultSlides && Object.keys(cached.defaultSlides).length > 0) {
-          setDefaultSlides((prev) => (Object.keys(prev).length > 0 ? prev : cached.defaultSlides));
-        }
-        if (cached?.pageTheme) {
-          setPageTheme((prev) => prev || cached.pageTheme);
-        }
       })
       .catch(() => { });
   }, []);
@@ -199,7 +185,9 @@ export default function HomeScreen({
       if (plansRes?.success) {
         setLivePlanPrices({
           buyerAnnual: plansRes.buyerAnnual || 365,
-          buyerTopup10: plansRes.buyerTopup10 || 2,
+          buyerTopup10: plansRes.buyerTopup10 || 10,
+          buyerAnnualSlots: Math.max(1, Number(plansRes.buyerAnnualSlots) || 10),
+          buyerTopupSlots: Math.max(1, Number(plansRes.buyerTopupSlots) || 10),
         });
       }
 
@@ -231,22 +219,6 @@ export default function HomeScreen({
       }
       if (payRes?.success && Array.isArray(payRes.payments)) {
         setPaymentHistory(payRes.payments);
-      }
-
-      if (nextProducts !== null || nextCategories !== null || nextBanners !== null) {
-        AsyncStorage.getItem(BUYER_HOME_CACHE_KEY)
-          .then((prevRaw) => {
-            const prevCache = prevRaw ? JSON.parse(prevRaw) : {};
-            const mergedCache = {
-              products: nextProducts ?? prevCache.products ?? [],
-              categories: nextCategories ?? prevCache.categories ?? [],
-              heroBanners: nextBanners ?? prevCache.heroBanners ?? [],
-              defaultSlides: nextDefSlides ?? prevCache.defaultSlides ?? {},
-              pageTheme: nextTheme ?? prevCache.pageTheme ?? null,
-            };
-            return AsyncStorage.setItem(BUYER_HOME_CACHE_KEY, JSON.stringify(mergedCache));
-          })
-          .catch(() => { });
       }
 
       // Hydrate live product ratings in throttled batches to avoid mobile network congestion
@@ -287,9 +259,9 @@ export default function HomeScreen({
     syncBuyerPortalData();
   }, [syncBuyerPortalData]);
 
-  // Poll enquiries every 5s while on Enquiries tab or viewing a product
+  // Poll enquiries every 5s while on Enquiries tab or viewing a product (paused during edit/react/delete)
   useEffect(() => {
-    if (!activeToken) return undefined;
+    if (!activeToken || chatInteracting) return undefined;
     if (activeTab !== 'enquiries' && !selectedProduct) return undefined;
     const timer = setInterval(() => {
       fetchBuyerEnquiries(activeToken)
@@ -301,7 +273,7 @@ export default function HomeScreen({
         .catch(() => { });
     }, 5000);
     return () => clearInterval(timer);
-  }, [activeTab, selectedProduct, activeToken]);
+  }, [activeTab, selectedProduct, activeToken, chatInteracting]);
 
   const approval = resolveRoleApproval(liveUser || user, 'buyer');
 
@@ -474,7 +446,10 @@ export default function HomeScreen({
     const res = await createBuyerTopupOrder(activeToken);
     const orderData = res?.data || res?.raw?.data || res;
     if (!res?.success || !orderData?.orderId) {
-      Alert.alert('Payment Error', res?.error || 'Could not initiate +2 Sellers order.');
+      Alert.alert(
+        'Payment Error',
+        res?.error || `Could not initiate +${livePlanPrices.buyerTopupSlots} Sellers order.`
+      );
       return;
     }
     setTopupOrder(orderData);
@@ -503,8 +478,8 @@ export default function HomeScreen({
     Alert.alert(
       isRenewal ? 'Annual Plan Renewed!' : 'Slots Added!',
       isRenewal
-        ? '10 Seller slots are active for 365 days.'
-        : '2 more Seller slots have been added to your account.'
+        ? `${livePlanPrices.buyerAnnualSlots} Seller slots are active for 365 days.`
+        : `${livePlanPrices.buyerTopupSlots} more Seller slots have been added to your account.`
     );
   };
 
@@ -580,6 +555,44 @@ export default function HomeScreen({
       return true;
     }
     Alert.alert('Send Failed', res?.error || 'Could not send message.');
+    return false;
+  };
+
+  const handleEditMessage = async (enquiryId, messageId, message) => {
+    const res = await editEnquiryMessage(enquiryId, messageId, message, activeToken);
+    if (res?.success) {
+      const enqRes = await fetchBuyerEnquiries(activeToken).catch(() => null);
+      if (enqRes?.success && Array.isArray(enqRes.enquiries)) {
+        setEnquiries(enqRes.enquiries);
+      }
+      return true;
+    }
+    Alert.alert('Edit Failed', res?.error || 'Could not edit message.');
+    return false;
+  };
+
+  const handleDeleteMessage = async (enquiryId, messageId) => {
+    const res = await deleteEnquiryMessage(enquiryId, messageId, activeToken);
+    if (res?.success) {
+      const enqRes = await fetchBuyerEnquiries(activeToken).catch(() => null);
+      if (enqRes?.success && Array.isArray(enqRes.enquiries)) {
+        setEnquiries(enqRes.enquiries);
+      }
+      return true;
+    }
+    Alert.alert('Delete Failed', res?.error || 'Could not delete message.');
+    return false;
+  };
+
+  const handleReactMessage = async (enquiryId, messageId, emoji) => {
+    const res = await reactToEnquiryMessage(enquiryId, messageId, emoji, activeToken);
+    if (res?.success) {
+      const enqRes = await fetchBuyerEnquiries(activeToken).catch(() => null);
+      if (enqRes?.success && Array.isArray(enqRes.enquiries)) {
+        setEnquiries(enqRes.enquiries);
+      }
+      return true;
+    }
     return false;
   };
 
@@ -862,10 +875,15 @@ export default function HomeScreen({
             enquiries={enquiries}
             products={products}
             buyerName={buyerProfile?.businessName || liveUser?.name || 'You'}
+            currentUserId={liveUser?.id || user?.id || ''}
             selectedLocation={selectedLocation}
             activeEnquiryId={activeEnquiryId}
             onSelectEnquiry={(id) => setActiveEnquiryId(id)}
             onSendReply={handleSendReply}
+            onEditMessage={handleEditMessage}
+            onDeleteMessage={handleDeleteMessage}
+            onReactMessage={handleReactMessage}
+            onInteractionChange={setChatInteracting}
             onOpenProduct={(prod) => setSelectedProduct(prod)}
             onOpenDiscover={() => setActiveTab('discover')}
             onOpenPlan={() => setActiveTab('account')}
@@ -878,6 +896,7 @@ export default function HomeScreen({
           <BuyerAccountView
             user={liveUser || user}
             buyerProfile={buyerProfile}
+            buyerCategories={buyerCategoriesMeta}
             planPrices={livePlanPrices}
             sellersUsedCount={sellersUsedCount}
             slotsLimit={slotsLimit}
@@ -923,6 +942,7 @@ export default function HomeScreen({
         token={activeToken}
         preOnboardOnly={preOnboardOnly}
         buyerType={moqAccess?.buyerType || 'Individual'}
+        buyerCategories={buyerCategoriesMeta}
         effectiveMaxKg={moqAccess?.effectiveMaxKg}
         sellerProductCount={selectedSellerProdCount}
         isSaved={
@@ -933,6 +953,8 @@ export default function HomeScreen({
         contactedSellerIds={unlockedSellers}
         sellersUsedCount={sellersUsedCount}
         slotsLimit={slotsLimit}
+        topupPrice={livePlanPrices.buyerTopup10}
+        topupSlots={livePlanPrices.buyerTopupSlots}
         isExpired={isExpired}
         defaultDeliveryLocation={selectedLocation !== 'All India' ? selectedLocation : ''}
         onClose={() => setSelectedProduct(null)}
@@ -952,12 +974,18 @@ export default function HomeScreen({
         onSelectProduct={(prod) => {
           setSelectedProduct(prod);
           if (prod?.id) {
-            setProducts((prev) =>
-              prev.map((p) =>
-                p.id === prod.id ? { ...p, viewsCount: Number(p.viewsCount || 0) + 1 } : p
-              )
-            );
-            trackProductView(prod.id, activeToken);
+            trackProductView(prod.id, activeToken)
+              .then((res) => {
+                const realViews = Number(res?.viewsCount ?? res?.data?.viewsCount);
+                if (Number.isFinite(realViews) && realViews >= 0) {
+                  setProducts((prev) =>
+                    prev.map((p) =>
+                      p.id === prod.id ? { ...p, viewsCount: realViews, views: realViews } : p
+                    )
+                  );
+                }
+              })
+              .catch(() => {});
           }
         }}
         onSelectCategory={(catName) => {
@@ -1020,7 +1048,7 @@ export default function HomeScreen({
       {topupOrder && (
         <BuyerCheckout
           order={topupOrder}
-          planName={`Add 2 More Seller Access Slots (₹${livePlanPrices.buyerTopup10})`}
+          planName={`Add ${livePlanPrices.buyerTopupSlots} More Seller Access Slots (₹${livePlanPrices.buyerTopup10})`}
           onResult={(receipt) => handlePaymentVerified(receipt, false)}
           onCancel={(msg) => {
             setTopupOrder(null);

@@ -23,6 +23,18 @@ export default function BuyerCheckout({ order, onResult, onCancel, planName = 'B
     return () => window.removeEventListener('message', listen);
   });
 
+  const isValidOrder =
+    order &&
+    typeof order.orderId === 'string' &&
+    order.orderId.startsWith('order_') &&
+    typeof order.keyId === 'string' &&
+    order.keyId.length > 5 &&
+    order.keyId !== 'rzp_test_demo';
+
+  if (!isValidOrder) {
+    return null;
+  }
+
   const options = JSON.stringify({
     key: order.keyId, order_id: order.orderId, amount: order.amount,
     currency: order.currency, name: 'UlavanMart', description: planName,
@@ -32,7 +44,7 @@ export default function BuyerCheckout({ order, onResult, onCancel, planName = 'B
     <script>
       function send(data) {
         if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(data));
-        else window.parent.postMessage(data, '*');
+        else window.parent.postMessage(data, window.location.origin || '*');
       }
     </script>
     <script src="https://checkout.razorpay.com/v1/checkout.js" onerror="send({type:'error'})"></script>
@@ -54,21 +66,21 @@ export default function BuyerCheckout({ order, onResult, onCancel, planName = 'B
         ) : (
           <WebView
             source={{ html, baseUrl: 'https://checkout.razorpay.com' }}
-            originWhitelist={['*']}
+            originWhitelist={['https://*', 'about:blank']}
             javaScriptEnabled
             domStorageEnabled
             thirdPartyCookiesEnabled
             sharedCookiesEnabled
-            mixedContentMode="compatibility"
+            mixedContentMode="never"
             javaScriptCanOpenWindowsAutomatically
             setSupportMultipleWindows={false}
             onShouldStartLoadWithRequest={(req) => {
-              const url = req?.url || '';
+              const url = String(req?.url || '');
               if (/^(upi|tez|phonepe|paytmmp|gpay|intent):\/\//i.test(url)) {
                 Linking.openURL(url).catch(() => {});
                 return false;
               }
-              return true;
+              return /^https:\/\/([a-z0-9-]+\.)?(razorpay\.com|razorpay\.in|rzp\.io)\b/i.test(url) || url === 'about:blank';
             }}
             onMessage={event => {
               try { receive(JSON.parse(event.nativeEvent.data)); } catch { /* Ignore unrelated gateway messages. */ }

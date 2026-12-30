@@ -115,12 +115,23 @@ export function getProductSellerId(p) {
 }
 
 export function getProductMoq(p) {
-  const val = p?.moq ?? p?.minOrderQty ?? p?.minimumOrderQuantity ?? 25;
-  return String(val);
+  if (p?.moq && typeof p.moq === 'object') {
+    const q = p.moq.quantity ?? p.moq.qty ?? p.moq.minQty ?? p.moq.value;
+    if (q !== undefined && q !== null && q !== '') {
+      const n = Number(String(q).replace(/[^0-9.]/g, ''));
+      if (Number.isFinite(n) && n > 0) return String(n);
+    }
+  }
+  const val = p?.moq ?? p?.minOrderQty ?? p?.minimumOrderQuantity ?? 1;
+  const cleaned = Number(String(val).replace(/[^0-9.]/g, ''));
+  return Number.isFinite(cleaned) && cleaned > 0 ? String(cleaned) : '1';
 }
 
 export function getProductUnit(p) {
-  return p?.unit || 'kg';
+  if (p?.moq && typeof p.moq === 'object' && p.moq.unit) {
+    return String(p.moq.unit).trim() || 'kg';
+  }
+  return String(p?.unit || 'kg').trim() || 'kg';
 }
 
 export function getProductAvailability(p) {

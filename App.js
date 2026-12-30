@@ -89,35 +89,42 @@ export default function App() {
   };
 
   const handleSelectRoleFromGetStarted = (role, payload = null) => {
+    const { redirectTo: prevRedirect, ...cleanPrevUser } = user && typeof user === 'object' ? user : {};
+    const { redirectTo, ...cleanPayload } = payload && typeof payload === 'object' ? payload : {};
     const mergedUser = {
-      ...(user || {}),
-      ...(payload && typeof payload === 'object' ? payload : {}),
+      ...cleanPrevUser,
+      ...cleanPayload,
       role: role === 'seller' ? 'SELLER' : 'BUYER',
       activeRole: role,
     };
     setUser(mergedUser);
 
-    if (payload?.redirectTo === 'get-started') {
+    const approval = resolveRoleApproval(mergedUser, role);
+
+    if (redirectTo === 'get-started') {
       setActiveScreen('get-started');
       return;
     }
-    if (payload?.redirectTo === 'buyer-explore') {
-      setActiveScreen('buyer-explore');
+    if (redirectTo === 'buyer-explore') {
+      setActiveScreen(mergedUser?.buyerPaid ? 'home' : 'buyer-explore');
       return;
     }
-    if (payload?.redirectTo === 'seller-home') {
-      setActiveScreen('seller-home');
+    if (redirectTo === 'seller-home') {
+      setActiveScreen(
+        approval.paid && approval.approved && !approval.isRejected && !approval.isSuspended
+          ? 'seller-dashboard'
+          : 'seller-home'
+      );
       return;
     }
-    if (payload?.redirectTo === 'buyer-onboarding' || payload?.redirectTo === 'seller-onboarding') {
+    if (redirectTo === 'buyer-onboarding' || redirectTo === 'seller-onboarding') {
       handleNavigateToOnboarding(
-        payload.redirectTo === 'seller-onboarding' ? 'seller' : 'buyer',
-        payload.step || 1
+        redirectTo === 'seller-onboarding' ? 'seller' : 'buyer',
+        cleanPayload.step || 1
       );
       return;
     }
 
-    const approval = resolveRoleApproval(mergedUser, role);
     if (role === 'seller') {
       if (approval.paid && !approval.isRejected && !approval.isSuspended) {
         setActiveScreen('seller-dashboard');

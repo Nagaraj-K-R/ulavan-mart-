@@ -96,8 +96,6 @@ export const sellerClassifications = {
     fields: [
       {key: "otherSellerName", label: "Enterprise Name", placeholder: "e.g. Thanjavur Coconut Saplings Nursery"},
       {key: "otherActivity", label: "Enterprise Activity", placeholder: "e.g. Grafted Fruit Saplings, Honey Apiculture, Mushrooms"},
-      {key: "otherIsGst", label: "Are you GST Registered?", radio: true},
-      {key: "otherGstin", label: "GSTIN (15 Digits)", placeholder: "e.g. 33AAAAA0000A1Z5", when: "otherIsGst"},
     ],
   },
 };

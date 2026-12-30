@@ -342,21 +342,6 @@ export function SellerTopHeader({
         <View style={st.topRight}>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Buyer enquiries"
-            style={st.sellerMailCircleBtn}
-            onPress={() => setOpenMenu((cur) => (cur === 'enquiries' ? null : 'enquiries'))}
-            activeOpacity={0.8}
-          >
-            <SellerIcon name="mail" color="#FFFFFF" size={15} />
-            {enquiryCount > 0 && (
-              <View style={st.iconBadgeAmber}>
-                <Text style={st.iconBadgeText}>{enquiryCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            accessibilityRole="button"
             accessibilityLabel="Notifications"
             style={st.sellerBellCircleBtn}
             onPress={() => setOpenMenu((cur) => (cur === 'notifications' ? null : 'notifications'))}
@@ -795,6 +780,7 @@ export function OptionPickerModal({
     if (!q) return normalizedOptions;
     return normalizedOptions.filter(
       (item) =>
+        item.isOtherRequest ||
         String(item.label || '').toLowerCase().includes(q) ||
         String(item.value || '').toLowerCase().includes(q) ||
         String(item.subtitle || '').toLowerCase().includes(q)
@@ -868,7 +854,17 @@ export function OptionPickerModal({
                 return (
                   <TouchableOpacity
                     key={`${item.value}-${idx}`}
-                    style={[st.modalOption, active && st.modalOptionActive]}
+                    style={[
+                      st.modalOption,
+                      active && st.modalOptionActive,
+                      item.isOtherRequest && {
+                        backgroundColor: '#EFF8EA',
+                        borderTopWidth: 1,
+                        borderTopColor: '#B7DB9E',
+                        borderRadius: 10,
+                        marginTop: 6,
+                      },
+                    ]}
                     onPress={() => {
                       onSelect(item);
                     }}
@@ -879,9 +875,10 @@ export function OptionPickerModal({
                           st.modalOptionText,
                           active && st.modalOptionTextActive,
                           item.locked && { color: '#64748B' },
+                          item.isOtherRequest && { color: '#174B35', fontWeight: '800' },
                         ]}
                       >
-                        {item.locked ? `🔒 ${item.label} (Pay ₹365 to unlock)` : item.label}
+                        {item.locked ? `🔒 ${item.label} (Approval + Pay to unlock)` : item.label}
                       </Text>
                       {!!item.subtitle && (
                         <Text style={st.modalOptionSub} numberOfLines={1}>

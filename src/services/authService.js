@@ -303,13 +303,13 @@ export const fetchLiveUser = async (tokenOverride) => {
     let data = null;
 
     for (const endpoint of endpoints) {
+      const bustUrl = `${endpoint}${endpoint.includes('?') ? '&' : '?'}_t=${Date.now()}`;
       response = await requestWithTimeout(
-        endpoint,
+        bustUrl,
         {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${token}`,
-            'Cache-Control': 'no-cache, no-store, must-revalidate',
           },
         },
         8000

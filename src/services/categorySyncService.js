@@ -1,9 +1,5 @@
 import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getBaseUrl } from '../config/api';
-
-const ATTR_CACHE_KEY = '@ulavan_platform_attributes_v1';
-const CAT_CACHE_PREFIX = '@ulavan_categories_v1_';
 
 export const DEFAULT_PLATFORM_ATTRIBUTES = {
   qualityGrades: ['Grade A', 'Grade B', 'Grade C'],
@@ -447,12 +443,19 @@ export function normalizeClassificationItem(raw, defaultRole = 'seller') {
         normType,
         fieldKey
       );
+      const explicitExact = Number(f.exactLength ?? f.maxLength);
+      const explicitFollowUpExact = Number(f.followUpExactLength ?? f.followUpMaxLength);
       return {
         id: fieldKey,
         key: fieldKey,
         question: String(f.question || f.label || '').trim(),
         type: normType,
         required: Boolean(f.required),
+        exactLength: Number.isFinite(explicitExact) && explicitExact > 0 ? Math.round(explicitExact) : null,
+        followUpExactLength:
+          Number.isFinite(explicitFollowUpExact) && explicitFollowUpExact > 0
+            ? Math.round(explicitFollowUpExact)
+            : null,
         followUpKey,
         followUpLabel,
         options: sanitizeList(f.options),
@@ -526,21 +529,9 @@ export function normalizeClassificationItem(raw, defaultRole = 'seller') {
   };
 }
 
-function getBrowserAdminCategories(role = 'seller') {
-  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.localStorage) {
-    return null;
-  }
-  try {
-    const key =
-      role === 'buyer' ? 'ulavan_admin_buyer_categories' : 'ulavan_admin_seller_categories';
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed.map((item) => normalizeClassificationItem(item, role)).filter(Boolean);
-  } catch {
-    return null;
-  }
+function getBrowserAdminCategories() {
+  // Disabled: PostgreSQL backend API is the single source of truth for categories.
+  return null;
 }
 
 async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = 4500) {
@@ -608,55 +599,17 @@ function getWebAdminBaseUrls() {
 
 export async function getCachedClassifications(role = 'seller') {
   const cleanRole = role === 'buyer' ? 'buyer' : 'seller';
-  try {
-    const raw = await AsyncStorage.getItem(`${CAT_CACHE_PREFIX}${cleanRole}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.filter((c) => c && c.status !== 'Inactive');
-      }
-    }
-  } catch {
-    // ignore storage read failure
-  }
   return (cleanRole === 'buyer' ? DEFAULT_BUYER_CLASSIFICATIONS : DEFAULT_SELLER_CLASSIFICATIONS).filter(
     (c) => c.status !== 'Inactive'
   );
 }
 
-async function saveCachedClassifications(role, list) {
-  try {
-    const cleanRole = role === 'buyer' ? 'buyer' : 'seller';
-    if (Array.isArray(list) && list.length > 0) {
-      await AsyncStorage.setItem(`${CAT_CACHE_PREFIX}${cleanRole}`, JSON.stringify(list));
-    }
-  } catch {
-    // ignore storage write failure
-  }
+async function saveCachedClassifications() {
+  // Intentionally disabled: PostgreSQL backend API is the single source of truth.
+  return;
 }
 
 export async function getCachedAttributes() {
-  try {
-    const raw = await AsyncStorage.getItem(ATTR_CACHE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        return {
-          qualityGrades: Array.isArray(parsed.qualityGrades)
-            ? parsed.qualityGrades
-            : DEFAULT_PLATFORM_ATTRIBUTES.qualityGrades,
-          availabilityStatuses: Array.isArray(parsed.availabilityStatuses)
-            ? parsed.availabilityStatuses
-            : DEFAULT_PLATFORM_ATTRIBUTES.availabilityStatuses,
-          customAttributes: Array.isArray(parsed.customAttributes)
-            ? parsed.customAttributes
-            : DEFAULT_PLATFORM_ATTRIBUTES.customAttributes,
-        };
-      }
-    }
-  } catch {
-    // ignore
-  }
   return DEFAULT_PLATFORM_ATTRIBUTES;
 }
 
@@ -682,16 +635,10 @@ export async function fetchPlatformAttributes({ token } = {}) {
         ? data.customAttributes
         : DEFAULT_PLATFORM_ATTRIBUTES.customAttributes,
     };
-    try {
-      await AsyncStorage.setItem(ATTR_CACHE_KEY, JSON.stringify(normalized));
-    } catch {
-      // ignore
-    }
     return { success: true, ...normalized };
   }
 
-  const cached = await getCachedAttributes();
-  return { success: true, fromCache: true, ...cached };
+  return { success: true, fromCache: true, ...DEFAULT_PLATFORM_ATTRIBUTES };
 }
 
 export async function fetchPlatformContent({ token } = {}) {
@@ -788,41 +735,7 @@ export async function fetchLiveClassifications({ role = 'seller', token } = {}) 
     }
   }
 
-  // 3. On Expo Web, read directly from Admin localStorage in browser
-  const browserCats = getBrowserAdminCategories(cleanRole);
-  if (browserCats && browserCats.length > 0) {
-    const activeCategories = browserCats.filter((c) => c.status !== 'Inactive');
-    return {
-      success: true,
-      source: 'admin-panel',
-      allCategories: browserCats,
-      activeCategories,
-      activeNames: Array.from(new Set(activeCategories.map((c) => c.code || c.name))),
-    };
-  }
-
-  // 4. AsyncStorage offline cache fallback before baseline defaults
-  try {
-    const raw = await AsyncStorage.getItem(`${CAT_CACHE_PREFIX}${cleanRole}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const activeCategories = parsed.filter((c) => c && c.status !== 'Inactive');
-        return {
-          success: true,
-          fromCache: true,
-          source: 'async-storage-cache',
-          allCategories: parsed,
-          activeCategories,
-          activeNames: Array.from(new Set(activeCategories.map((c) => c.code || c.name))),
-        };
-      }
-    }
-  } catch {
-    // ignore cache failure
-  }
-
-  // 5. Shared baseline fallback (when offline & uncached)
+  // 3. Shared baseline fallback (only when backend is completely unreachable)
   const activeCategories = fallbackList.filter((c) => c.status !== 'Inactive');
   return {
     success: true,
@@ -948,7 +861,28 @@ export function resolveSellerVerificationDocuments({
   categories = DEFAULT_SELLER_CLASSIFICATIONS,
   answers = {},
   sellerData = {},
+  isOtherStage2Flow = false,
 } = {}) {
+  const isOtherToken = (value) => {
+    const raw = String(value || '').trim().toLowerCase();
+    if (raw === 'other') return true;
+    const cat = findClassificationObject(value, categories);
+    return (
+      String(cat?.code || '').trim().toLowerCase() === 'other' ||
+      String(cat?.name || '').trim().toLowerCase() === 'other'
+    );
+  };
+
+  // When no seller category is selected yet, or only "Other" is selected,
+  // do NOT require any documents or show the Documents step until Admin configures them.
+  if (!Array.isArray(sellerTypes) || sellerTypes.length === 0) {
+    return [];
+  }
+  const isOnlyOtherSeller = sellerTypes.every((t) => isOtherToken(t));
+  if (isOnlyOtherSeller) {
+    return [];
+  }
+
   const docsMap = new Map();
   const addDoc = (docTuple) => {
     if (!docTuple) return;
@@ -962,6 +896,7 @@ export function resolveSellerVerificationDocuments({
   // from Admin/PostgreSQL, render ONLY those exact documents (no extra fallback ID/Bank docs).
   const legacyTypes = [];
   for (const typeKey of sellerTypes) {
+    if (isOtherToken(typeKey)) continue;
     const cat = findClassificationObject(typeKey, categories);
     if (cat && Array.isArray(cat.requiredDocuments)) {
       for (const rawDoc of cat.requiredDocuments) {
@@ -986,14 +921,6 @@ export function resolveSellerVerificationDocuments({
       });
     };
 
-    if (hasLegacyRole('Other')) {
-      addDoc([
-        'PAN Card / Government Identity Proof',
-        'Upload valid Business or Proprietor PAN Card proof.',
-        'ID_PROOF',
-        true,
-      ]);
-    }
     if (hasLegacyRole('Farmer')) addDoc(KNOWN_DOC_MAP.land_proof);
     if (hasLegacyRole('Organic Producer')) addDoc(KNOWN_DOC_MAP.organic_certificate);
     if (hasLegacyRole('Agricultural Producer')) addDoc(KNOWN_DOC_MAP.fpo_certificate);
@@ -1013,41 +940,126 @@ export function resolveSellerVerificationDocuments({
     }
 
     const hasGstAnswer =
-      answers.otherIsGst === 'Yes' ||
       answers.fpoIsGst === 'Yes' ||
-      sellerData.otherIsGst === 'Yes' ||
       sellerData.fpoIsGst === 'Yes' ||
       Object.entries(answers).some(
         ([k, v]) => k.startsWith('admin_') && v === 'Yes' && k.toLowerCase().includes('gst')
       );
-    if (hasLegacyRole('Raw-Material Provider') || hasLegacyRole('Ingredient Producer') || hasLegacyRole('Manufacturer') || hasLegacyRole('Other') || (hasLegacyRole('Agricultural Producer') && hasGstAnswer)) {
+    if (hasLegacyRole('Raw-Material Provider') || hasLegacyRole('Ingredient Producer') || hasLegacyRole('Manufacturer') || (hasLegacyRole('Agricultural Producer') && hasGstAnswer)) {
       addDoc(KNOWN_DOC_MAP.gst_certificate);
     }
   }
 
-  // Match web `app/onboarding/page.js` line 1144: ID_PROOF is always mandatory for Sellers
-  const hasOtherSellerRole = sellerTypes.some((s) => {
-    const cat = findClassificationObject(s, categories);
-    return (
-      String(s || '').trim().toLowerCase() === 'other' ||
-      String(cat?.code || '').trim().toLowerCase() === 'other' ||
-      String(cat?.name || '').trim().toLowerCase() === 'other'
-    );
-  });
-  if (!docsMap.has('ID_PROOF')) {
-    addDoc(
-      hasOtherSellerRole
-        ? [
-            'PAN Card / Government Identity Proof',
-            'Upload valid Business or Proprietor PAN Card proof.',
-            'ID_PROOF',
-            true,
-          ]
-        : KNOWN_DOC_MAP.id_proof
-    );
+  // Fallback ID_PROOF only when an offline/legacy category has NO Admin requiredDocuments schema
+  // (never force ID_PROOF when Admin explicitly configured requiredDocuments, including []).
+  if (legacyTypes.length > 0 && !isOnlyOtherSeller && !isOtherStage2Flow && !docsMap.has('ID_PROOF')) {
+    addDoc(KNOWN_DOC_MAP.id_proof);
   }
 
   return Array.from(docsMap.values());
+}
+
+const READABLE_DOC_LABELS = {
+  ID_PROOF: 'ID Proof (Aadhaar / Govt ID)',
+  LAND_PROOF: 'Land Proof (Patta / Chitta)',
+  ORGANIC_CERTIFICATE: 'Organic Certificate (NPOP / PGS-India)',
+  FPO_CERTIFICATE: 'FPO / Cooperative Registration Certificate',
+  GST_CERTIFICATE: 'GST Registration Certificate (Form REG-06)',
+  FSSAI_LICENSE: 'FSSAI Food Safety License',
+  BANK_PASSBOOK: 'Bank Passbook / Cancelled Cheque',
+  TRADE_LICENSE: 'Trade License',
+};
+
+export function formatDocumentTypeLabel(docCodeOrItem) {
+  if (!docCodeOrItem) return 'Required Document';
+  if (typeof docCodeOrItem === 'object') {
+    const explicit = String(
+      docCodeOrItem.title || docCodeOrItem.label || docCodeOrItem.name || ''
+    ).trim();
+    if (explicit && !/^[A-Z0-9_]+$/.test(explicit)) return explicit;
+    const rawCode = String(
+      docCodeOrItem.type || docCodeOrItem.documentType || docCodeOrItem.code || explicit
+    )
+      .trim()
+      .toUpperCase();
+    if (READABLE_DOC_LABELS[rawCode]) return READABLE_DOC_LABELS[rawCode];
+    return rawCode
+      .replace(/_/g, ' ')
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase()) || 'Required Document';
+  }
+  const str = String(docCodeOrItem).trim();
+  const upper = str.toUpperCase();
+  if (READABLE_DOC_LABELS[upper]) return READABLE_DOC_LABELS[upper];
+  if (/^[A-Z0-9_]+$/.test(str)) {
+    return str
+      .replace(/_/g, ' ')
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+  return str;
+}
+
+/**
+ * Shared client-side exact-length & format rule resolver matching backend seller.controller.js
+ */
+export function resolveComplianceFieldRule(field, isFollowUp = false) {
+  const f = field || {};
+  const label = isFollowUp
+    ? String(f.followUpLabel || f.question || f.label || '')
+    : String(f.question || f.label || '');
+  const key = isFollowUp ? String(f.followUpKey || '') : String(f.key || f.id || '');
+  const combined = `${label} ${key}`.toLowerCase();
+
+  const explicit = Number(
+    isFollowUp
+      ? f.followUpExactLength ?? f.exactLength ?? f.maxLength
+      : f.exactLength ?? f.maxLength
+  );
+  const isGst = /\bgst(in)?\b/.test(combined) || combined.includes('gstin');
+  const isFssai = combined.includes('fssai');
+  const isPan = /\bpan\b/.test(combined) || combined.includes('pan_number');
+  const isAadhaar = combined.includes('aadhaar') || combined.includes('aadhar');
+  const isPin = /\bpin(\s*code)?\b/.test(combined) || combined.includes('pincode');
+  const isPhone = combined.includes('mobile') || combined.includes('phone');
+
+  let exactLength = Number.isFinite(explicit) && explicit > 0 ? Math.round(explicit) : null;
+  if (!exactLength) {
+    if (isGst) exactLength = 15;
+    else if (isFssai) exactLength = 14;
+    else if (isPan) exactLength = 10;
+    else if (isAadhaar) exactLength = 12;
+    else if (isPin) exactLength = 6;
+    else if (isPhone) exactLength = 10;
+  }
+
+  const fType = String(f.type || '').toLowerCase();
+  const mode =
+    fType === 'number' || isFssai || isAadhaar || isPin || isPhone
+      ? 'digits'
+      : isGst || isPan
+        ? 'alnum_upper'
+        : 'text';
+
+  return {
+    exactLength,
+    mode,
+    unitLabel: mode === 'digits' ? 'digits' : 'characters',
+    keyboardType: mode === 'digits' ? 'number-pad' : 'default',
+  };
+}
+
+export function sanitizeComplianceValue(rawValue, rule) {
+  let val = String(rawValue ?? '');
+  if (rule?.mode === 'digits') {
+    val = val.replace(/\D/g, '');
+  } else if (rule?.mode === 'alnum_upper') {
+    val = val.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+  if (rule?.exactLength && val.length > rule.exactLength) {
+    val = val.slice(0, rule.exactLength);
+  }
+  return val;
 }
 
 /**
@@ -1067,7 +1079,6 @@ export function resolveBuyerVerificationDocuments({
   for (const rawDoc of cat.requiredDocuments) {
     const tuple = mapAdminDocEntry(rawDoc);
     if (!tuple) continue;
-    if (tuple[2] === 'GST_CERTIFICATE') continue;
     const key = tuple[2] || tuple[0];
     if (!docsMap.has(key)) {
       docsMap.set(key, tuple);

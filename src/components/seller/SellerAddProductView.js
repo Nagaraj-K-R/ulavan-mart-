@@ -10,7 +10,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   OptionPickerModal,
   SELLER_DARK_GREEN,
@@ -78,6 +77,20 @@ const CERT_TYPES = [
 ];
 
 const sanitizeWordsOnly = (value) => String(value ?? '').replace(/[0-9]/g, '');
+const sanitizeDigitsOnly = (value) => String(value ?? '').replace(/[^0-9]/g, '');
+const formatDateInput = (value) => {
+  const digits = String(value ?? '').replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 4) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 4)}-${digits.slice(4)}`;
+  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+};
+const getLocalTodayDateString = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
 const sanitizeDecimalInput = (value) => {
   const cleaned = String(value ?? '').replace(/[^0-9.]/g, '');
   const dotIndex = cleaned.indexOf('.');
@@ -177,21 +190,34 @@ export default function SellerAddProductView({
   const [packagingDetails, setPackagingDetails] = useState(
     editingProduct?.processing?.packagingDetails || ''
   );
+  const [specificationsSummary, setSpecificationsSummary] = useState(() => {
+    const rawSpecs = editingProduct?.specifications;
+    if (Array.isArray(rawSpecs)) {
+      const summaryEntry = rawSpecs.find(
+        (item) => String(item?.name || '').trim().toLowerCase() === 'specifications'
+      );
+      return summaryEntry?.value ? String(summaryEntry.value) : '';
+    }
+    return typeof rawSpecs === 'string' ? rawSpecs : '';
+  });
   const [dynamicValues, setDynamicValues] = useState(
     editingProduct?.dynamicFields && typeof editingProduct.dynamicFields === 'object'
       ? editingProduct.dynamicFields
       : {}
   );
 
-  const [specifications, setSpecifications] = useState(
-    Array.isArray(editingProduct?.specifications) &&
-      editingProduct.specifications.length > 0
-      ? editingProduct.specifications
-      : [
-          { id: 's1', name: '', value: '' },
-          { id: 's2', name: '', value: '' },
-        ]
-  );
+  const [specifications, setSpecifications] = useState(() => {
+    if (Array.isArray(editingProduct?.specifications) && editingProduct.specifications.length > 0) {
+      const extraSpecs = editingProduct.specifications.filter(
+        (item) => String(item?.name || '').trim().toLowerCase() !== 'specifications'
+      );
+      if (extraSpecs.length > 0) return extraSpecs;
+    }
+    return [
+      { id: 's1', name: '', value: '' },
+      { id: 's2', name: '', value: '' },
+    ];
+  });
   const [otherAttributes, setOtherAttributes] = useState(
     Array.isArray(editingProduct?.otherAttributes) &&
       editingProduct.otherAttributes.length > 0
@@ -199,6 +225,8 @@ export default function SellerAddProductView({
       : [{ id: 'a1', name: '', value: '' }]
   );
 
+  const [certErrors, setCertErrors] = useState({});
+  const todayStr = getLocalTodayDateString();
   const [certifications, setCertifications] = useState(
     Array.isArray(editingProduct?.certifications) &&
       editingProduct.certifications.length > 0
@@ -207,10 +235,11 @@ export default function SellerAddProductView({
           name: c.certificationName || c.name || '',
           number: c.certificationNumber || c.number || '',
           authority: c.issuingAuthority || c.authority || '',
-          validFrom: c.validFrom || '',
-          validUntil: c.validUntil || '',
+          validFrom: c.validFrom ? String(c.validFrom).slice(0, 10) : '',
+          validUntil: c.validUntil ? String(c.validUntil).slice(0, 10) : '',
           documentUrl: c.documentUrl || null,
           documentName: c.documentName || (c.documentUrl ? 'Attached Certificate' : ''),
+          documentSize: c.documentSize || '',
           documentAsset: null,
         }))
       : [
@@ -233,29 +262,9 @@ export default function SellerAddProductView({
   const [statusMessage, setStatusMessage] = useState('');
   const [isErrorMsg, setIsErrorMsg] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [localPhoneVerified, setLocalPhoneVerified] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const emailKey = String(profile?.email || '').trim().toLowerCase();
-    if (!emailKey) {
-      setLocalPhoneVerified(false);
-      return undefined;
-    }
-    AsyncStorage.getItem(`@ulavan_phone_verified_${emailKey}`)
-      .then((val) => {
-        if (active) setLocalPhoneVerified(val === 'true');
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [profile?.email]);
-
   const isPhoneVerified = Boolean(
     profile?.phoneVerified ||
-      profile?.mobileVerified ||
-      localPhoneVerified
+      profile?.mobileVerified
   );
   const [qualityGradesList, setQualityGradesList] = useState(
     DEFAULT_PLATFORM_ATTRIBUTES.qualityGrades
@@ -369,6 +378,13 @@ export default function SellerAddProductView({
       });
     }
 
+    // Always pin "Other (Request New Category)" at the bottom — no Admin category needed
+    result.push({
+      value: '__OTHER__',
+      label: '+ Other (Request New Category)',
+      isOtherRequest: true,
+    });
+
     return result;
   }, [activeCategoryItems, unlockedCategories]);
 
@@ -463,10 +479,23 @@ export default function SellerAddProductView({
       if (result.canceled || !result.assets?.length) return;
       const file = result.assets[0];
       if (file.size && file.size > 5 * 1024 * 1024) {
-        setIsErrorMsg(true);
-        setStatusMessage(`"${file.name}" exceeds the 5 MB limit.`);
+        setCertErrors((prev) => ({
+          ...prev,
+          [certId]: `"${file.name}" exceeds the 5MB size limit.`,
+        }));
         return;
       }
+      const allowedExt = /\.(pdf|jpe?g|png|webp)$/i;
+      const allowedMime = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+      if (!allowedMime.has(String(file.mimeType || '').toLowerCase()) && !allowedExt.test(String(file.name || ''))) {
+        setCertErrors((prev) => ({
+          ...prev,
+          [certId]: `"${file.name}" is not a valid format. Only PDF, JPG, or PNG are allowed.`,
+        }));
+        return;
+      }
+      const fileSizeStr = file.size ? `${(file.size / (1024 * 1024)).toFixed(2)} MB` : '';
+      setCertErrors((prev) => ({ ...prev, [certId]: '' }));
       setCertifications((prev) =>
         prev.map((c) =>
           c.id === certId
@@ -474,6 +503,7 @@ export default function SellerAddProductView({
                 ...c,
                 documentAsset: file,
                 documentName: file.name || 'certificate.pdf',
+                documentSize: fileSizeStr,
                 documentUrl: file.uri,
               }
             : c
@@ -569,14 +599,6 @@ export default function SellerAddProductView({
       setStatusMessage('Please select product Availability.');
       return false;
     }
-    for (const field of dynamicFormSchema) {
-      const val = dynamicValues[field.key];
-      if (field.required && (!val || (typeof val === 'string' && !val.trim()))) {
-        setIsErrorMsg(true);
-        setStatusMessage(`Please fill in required field: ${field.label}.`);
-        return false;
-      }
-    }
     return true;
   };
 
@@ -671,7 +693,14 @@ export default function SellerAddProductView({
           processingDetails,
           manufacturingDetails,
           packagingDetails,
-          specifications,
+          specifications: [
+            ...(specificationsSummary.trim()
+              ? [{ id: 's1', name: 'Specifications', value: specificationsSummary.trim() }]
+              : []),
+            ...specifications.filter(
+              (item) => String(item?.name || '').trim().toLowerCase() !== 'specifications'
+            ),
+          ],
           otherAttributes: [...otherAttributes, ...dynamicAttrs],
           certifications,
           dynamicFields: dynamicValues,
@@ -1273,333 +1302,34 @@ export default function SellerAddProductView({
             </View>
 
             <View style={s.fieldBlock}>
-              <Text style={s.label}>Packaging details</Text>
+              <Text style={s.label}>Specifications</Text>
               <TextInput
-                style={s.input}
-                placeholder="e.g. 25 kg PP bags, vacuum pouches"
+                style={[s.input, s.textareaSm]}
+                placeholder="Moisture, purity, shelf life, mesh size..."
                 placeholderTextColor="#9BA59E"
-                value={packagingDetails}
-                onChangeText={setPackagingDetails}
+                multiline
+                value={specificationsSummary}
+                onChangeText={setSpecificationsSummary}
               />
             </View>
 
             <View style={s.fieldBlock}>
-              <Text style={s.label}>MOQ varies by (optional)</Text>
-              <TouchableOpacity
-                style={s.selectInput}
-                onPress={() =>
-                  setPickerState({
-                    type: 'moqVaries',
-                    title: 'MOQ varies by',
-                    options: MOQ_VARIES,
-                    selectedValue: moqVariesBy,
-                  })
-                }
-              >
-                <Text style={s.selectText}>{moqVariesBy}</Text>
-                <Text style={s.chevron}>⌄</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={s.fieldBlock}>
-              <Text style={s.label}>Seller / business location</Text>
-              <View style={s.readonlyBox}>
-                <Text style={s.readonlyText}>{sellerLocationText}</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Category-Specific & Specifications Card */}
-          <View style={s.card}>
-            <View style={s.sectionHead}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.sectionTitle}>
-                  {productCategory || 'Category'} &amp; Quality Specs
-                </Text>
-                <Text style={s.helper}>
-                  Grade, variety, processing details and custom specifications.
-                </Text>
-              </View>
-              <View style={s.limeBadgePill}>
-                <Text style={s.limeBadgeText}>
-                  {dynamicFormSchema.length > 0 ? `${dynamicFormSchema.length} fields` : 'Details'}
-                </Text>
-              </View>
-            </View>
-
-            {dynamicFormSchema.length > 0 ? (
-              dynamicFormSchema.map((field) => {
-                const val = dynamicValues[field.key] ?? '';
-                const setVal = (newVal) =>
-                  setDynamicValues((prev) => ({ ...prev, [field.key]: newVal }));
-                if (field.type === 'select') {
-                  return (
-                    <View key={field.key} style={s.fieldBlock}>
-                      <Text style={s.label}>
-                        {field.label}
-                        {field.required && <Text style={s.reqStar}> *</Text>}
-                      </Text>
-                      <TouchableOpacity
-                        style={s.selectInput}
-                        onPress={() =>
-                          setPickerState({
-                            type: 'dynamic',
-                            dynamicKey: field.key,
-                            title: field.label,
-                            options: Array.isArray(field.options) ? field.options : [],
-                            selectedValue: val,
-                          })
-                        }
-                      >
-                        <Text style={[s.selectText, !val && { color: '#8A968F' }]}>
-                          {val || `Select ${field.label}`}
-                        </Text>
-                        <Text style={s.chevron}>⌄</Text>
-                      </TouchableOpacity>
-                    </View>
-                  );
-                }
-                return (
-                  <View key={field.key} style={s.fieldBlock}>
-                    <Text style={s.label}>
-                      {field.label}
-                      {field.required && <Text style={s.reqStar}> *</Text>}
-                    </Text>
-                    <TextInput
-                      style={[s.input, field.type === 'textarea' && s.textareaSm]}
-                      multiline={field.type === 'textarea'}
-                      value={String(val)}
-                      onChangeText={setVal}
-                      placeholder={`Enter ${String(field.label || '').toLowerCase()}`}
-                      placeholderTextColor="#9BA59E"
-                    />
-                  </View>
-                );
-              })
-            ) : (
-              <>
-                <View style={s.row2Col}>
-                  <View style={[s.fieldBlock, { flex: 1 }]}>
-                    <Text style={s.label}>
-                      Variety <Text style={s.appTag}>Applicable</Text>
-                    </Text>
-                    <TextInput
-                      style={s.input}
-                      placeholder="Cultivar / variety"
-                      placeholderTextColor="#9BA59E"
-                      value={variety}
-                      onChangeText={setVariety}
-                    />
-                  </View>
-                  <View style={[s.fieldBlock, { flex: 1 }]}>
-                    <Text style={s.label}>
-                      Size <Text style={s.appTag}>Applicable</Text>
-                    </Text>
-                    <TextInput
-                      style={s.input}
-                      placeholder="e.g. Medium"
-                      placeholderTextColor="#9BA59E"
-                      value={size}
-                      onChangeText={setSize}
-                    />
-                  </View>
-                </View>
-
-                <View style={s.fieldBlock}>
-                  <Text style={s.label}>
-                    Quality grade <Text style={s.appTag}>Applicable</Text>
-                  </Text>
-                  <TouchableOpacity
-                    style={s.selectInput}
-                    onPress={() =>
-                      setPickerState({
-                        type: 'grade',
-                        title: 'Quality grade',
-                        options: ['Select grade', ...qualityGradesList],
-                        selectedValue: qualityGrade,
-                      })
-                    }
-                  >
-                    <Text style={s.selectText}>{qualityGrade}</Text>
-                    <Text style={s.chevron}>⌄</Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View style={s.fieldBlock}>
-                  <Text style={s.label}>Processing details &amp; location</Text>
-                  <TextInput
-                    style={[s.input, s.textareaSm]}
-                    multiline
-                    placeholder="How the product was processed or cleaned"
-                    placeholderTextColor="#9BA59E"
-                    value={processingDetails}
-                    onChangeText={setProcessingDetails}
-                  />
-                  <TextInput
-                    style={[s.input, { marginTop: 6 }]}
-                    placeholder="Processing location (if applicable)"
-                    placeholderTextColor="#9BA59E"
-                    value={processingLocation}
-                    onChangeText={setProcessingLocation}
-                  />
-                </View>
-
-                <View style={s.fieldBlock}>
-                  <Text style={s.label}>Manufacturing details &amp; location</Text>
-                  <TextInput
-                    style={[s.input, s.textareaSm]}
-                    multiline
-                    placeholder="Manufacturing notes (if applicable)"
-                    placeholderTextColor="#9BA59E"
-                    value={manufacturingDetails}
-                    onChangeText={setManufacturingDetails}
-                  />
-                  <TextInput
-                    style={[s.input, { marginTop: 6 }]}
-                    placeholder="Manufacturing location (if applicable)"
-                    placeholderTextColor="#9BA59E"
-                    value={manufacturingLocation}
-                    onChangeText={setManufacturingLocation}
-                  />
-                </View>
-              </>
-            )}
-
-            <View style={s.dividerLine} />
-
-            {/* Specifications key/value pairs */}
-            <View style={{ gap: 8 }}>
-              <Text style={s.label}>Specifications</Text>
-              {specifications.map((spec) => (
-                <View key={spec.id} style={s.kvRow}>
-                  <TextInput
-                    style={[s.input, { flex: 1 }]}
-                    placeholder="Spec name"
-                    placeholderTextColor="#9BA59E"
-                    value={spec.name}
-                    onChangeText={(v) =>
-                      setSpecifications((prev) =>
-                        prev.map((x) => (x.id === spec.id ? { ...x, name: v } : x))
-                      )
-                    }
-                  />
-                  <TextInput
-                    style={[s.input, { flex: 1 }]}
-                    placeholder="Value"
-                    placeholderTextColor="#9BA59E"
-                    value={spec.value}
-                    onChangeText={(v) =>
-                      setSpecifications((prev) =>
-                        prev.map((x) => (x.id === spec.id ? { ...x, value: v } : x))
-                      )
-                    }
-                  />
-                  <TouchableOpacity
-                    onPress={() =>
-                      setSpecifications((prev) => prev.filter((x) => x.id !== spec.id))
-                    }
-                    style={s.removeXBtn}
-                  >
-                    <Text style={s.removeXText}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-              <TouchableOpacity
-                style={s.outlineAddBtn}
-                onPress={() =>
-                  setSpecifications((prev) => [
-                    ...prev,
-                    { id: `s_${Date.now()}`, name: '', value: '' },
-                  ])
-                }
-              >
-                <Text style={s.outlineAddText}>+  Add specification</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={{ gap: 8 }}>
-              <Text style={s.label}>Other attributes</Text>
-              {otherAttributes.map((attr) => (
-                <View key={attr.id} style={s.kvRow}>
-                  <TextInput
-                    style={[s.input, { flex: 1 }]}
-                    placeholder="Attribute name"
-                    placeholderTextColor="#9BA59E"
-                    value={attr.name}
-                    onChangeText={(v) =>
-                      setOtherAttributes((prev) =>
-                        prev.map((x) => (x.id === attr.id ? { ...x, name: v } : x))
-                      )
-                    }
-                  />
-                  <TextInput
-                    style={[s.input, { flex: 1 }]}
-                    placeholder="Value"
-                    placeholderTextColor="#9BA59E"
-                    value={attr.value}
-                    onChangeText={(v) =>
-                      setOtherAttributes((prev) =>
-                        prev.map((x) => (x.id === attr.id ? { ...x, value: v } : x))
-                      )
-                    }
-                  />
-                  <TouchableOpacity
-                    onPress={() =>
-                      setOtherAttributes((prev) => prev.filter((x) => x.id !== attr.id))
-                    }
-                    style={s.removeXBtn}
-                  >
-                    <Text style={s.removeXText}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-              <TouchableOpacity
-                style={s.outlineAddBtn}
-                onPress={() =>
-                  setOtherAttributes((prev) => [
-                    ...prev,
-                    { id: `a_${Date.now()}`, name: '', value: '' },
-                  ])
-                }
-              >
-                <Text style={s.outlineAddText}>+  Add attribute</Text>
-              </TouchableOpacity>
-              {adminCustomAttributes.length > 0 && (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                  {adminCustomAttributes.map((attrName) => (
-                    <TouchableOpacity
-                      key={attrName}
-                      style={s.attrChip}
-                      onPress={() =>
-                        setOtherAttributes((prev) => {
-                          const already = prev.some(
-                            (x) =>
-                              String(x.name || '').trim().toLowerCase() ===
-                              String(attrName).trim().toLowerCase()
-                          );
-                          if (already) return prev;
-                          const emptySlot = prev.find((x) => !x.name && !x.value);
-                          if (emptySlot) {
-                            return prev.map((x) =>
-                              x.id === emptySlot.id ? { ...x, name: attrName } : x
-                            );
-                          }
-                          return [...prev, { id: `a_${Date.now()}`, name: attrName, value: '' }];
-                        })
-                      }
-                    >
-                      <Text style={s.attrChipText}>+ {attrName}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+              <Text style={s.label}>Packaging details</Text>
+              <TextInput
+                style={[s.input, s.textareaSm]}
+                placeholder="e.g. 25 kg PP bags, vacuum pouches"
+                placeholderTextColor="#9BA59E"
+                multiline
+                value={packagingDetails}
+                onChangeText={setPackagingDetails}
+              />
             </View>
           </View>
         </View>
       )}
 
       {/* ================================================================ */}
-      {/* STEP 3: CERTIFICATIONS                                           */}
+      {/* STEP 3: CERTIFICATIONS (EXACT WEBSITE PARITY)                    */}
       {/* ================================================================ */}
       {currentStep === 3 && (
         <View style={{ gap: 14 }}>
@@ -1609,95 +1339,227 @@ export default function SellerAddProductView({
                 <Text style={s.sectionTitle}>Certifications</Text>
                 <Text style={s.helper}>
                   {productCategory === 'Organic Products'
-                    ? 'Recommended for Organic Products — add FSSAI / NPOP / ISO certificates.'
-                    : 'Optional compliance documents to build buyer trust.'}
+                    ? 'Recommended for Organic Products. Add certificate details and upload supporting documents.'
+                    : 'Optional compliance details and certificates for your product.'}
                 </Text>
               </View>
-              <View style={s.commonPill}>
-                <Text style={s.commonPillText}>
+              <View
+                style={[
+                  s.commonPill,
+                  productCategory === 'Organic Products' && {
+                    backgroundColor: '#ECF9C4',
+                    borderColor: '#C5E37A',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    s.commonPillText,
+                    productCategory === 'Organic Products' && { color: '#0B3C26' },
+                  ]}
+                >
                   {productCategory === 'Organic Products' ? 'Recommended' : 'Optional'}
                 </Text>
               </View>
             </View>
 
-            {certifications.map((cert, idx) => (
+            {certifications.map((cert) => (
               <View key={cert.id} style={s.certBox}>
-                <View style={s.rowBetween}>
-                  <Text style={s.certIndexLabel}>Certificate #{idx + 1}</Text>
-                  {certifications.length > 1 && (
-                    <TouchableOpacity
-                      onPress={() =>
-                        setCertifications((prev) =>
-                          prev.filter((c) => c.id !== cert.id)
+                <View style={s.fieldBlock}>
+                  <Text style={s.label}>Certification name</Text>
+                  <TouchableOpacity
+                    style={s.selectInput}
+                    onPress={() =>
+                      setPickerState({
+                        type: 'certName',
+                        title: 'Certification name',
+                        options: CERT_TYPES,
+                        selectedValue: cert.name,
+                        certId: cert.id,
+                      })
+                    }
+                  >
+                    <Text style={[s.selectText, !cert.name && { color: '#8A968F' }]}>
+                      {CERT_TYPES.find((o) => o.value === cert.name)?.label || cert.name || 'Select certification'}
+                    </Text>
+                    <Text style={s.chevron}>⌄</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={s.fieldBlock}>
+                  <Text style={s.label}>Certification number</Text>
+                  <TextInput
+                    style={s.input}
+                    keyboardType="number-pad"
+                    placeholder="Certificate / licence number (numbers only)"
+                    placeholderTextColor="#9BA59E"
+                    value={cert.number}
+                    onChangeText={(v) =>
+                      setCertifications((prev) =>
+                        prev.map((c) =>
+                          c.id === cert.id ? { ...c, number: sanitizeDigitsOnly(v) } : c
                         )
-                      }
-                    >
-                      <Text style={{ fontSize: 12, color: '#C53030', fontWeight: '700' }}>
-                        Remove
+                      )
+                    }
+                  />
+                </View>
+
+                <View style={s.fieldBlock}>
+                  <Text style={s.label}>Issuing authority</Text>
+                  <TextInput
+                    style={s.input}
+                    placeholder="Name of the issuing body (words only)"
+                    placeholderTextColor="#9BA59E"
+                    value={cert.authority}
+                    onChangeText={(v) =>
+                      setCertifications((prev) =>
+                        prev.map((c) =>
+                          c.id === cert.id ? { ...c, authority: sanitizeWordsOnly(v) } : c
+                        )
+                      )
+                    }
+                  />
+                </View>
+
+                <View style={s.fieldBlock}>
+                  <Text style={s.label}>Validity (From · Until)</Text>
+                  <View style={{ gap: 8 }}>
+                    <View>
+                      <Text style={s.certDateSubLabel}>From (past / today)</Text>
+                      <TextInput
+                        style={s.input}
+                        keyboardType="number-pad"
+                        maxLength={10}
+                        placeholder="YYYY-MM-DD"
+                        placeholderTextColor="#9BA59E"
+                        value={cert.validFrom || ''}
+                        onChangeText={(v) => {
+                          const formatted = formatDateInput(v);
+                          if (formatted.length === 10 && formatted > todayStr) {
+                            setCertErrors((prev) => ({
+                              ...prev,
+                              [cert.id]: 'Valid From date must be today or in the past.',
+                            }));
+                          } else {
+                            setCertErrors((prev) => ({ ...prev, [cert.id]: '' }));
+                          }
+                          setCertifications((prev) =>
+                            prev.map((c) => (c.id === cert.id ? { ...c, validFrom: formatted } : c))
+                          );
+                        }}
+                      />
+                    </View>
+                    <View>
+                      <Text style={s.certDateSubLabel}>Until (today / future)</Text>
+                      <TextInput
+                        style={s.input}
+                        keyboardType="number-pad"
+                        maxLength={10}
+                        placeholder="YYYY-MM-DD"
+                        placeholderTextColor="#9BA59E"
+                        value={cert.validUntil || ''}
+                        onChangeText={(v) => {
+                          const formatted = formatDateInput(v);
+                          if (formatted.length === 10 && formatted < todayStr) {
+                            setCertErrors((prev) => ({
+                              ...prev,
+                              [cert.id]: 'Valid Until date must be today or in the future.',
+                            }));
+                          } else {
+                            setCertErrors((prev) => ({ ...prev, [cert.id]: '' }));
+                          }
+                          setCertifications((prev) =>
+                            prev.map((c) => (c.id === cert.id ? { ...c, validUntil: formatted } : c))
+                          );
+                        }}
+                      />
+                    </View>
+                  </View>
+                </View>
+
+                <View style={s.fieldBlock}>
+                  <Text style={s.label}>Certificate document</Text>
+                  {cert.documentName || cert.documentUrl ? (
+                    <View style={s.certUploadedBar}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={s.certUploadedName} numberOfLines={1}>
+                          ✓  {cert.documentName || 'Certificate Document Attached'}
+                        </Text>
+                        {!!cert.documentSize && (
+                          <Text style={s.certUploadedSize}>{cert.documentSize}</Text>
+                        )}
+                      </View>
+                      <TouchableOpacity onPress={() => pickCertificateDoc(cert.id)}>
+                        <Text style={s.imgActionLink}>Change</Text>
+                      </TouchableOpacity>
+                      <Text style={{ color: '#C5E37A', fontWeight: '700' }}>|</Text>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setCertErrors((prev) => ({ ...prev, [cert.id]: '' }));
+                          setCertifications((prev) =>
+                            prev.map((c) =>
+                              c.id === cert.id
+                                ? {
+                                    ...c,
+                                    documentAsset: null,
+                                    documentName: '',
+                                    documentSize: '',
+                                    documentUrl: null,
+                                  }
+                                : c
+                            )
+                          );
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, color: '#944444', fontWeight: '700' }}>
+                          Remove
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View style={{ gap: 6 }}>
+                      <TouchableOpacity
+                        style={s.outlineAddBtn}
+                        onPress={() => pickCertificateDoc(cert.id)}
+                      >
+                        <Text style={s.outlineAddText}>📄  Upload document</Text>
+                      </TouchableOpacity>
+                      <Text style={s.certUploadHint}>
+                        PDF, JPG or PNG · reviewed by the Admin · not automatically verified
                       </Text>
-                    </TouchableOpacity>
+                    </View>
+                  )}
+                  {!!certErrors[cert.id] && (
+                    <Text style={s.certErrorText}>{certErrors[cert.id]}</Text>
                   )}
                 </View>
 
-                <TouchableOpacity
-                  style={s.selectInput}
-                  onPress={() =>
-                    setPickerState({
-                      type: 'certName',
-                      title: 'Certification name',
-                      options: CERT_TYPES,
-                      selectedValue: cert.name,
-                      certId: cert.id,
-                    })
-                  }
-                >
-                  <Text style={[s.selectText, !cert.name && { color: '#8A968F' }]}>
-                    {cert.name || 'Select certification'}
-                  </Text>
-                  <Text style={s.chevron}>⌄</Text>
-                </TouchableOpacity>
-
-                <TextInput
-                  style={s.input}
-                  placeholder="Certificate / licence number"
-                  placeholderTextColor="#9BA59E"
-                  value={cert.number}
-                  onChangeText={(v) =>
-                    setCertifications((prev) =>
-                      prev.map((c) => (c.id === cert.id ? { ...c, number: v } : c))
-                    )
-                  }
-                />
-
-                <TextInput
-                  style={s.input}
-                  placeholder="Name of the issuing body"
-                  placeholderTextColor="#9BA59E"
-                  value={cert.authority}
-                  onChangeText={(v) =>
-                    setCertifications((prev) =>
-                      prev.map((c) => (c.id === cert.id ? { ...c, authority: v } : c))
-                    )
-                  }
-                />
-
-                {cert.documentName ? (
-                  <View style={s.certUploadedBar}>
-                    <Text style={s.certUploadedName} numberOfLines={1}>
-                      ✓ {cert.documentName}
-                    </Text>
-                    <TouchableOpacity onPress={() => pickCertificateDoc(cert.id)}>
-                      <Text style={s.imgActionLink}>Change</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
+                <View style={s.certRemoveFooter}>
                   <TouchableOpacity
-                    style={s.outlineAddBtn}
-                    onPress={() => pickCertificateDoc(cert.id)}
+                    onPress={() =>
+                      setCertifications((prev) =>
+                        prev.length > 1
+                          ? prev.filter((c) => c.id !== cert.id)
+                          : [
+                              {
+                                id: `c_${Date.now()}`,
+                                name: '',
+                                number: '',
+                                authority: '',
+                                validFrom: '',
+                                validUntil: '',
+                                documentUrl: null,
+                                documentName: '',
+                                documentSize: '',
+                                documentAsset: null,
+                              },
+                            ]
+                      )
+                    }
                   >
-                    <Text style={s.outlineAddText}>📄  Upload certificate (PDF / Image)</Text>
+                    <Text style={s.certRemoveFooterText}>Remove certification</Text>
                   </TouchableOpacity>
-                )}
+                </View>
               </View>
             ))}
 
@@ -1715,6 +1577,7 @@ export default function SellerAddProductView({
                     validUntil: '',
                     documentUrl: null,
                     documentName: '',
+                    documentSize: '',
                     documentAsset: null,
                   },
                 ])
@@ -1722,55 +1585,6 @@ export default function SellerAddProductView({
             >
               <Text style={s.outlineAddText}>+  Add another certification</Text>
             </TouchableOpacity>
-          </View>
-
-          {/* Listing Status Lifecycle Card */}
-          <View style={s.card}>
-            <View style={s.sectionHead}>
-              <Text style={s.sectionTitle}>Listing status</Text>
-              <Text style={s.sectionTag}>Lifecycle</Text>
-            </View>
-            <View style={{ gap: 8 }}>
-              {['Draft', 'Submitted', 'Under Review', 'Approved', 'Published'].map(
-                (stName, i) => {
-                  const current = isEditing
-                    ? editingProduct?.listingStatus === stName
-                    : i === 0;
-                  return (
-                    <View key={stName} style={s.lifecycleRow}>
-                      <View
-                        style={[
-                          s.lifecycleDot,
-                          current && {
-                            backgroundColor: '#24583B',
-                            borderColor: '#BEE3C8',
-                            borderWidth: 2,
-                          },
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          s.lifecycleText,
-                          current && { fontWeight: '800', color: '#1F2922' },
-                        ]}
-                      >
-                        {stName}
-                      </Text>
-                      {current && (
-                        <View style={s.currentChip}>
-                          <Text style={s.currentChipText}>Current</Text>
-                        </View>
-                      )}
-                    </View>
-                  );
-                }
-              )}
-            </View>
-            <View style={s.visibilityNote}>
-              <Text style={s.visibilityNoteText}>
-                Your listing is visible to Buyers only while your account and subscription are in good standing.
-              </Text>
-            </View>
           </View>
         </View>
       )}
@@ -1900,6 +1714,12 @@ export default function SellerAddProductView({
               <Text style={s.reviewLine}>
                 <Text style={s.reviewKey}>Quality grade: </Text>
                 {qualityGrade}
+              </Text>
+            )}
+            {!!specificationsSummary.trim() && (
+              <Text style={s.reviewLine}>
+                <Text style={s.reviewKey}>Specifications: </Text>
+                {specificationsSummary.trim()}
               </Text>
             )}
             {!!packagingDetails && (
@@ -2038,6 +1858,11 @@ export default function SellerAddProductView({
         onSelect={(item) => {
           if (!pickerState) return;
           if (pickerState.type === 'category') {
+            if (item.isOtherRequest || item.value === '__OTHER__') {
+              setPickerState(null);
+              onUnlockClassification?.('__OTHER__');
+              return;
+            }
             if (item.locked) {
               setPickerState(null);
               setPendingUnlockCategory(item.value);
@@ -2465,7 +2290,19 @@ const s = StyleSheet.create({
     borderRadius: 10,
     padding: 10,
   },
-  certUploadedName: { flex: 1, fontSize: 12, fontWeight: '700', color: '#1D7446' },
+  certUploadedName: { flex: 1, fontSize: 12, fontWeight: '700', color: '#0B3C26' },
+  certUploadedSize: { fontSize: 10.5, color: '#4E6D45', marginTop: 2 },
+  certDateSubLabel: { fontSize: 10.5, fontWeight: '600', color: '#54754B', marginBottom: 4 },
+  certUploadHint: { fontSize: 10.5, color: '#54754B', lineHeight: 15 },
+  certErrorText: { fontSize: 11.5, fontWeight: '600', color: '#DC2626', marginTop: 4 },
+  certRemoveFooter: {
+    paddingTop: 10,
+    marginTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: '#DDE7CE',
+    alignItems: 'flex-end',
+  },
+  certRemoveFooterText: { fontSize: 12, fontWeight: '700', color: '#944444' },
 
   lifecycleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   lifecycleDot: {

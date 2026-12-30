@@ -9,6 +9,11 @@ import {
   View,
 } from 'react-native';
 
+import {
+  resolveComplianceFieldRule,
+  sanitizeComplianceValue,
+} from '../../services/categorySyncService';
+
 const GREEN = '#174B35';
 const DARK_GREEN = '#0B3C26';
 
@@ -56,18 +61,38 @@ export default function SellerOnboardingStep1({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const activeCategoryItems = useMemo(
-    () =>
-      (Array.isArray(categories) ? categories : []).filter(
-        (c) => c && String(c.status || 'Active').toLowerCase() === 'active'
-      ),
-    [categories]
-  );
+  const activeCategoryItems = useMemo(() => {
+    const base = (Array.isArray(categories) ? categories : []).filter(
+      (c) => c && String(c.status || 'Active').toLowerCase() === 'active'
+    );
+    const hasOther = base.some(
+      (c) =>
+        String(c.name || c.code || '').trim().toLowerCase() === 'other' ||
+        String(c.id || '').trim().toUpperCase() === 'OTHER'
+    );
+    if (!hasOther) {
+      return [
+        ...base,
+        {
+          id: 'OTHER',
+          name: 'Other',
+          code: 'Other',
+          description: 'Request a custom seller classification (Admin review before payment)',
+          subcategories: [],
+          status: 'Active',
+        },
+      ];
+    }
+    return base;
+  }, [categories]);
 
   const filteredCategories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return activeCategoryItems;
     return activeCategoryItems.filter((item) => {
+      if (String(item.id || '').toUpperCase() === 'OTHER' || String(item.name || '').trim().toLowerCase() === 'other') {
+        return true; // Always keep "Other" visible so Seller can request a custom category
+      }
       const code = String(item.code || '').toLowerCase();
       const name = String(item.name || '').toLowerCase();
       const subs = Array.isArray(item.subcategories)
@@ -389,44 +414,9 @@ export default function SellerOnboardingStep1({
               placeholderTextColor="#9CA3AF"
             />
           </View>
-          <View style={st.fieldBlock}>
-            <Text style={st.label}>Are you GST Registered?</Text>
-            <View style={st.radioRow}>
-              {['Yes', 'No'].map((opt) => {
-                const active = (answers.otherIsGst || 'No') === opt;
-                return (
-                  <TouchableOpacity
-                    key={opt}
-                    style={[st.radioPill, active && st.radioPillActive]}
-                    onPress={() => {
-                      onAnswerChange('otherIsGst', opt);
-                      if (opt === 'No') onAnswerChange('otherGstin', '');
-                    }}
-                    activeOpacity={0.8}
-                  >
-                    <View style={[st.radioDot, active && st.radioDotActive]} />
-                    <Text style={[st.radioText, active && st.radioTextActive]}>{opt}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            {(answers.otherIsGst || 'No') === 'Yes' && (
-              <View style={{ marginTop: 8 }}>
-                <Text style={st.subLabel}>
-                  GSTIN (15 Digits) <Text style={st.required}>*</Text>
-                </Text>
-                <TextInput
-                  style={st.input}
-                  value={answers.otherGstin || ''}
-                  onChangeText={(txt) => onAnswerChange('otherGstin', String(txt || '').toUpperCase().slice(0, 15))}
-                  placeholder="e.g. 33AAAAA0000A1Z5"
-                  placeholderTextColor="#9CA3AF"
-                  maxLength={15}
-                  autoCapitalize="characters"
-                />
-              </View>
-            )}
-          </View>
+          <Text style={{ fontSize: 12, color: '#4B5E52', lineHeight: 17 }}>
+            After Admin reviews and approves your category, any required fields &amp; documents configured by Admin will appear here before payment.
+          </Text>
         </View>
       )}
 
@@ -468,6 +458,10 @@ export default function SellerOnboardingStep1({
                   </View>
                   {val === 'Yes' && (q.followUpLabel || q.followUpKey) ? (() => {
                     const followUpTitle = q.followUpLabel || 'License / Registration Number';
+                    const followRule = resolveComplianceFieldRule(q, true);
+                    const followVal = String(answers[followUpKey] || '');
+                    const followValid =
+                      Boolean(followRule.exactLength) && followVal.length === followRule.exactLength;
                     return (
                       <View style={{ marginTop: 8 }}>
                         <Text style={st.subLabel}>
@@ -475,11 +469,23 @@ export default function SellerOnboardingStep1({
                         </Text>
                         <TextInput
                           style={st.input}
-                          value={answers[followUpKey] || ''}
-                          onChangeText={(txt) => onAnswerChange(followUpKey, txt)}
+                          value={followVal}
+                          onChangeText={(txt) =>
+                            onAnswerChange(followUpKey, sanitizeComplianceValue(txt, followRule))
+                          }
                           placeholder={`Enter ${followUpTitle}`}
                           placeholderTextColor="#9CA3AF"
+                          keyboardType={followRule.keyboardType}
+                          autoCapitalize={followRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                          maxLength={followRule.exactLength || undefined}
                         />
+                        {followRule.exactLength ? (
+                          <Text style={[st.ruleHint, followValid && st.ruleHintValid]}>
+                            {followValid
+                              ? `✓ Valid ${followRule.exactLength} ${followRule.unitLabel}`
+                              : `Exact ${followRule.exactLength} ${followRule.unitLabel} required (${followVal.length}/${followRule.exactLength})`}
+                          </Text>
+                        ) : null}
                       </View>
                     );
                   })() : null}
@@ -515,6 +521,9 @@ export default function SellerOnboardingStep1({
               );
             }
 
+            const fieldRule = resolveComplianceFieldRule(q, false);
+            const fieldValid =
+              Boolean(fieldRule.exactLength) && String(val || '').length === fieldRule.exactLength;
             return (
               <View key={q.answerKey} style={st.fieldBlock}>
                 <Text style={st.label}>
@@ -524,11 +533,22 @@ export default function SellerOnboardingStep1({
                 <TextInput
                   style={st.input}
                   value={val}
-                  onChangeText={(txt) => onAnswerChange(q.answerKey, txt)}
+                  onChangeText={(txt) =>
+                    onAnswerChange(q.answerKey, sanitizeComplianceValue(txt, fieldRule))
+                  }
                   placeholder={`Enter ${q.question}`}
                   placeholderTextColor="#9CA3AF"
-                  keyboardType={q.type === 'Number' ? 'numeric' : 'default'}
+                  keyboardType={fieldRule.keyboardType}
+                  autoCapitalize={fieldRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                  maxLength={fieldRule.exactLength || undefined}
                 />
+                {fieldRule.exactLength ? (
+                  <Text style={[st.ruleHint, fieldValid && st.ruleHintValid]}>
+                    {fieldValid
+                      ? `✓ Valid ${fieldRule.exactLength} ${fieldRule.unitLabel}`
+                      : `Exact ${fieldRule.exactLength} ${fieldRule.unitLabel} required (${String(val || '').length}/${fieldRule.exactLength})`}
+                  </Text>
+                ) : null}
               </View>
             );
           })}
@@ -607,32 +627,19 @@ export default function SellerOnboardingStep1({
           </TouchableOpacity>
         </View>
 
-        <View style={st.locationGridRow}>
-          <View style={[st.fieldBlock, { flex: 1 }]}>
-            <Text style={st.label}>Village / Taluk</Text>
-            <TextInput
-              style={st.input}
-              value={village}
-              onChangeText={(txt) => onLocationChange('village', txt)}
-              placeholder="e.g. Anaimalai"
-              placeholderTextColor="#9CA3AF"
-            />
-          </View>
-
-          <View style={[st.fieldBlock, { width: 120 }]}>
-            <Text style={st.label}>PIN Code</Text>
-            <TextInput
-              style={st.input}
-              value={pinCode}
-              onChangeText={(txt) =>
-                onLocationChange('pinCode', txt.replace(/[^0-9]/g, '').slice(0, 6))
-              }
-              placeholder="e.g. 642001"
-              placeholderTextColor="#9CA3AF"
-              keyboardType="numeric"
-              maxLength={6}
-            />
-          </View>
+        <View style={st.fieldBlock}>
+          <Text style={st.label}>PIN Code</Text>
+          <TextInput
+            style={st.input}
+            value={pinCode}
+            onChangeText={(txt) =>
+              onLocationChange('pinCode', txt.replace(/[^0-9]/g, '').slice(0, 6))
+            }
+            placeholder="e.g. 642001"
+            placeholderTextColor="#9CA3AF"
+            keyboardType="numeric"
+            maxLength={6}
+          />
         </View>
       </View>
     </View>
@@ -657,6 +664,15 @@ const st = StyleSheet.create({
     fontWeight: '700',
     color: '#374151',
     marginBottom: 4,
+  },
+  ruleHint: {
+    fontSize: 11.5,
+    color: '#6B7280',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  ruleHintValid: {
+    color: '#166534',
   },
   required: {
     color: '#EF4444',

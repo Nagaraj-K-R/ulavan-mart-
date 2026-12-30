@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import {
+  fetchLiveMembershipPlans,
   fetchMarketplaceProductById,
   fetchProductReviews,
   resolveMediaUrl,
@@ -247,13 +248,30 @@ function PinOutlineIcon({ color = '#174B35' }) {
   );
 }
 
-function getMoqTierInfo(moqKg) {
+function getMoqTierInfo(moqKg, buyerCategories = [], unit = 'kg') {
   const n = Number(moqKg) || 0;
-  if (n <= 20) return { label: 'Individual', limitText: 'up to 20 kg' };
-  if (n <= 50) return { label: 'Agri-Exporters & Global Sourcing', limitText: 'up to 50 kg' };
-  if (n <= 100) return { label: 'Resellers & Retailers', limitText: 'up to 100 kg' };
-  if (n <= 500) return { label: 'Bulk Wholesale & Traders', limitText: 'up to 500 kg' };
-  return { label: 'Enterprise Bulk', limitText: '500+ kg' };
+  const activeWithLimits = (Array.isArray(buyerCategories) ? buyerCategories : [])
+    .filter((c) => c && c.status !== 'Inactive' && Number(c.maxKg) > 0)
+    .sort((a, b) => Number(a.maxKg) - Number(b.maxKg));
+  if (activeWithLimits.length > 0) {
+    const matched = activeWithLimits.find((c) => Number(c.maxKg) >= n);
+    if (matched) {
+      return {
+        label: String(matched.name || matched.code || 'Higher Tier'),
+        limitText: `up to ${Number(matched.maxKg)} ${unit}`,
+      };
+    }
+    const highest = activeWithLimits[activeWithLimits.length - 1];
+    return {
+      label: String(highest?.name || highest?.code || 'Enterprise Bulk'),
+      limitText: `higher / bulk ${unit}`,
+    };
+  }
+  if (n <= 20) return { label: 'Individual', limitText: `up to 20 ${unit}` };
+  if (n <= 50) return { label: 'Agri-Exporters & Global Sourcing', limitText: `up to 50 ${unit}` };
+  if (n <= 100) return { label: 'Resellers & Retailers', limitText: `up to 100 ${unit}` };
+  if (n <= 500) return { label: 'Bulk Wholesale & Traders', limitText: `up to 500 ${unit}` };
+  return { label: 'Enterprise Bulk', limitText: `500+ ${unit}` };
 }
 
 export default function BuyerProductDetailModal({
@@ -263,6 +281,7 @@ export default function BuyerProductDetailModal({
   token,
   preOnboardOnly = false,
   buyerType = 'Individual',
+  buyerCategories = [],
   effectiveMaxKg = null,
   sellerProductCount = 0,
   isSaved = false,
@@ -271,6 +290,8 @@ export default function BuyerProductDetailModal({
   contactedSellerIds = [],
   sellersUsedCount = 0,
   slotsLimit = 10,
+  topupPrice = 10,
+  topupSlots = 10,
   isExpired = false,
   defaultDeliveryLocation = '',
   onClose,
@@ -319,9 +340,44 @@ export default function BuyerProductDetailModal({
   const [contactInfo, setContactInfo] = useState({ phone: '', email: '', location: '' });
   const [unlockingContact, setUnlockingContact] = useState(false);
   const [qtyGateOpen, setQtyGateOpen] = useState(false);
+  const [qtyGateMode, setQtyGateMode] = useState('contact'); // 'contact' | 'chat'
   const [selectedQtyRange, setSelectedQtyRange] = useState('');
   const [qtyGateTermsAccepted, setQtyGateTermsAccepted] = useState(false);
+  const [slotLimitOpen, setSlotLimitOpen] = useState(false);
+  const [liveTopupPrice, setLiveTopupPrice] = useState(() => Number(topupPrice) > 0 ? Number(topupPrice) : 10);
+  const [liveTopupSlots, setLiveTopupSlots] = useState(() => Number(topupSlots) > 0 ? Math.round(Number(topupSlots)) : 10);
+  const [loadingTopupPrice, setLoadingTopupPrice] = useState(false);
   const [helpfulVotes, setHelpfulVotes] = useState({});
+
+  useEffect(() => {
+    if (Number(topupPrice) > 0) {
+      setLiveTopupPrice(Number(topupPrice));
+    }
+  }, [topupPrice]);
+
+  useEffect(() => {
+    if (Number(topupSlots) > 0) {
+      setLiveTopupSlots(Math.round(Number(topupSlots)));
+    }
+  }, [topupSlots]);
+
+  const openSlotLimitPopup = () => {
+    setSlotLimitOpen(true);
+    setLoadingTopupPrice(true);
+    fetchLiveMembershipPlans(token)
+      .then((res) => {
+        if (res?.success) {
+          if (Number(res.buyerTopup10) > 0) {
+            setLiveTopupPrice(Number(res.buyerTopup10));
+          }
+          if (Number(res.buyerTopupSlots) >= 1) {
+            setLiveTopupSlots(Math.round(Number(res.buyerTopupSlots)));
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingTopupPrice(false));
+  };
 
   const images = useMemo(() => getProductImages(product), [product]);
   const category = getProductCategory(product);
@@ -406,10 +462,20 @@ export default function BuyerProductDetailModal({
       return;
     }
     if (!sellerAlreadyContacted && sellersUsedCount >= slotsLimit) {
-      onPressAddSellers?.();
+      openSlotLimitPopup();
       return;
     }
-    const chosenQty = Math.max(1, Number(selectedQtyOption || getProductMoq(product)) || 1);
+    const maxKgNum = Number(effectiveMaxKg);
+    const moqKg = Number(getProductMoq(product)) || 0;
+    const unit = getProductUnit(product);
+    if (Number.isFinite(maxKgNum) && maxKgNum > 0 && moqKg > maxKgNum) {
+      setQtyGateMode('chat');
+      setSelectedQtyRange(`${moqKg} ${unit}`);
+      setQtyGateTermsAccepted(false);
+      setQtyGateOpen(true);
+      return;
+    }
+    const chosenQty = Math.max(1, moqKg || 1);
     setEnqQty(String(chosenQty));
     setEnqError('');
     setEnqModalOpen(true);
@@ -429,7 +495,7 @@ export default function BuyerProductDetailModal({
         return;
       }
       if (unlockRes?.raw?.code === 'SELLER_SLOTS_EXHAUSTED') {
-        onPressAddSellers?.();
+        openSlotLimitPopup();
         return;
       }
       Alert.alert('Unable to Unlock', unlockRes.error || 'Could not unlock seller contact.');
@@ -475,27 +541,60 @@ export default function BuyerProductDetailModal({
       return;
     }
     if (!sellerAlreadyContacted && sellersUsedCount >= slotsLimit) {
-      onPressAddSellers?.();
+      openSlotLimitPopup();
       return;
     }
-    setSelectedQtyRange(`${getProductMoq(product)} ${getProductUnit(product)}`);
-    setQtyGateTermsAccepted(false);
-    setQtyGateOpen(true);
+    const maxKgNum = Number(effectiveMaxKg);
+    const moqKg = Number(getProductMoq(product)) || 0;
+    const unit = getProductUnit(product);
+    if (Number.isFinite(maxKgNum) && maxKgNum > 0 && moqKg > maxKgNum) {
+      setQtyGateMode('contact');
+      setSelectedQtyRange(`${moqKg} ${unit}`);
+      setQtyGateTermsAccepted(false);
+      setQtyGateOpen(true);
+      return;
+    }
+    openHydratedContactModal();
   };
 
   const handleConfirmQtyRange = async () => {
     if (!qtyGateTermsAccepted) return;
     const maxKgNum = Number(effectiveMaxKg);
     const moqKg = Number(getProductMoq(product)) || 0;
+    const unit = getProductUnit(product);
     if (Number.isFinite(maxKgNum) && maxKgNum > 0 && moqKg > maxKgNum) {
+      const tierInfo = getMoqTierInfo(moqKg, buyerCategories, unit);
       await onRecordQuantityAccess?.({
-        buyerType,
-        selectedRange: selectedQtyRange || `${moqKg} ${getProductUnit(product)}`,
-        maxKg: effectiveMaxKg,
         productId: product.id,
+        productTitle: getProductTitle(product),
+        buyerType,
+        fromCategory: buyerType,
+        fromMaxKg: maxKgNum,
+        fromMaxValue: maxKgNum,
+        fromMaxUnit: unit,
+        toCategory: tierInfo.label,
+        requestedKg: moqKg,
+        requestedValue: moqKg,
+        requestedUnit: unit,
+        unit,
+        selectedRange: selectedQtyRange || `${moqKg} ${unit}`,
+        quantityDetails: {
+          unit,
+          fromMax: { value: maxKgNum, unit },
+          requested: { value: moqKg, unit },
+        },
+        source: qtyGateMode === 'chat' ? 'CONNECT_CHAT_POPUP' : 'CONTACT_SELLER_POPUP',
       });
     }
+    const mode = qtyGateMode;
     setQtyGateOpen(false);
+    if (mode === 'chat') {
+      const chosenQty = Math.max(1, moqKg || 1);
+      setEnqQty(String(chosenQty));
+      setEnqError('');
+      setEnqModalOpen(true);
+      return;
+    }
     openHydratedContactModal();
   };
 
@@ -526,6 +625,31 @@ export default function BuyerProductDetailModal({
 
     setSendingEnq(true);
     setEnqError('');
+    const maxKgCheck = Number(effectiveMaxKg);
+    if (Number.isFinite(maxKgCheck) && maxKgCheck > 0 && parsedQty > maxKgCheck) {
+      const tierInfo = getMoqTierInfo(parsedQty, buyerCategories, unit);
+      onRecordQuantityAccess?.({
+        productId: product.id,
+        productTitle: getProductTitle(product),
+        buyerType,
+        fromCategory: buyerType,
+        fromMaxKg: maxKgCheck,
+        fromMaxValue: maxKgCheck,
+        fromMaxUnit: unit,
+        toCategory: tierInfo.label,
+        requestedKg: parsedQty,
+        requestedValue: parsedQty,
+        requestedUnit: unit,
+        unit,
+        selectedRange: `${parsedQty} ${unit}`,
+        quantityDetails: {
+          unit,
+          fromMax: { value: maxKgCheck, unit },
+          requested: { value: parsedQty, unit },
+        },
+        source: 'CONNECT_CHAT_MODAL',
+      });
+    }
     const res = await onSubmitEnquiry?.({
       productId: product.id,
       productTitle: getProductTitle(product),
@@ -547,7 +671,7 @@ export default function BuyerProductDetailModal({
       }
       if (res?.raw?.code === 'SELLER_SLOTS_EXHAUSTED') {
         setEnqModalOpen(false);
-        onPressAddSellers?.();
+        openSlotLimitPopup();
         return;
       }
       setEnqError(res?.error || 'Failed to send enquiry.');
@@ -753,7 +877,7 @@ export default function BuyerProductDetailModal({
               <View style={styles.slotCardTopRow}>
                 <Text style={styles.slotCardTitle}>Seller slots</Text>
                 <Text style={styles.slotCardCount}>
-                  {sellersUsedCount} of {slotsLimit} left
+                  {Math.max(0, slotsLimit - sellersUsedCount)} of {slotsLimit} left
                 </Text>
               </View>
               <Text style={styles.slotCardSub}>
@@ -884,16 +1008,7 @@ export default function BuyerProductDetailModal({
               </Text>
             </View>
 
-            <TouchableOpacity
-              style={[styles.connectBtn, { marginBottom: 16 }, isOutOfStock && { opacity: 0.5 }]}
-              disabled={isOutOfStock}
-              onPress={handleOpenConnect}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.connectBtnText}>
-                {hasEnquiry ? 'Open seller chat' : 'Send enquiry'}
-              </Text>
-            </TouchableOpacity>
+            {/* Duplicate 'Send enquiry' button removed — Card 1 above already shows 'Seller · Connect & Chat' & 'Contact Seller' (matches website). */}
 
             {/* 2-Column Green-Bordered Spec Tiles (img3) */}
             <View style={styles.azoGrid}>
@@ -1456,8 +1571,12 @@ export default function BuyerProductDetailModal({
                 const hasLimit = Number.isFinite(maxKgNum) && maxKgNum > 0;
                 const moqKg = Number(getProductMoq(product)) || 0;
                 const unit = getProductUnit(product);
-                const tierInfo = getMoqTierInfo(moqKg);
+                const tierInfo = getMoqTierInfo(moqKg, buyerCategories, unit);
                 const exceedsLimit = hasLimit && moqKg > maxKgNum;
+                const nextActionText =
+                  qtyGateMode === 'chat'
+                    ? 'start chat with the seller.'
+                    : 'view seller contact details.';
                 return (
                   <View style={styles.qtyInfoBox}>
                     <Text style={styles.qtyInfoText}>
@@ -1465,7 +1584,7 @@ export default function BuyerProductDetailModal({
                       {hasLimit ? (
                         <>
                           {' '}(Admin allowed limit:{' '}
-                          <Text style={styles.qtyInfoBold}>{maxKgNum} kg</Text>).
+                          <Text style={styles.qtyInfoBold}>{maxKgNum} {unit}</Text>).
                         </>
                       ) : (
                         '.'
@@ -1475,19 +1594,19 @@ export default function BuyerProductDetailModal({
                       {exceedsLimit ? (
                         <>
                           You can chat directly for products up to{' '}
-                          <Text style={styles.qtyInfoBold}>{maxKgNum} kg</Text>. This product
+                          <Text style={styles.qtyInfoBold}>{maxKgNum} {unit}</Text>. This product
                           requires <Text style={styles.qtyInfoBold}>{moqKg} {unit}</Text>, which
                           belongs to <Text style={styles.qtyInfoBold}>{tierInfo.label}</Text> (
                           {tierInfo.limitText}). Click{' '}
-                          <Text style={styles.qtyInfoBold}>Done</Text> if you want to proceed and
-                          view seller contact details.
+                          <Text style={styles.qtyInfoBold}>Done</Text> if you want to proceed and{' '}
+                          {nextActionText}
                         </>
                       ) : (
                         <>
                           This product requires{' '}
                           <Text style={styles.qtyInfoBold}>{moqKg} {unit}</Text>. Click{' '}
-                          <Text style={styles.qtyInfoBold}>Done</Text> if you want to proceed and
-                          view seller contact details.
+                          <Text style={styles.qtyInfoBold}>Done</Text> if you want to proceed and{' '}
+                          {nextActionText}
                         </>
                       )}
                     </Text>
@@ -1537,6 +1656,54 @@ export default function BuyerProductDetailModal({
                     ]}
                   >
                     Done
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Seller Limit Reached Popup (live Admin top-up price) */}
+        <Modal
+          visible={slotLimitOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSlotLimitOpen(false)}
+        >
+          <View style={styles.limitBackdrop}>
+            <View style={styles.limitCard}>
+              <View style={styles.limitIconCircle}>
+                <Text style={styles.limitIconBang}>!</Text>
+              </View>
+              <Text style={styles.limitTitle}>Seller limit reached</Text>
+              <Text style={styles.limitBody}>
+                You&apos;ve used all {slotsLimit} seller enquiries in your plan. Add{' '}
+                <Text style={styles.limitBodyBold}>
+                  {liveTopupSlots} more sellers for just ₹{liveTopupPrice}
+                </Text>{' '}
+                to send this request to {sellerDisplayName}.
+              </Text>
+              <View style={styles.limitBtnsRow}>
+                <TouchableOpacity
+                  style={styles.limitNotNowBtn}
+                  onPress={() => setSlotLimitOpen(false)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.limitNotNowText}>Not now</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.limitPayBtn, loadingTopupPrice && { opacity: 0.75 }]}
+                  disabled={loadingTopupPrice}
+                  onPress={() => {
+                    setSlotLimitOpen(false);
+                    onPressAddSellers?.();
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.limitPayText}>
+                    {loadingTopupPrice
+                      ? 'Loading...'
+                      : `Pay ₹${liveTopupPrice} & continue`}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1594,7 +1761,9 @@ export default function BuyerProductDetailModal({
                   <View style={{ flex: 1 }}>
                     <Text style={styles.contactRowLabel}>Mobile Number</Text>
                     <Text style={styles.contactRowValue} numberOfLines={1}>
-                      {contactInfo.phone || product?.sellerMobile || product?.sellerPhone || 'Not provided'}
+                      {sellerAlreadyContacted
+                        ? contactInfo.phone || product?.sellerMobile || product?.sellerPhone || 'Not provided'
+                        : contactInfo.phone || 'Unlock contact to view'}
                     </Text>
                   </View>
                 </View>
@@ -1606,7 +1775,9 @@ export default function BuyerProductDetailModal({
                   <View style={{ flex: 1 }}>
                     <Text style={styles.contactRowLabel}>Email</Text>
                     <Text style={styles.contactRowValue} numberOfLines={1}>
-                      {contactInfo.email || product?.sellerEmail || 'Not provided'}
+                      {sellerAlreadyContacted
+                        ? contactInfo.email || product?.sellerEmail || 'Not provided'
+                        : contactInfo.email || 'Unlock contact to view'}
                     </Text>
                   </View>
                 </View>
@@ -3277,6 +3448,94 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: '#113322',
+  },
+  limitBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  limitCard: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    paddingHorizontal: 24,
+    paddingVertical: 28,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 24,
+    elevation: 10,
+  },
+  limitIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  limitIconBang: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: '#D97706',
+    lineHeight: 36,
+  },
+  limitTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#112A1E',
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  limitBody: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: '#526458',
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  limitBodyBold: {
+    fontWeight: '800',
+    color: '#112A1E',
+  },
+  limitBtnsRow: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 12,
+  },
+  limitNotNowBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: '#D6E2D9',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  limitNotNowText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  limitPayBtn: {
+    flex: 1.25,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#113A28',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  limitPayText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });
 

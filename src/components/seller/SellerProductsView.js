@@ -14,7 +14,6 @@ import {
 import { fetchProductReviews } from '../../services/sellerPortalApi';
 import { getSessionCache } from '../../services/authService';
 import {
-  OptionPickerModal,
   SELLER_CREAM,
   SELLER_DARK_GREEN,
   SELLER_GREEN,
@@ -25,29 +24,14 @@ import {
 const STATUS_OPTIONS = [
   'All statuses',
   'Published',
-  'Approved & Live',
-  'In Review',
-  'Under Review',
   'Approved',
-  'Submitted',
+  'Under Review',
   'Draft',
-  'Inactive / Issues',
   'Inactive',
   'Rejected',
 ];
 
-const STAGE_STATUS_MAP = {
-  'In Review': ['Submitted', 'Under Review'],
-  'Approved & Live': ['Approved', 'Published'],
-  'Inactive / Issues': ['Inactive', 'Rejected', 'Expired / Unavailable'],
-};
-
-const SORT_OPTIONS = [
-  'Latest First',
-  'Oldest First',
-  'Name (A–Z)',
-  'Name (Z–A)',
-];
+const SORT_OPTIONS = ['Latest First', 'Name A-Z'];
 
 const AVAILABILITY_OPTIONS = [
   'All',
@@ -275,12 +259,11 @@ export default function SellerProductsView({
         }
       }
       if (statusFilter !== 'All statuses') {
-        const group = STAGE_STATUS_MAP[statusFilter];
-        if (
-          group
-            ? !group.includes(item.listingStatus)
-            : item.listingStatus !== statusFilter
-        ) {
+        const itemSt = String(item.listingStatus || item.status || '').trim().toLowerCase();
+        const filterSt = String(statusFilter || '').trim().toLowerCase();
+        if (filterSt === 'under review') {
+          if (itemSt !== 'under review' && itemSt !== 'submitted' && itemSt !== 'in review') return false;
+        } else if (itemSt !== filterSt) {
           return false;
         }
       }
@@ -290,12 +273,8 @@ export default function SellerProductsView({
       return true;
     });
 
-    if (sortBy === 'Oldest First') {
-      list.reverse();
-    } else if (sortBy === 'Name (A–Z)') {
+    if (sortBy === 'Name A-Z' || sortBy === 'Name (A–Z)') {
       list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-    } else if (sortBy === 'Name (Z–A)') {
-      list.sort((a, b) => String(b.name || '').localeCompare(String(a.name || '')));
     }
     return list;
   }, [products, activeSubTab, searchName, categoryFilter, statusFilter, availabilityFilter, sortBy, categoryResolution]);
@@ -394,7 +373,11 @@ export default function SellerProductsView({
             <TouchableOpacity
               key={t.key}
               style={[s.underlineTab, active && s.underlineTabActive]}
-              onPress={() => setActiveSubTab(t.key)}
+              onPress={() => {
+                setActiveSubTab(t.key);
+                setStatusFilter('All statuses');
+                setPickerType(null);
+              }}
               activeOpacity={0.8}
             >
               <Text style={[s.underlineTabText, active && s.underlineTabTextActive]}>
@@ -405,8 +388,8 @@ export default function SellerProductsView({
         })}
       </ScrollView>
 
-      {/* Search & Dropdown Filters Card (img3) */}
-      <View style={s.card}>
+      {/* Search & Inline Anchored Dropdown Filters Card — matches Website Mobile View */}
+      <View style={[s.card, pickerType ? { zIndex: 40, elevation: 12 } : null]}>
         <View style={s.searchBoxNew}>
           <SellerIcon name="search" color="#8D9A91" size={16} />
           <TextInput
@@ -415,43 +398,165 @@ export default function SellerProductsView({
             placeholderTextColor="#9EA8A1"
             value={searchName}
             onChangeText={setSearchName}
+            onFocus={() => setPickerType(null)}
           />
         </View>
 
-        <View style={s.filterDropRow}>
-          <TouchableOpacity
-            style={[s.selectBtn, { flex: 1 }]}
-            onPress={() => setPickerType('category')}
-            activeOpacity={0.8}
-          >
-            <Text style={s.selectValue} numberOfLines={1}>
-              {categoryFilter}
-            </Text>
-            <Text style={s.chevron}>⌄</Text>
-          </TouchableOpacity>
+        <View style={[s.filterDropRow, (pickerType === 'category' || pickerType === 'status') && { zIndex: 50 }]}>
+          {/* Category Dropdown */}
+          <View style={s.dropAnchorWrap}>
+            <TouchableOpacity
+              style={[s.selectBtn, pickerType === 'category' && s.selectBtnOpen]}
+              onPress={() =>
+                setPickerType((prev) => (prev === 'category' ? null : 'category'))
+              }
+              activeOpacity={0.85}
+            >
+              <Text style={s.selectValue} numberOfLines={1}>
+                {categoryFilter}
+              </Text>
+              <Text style={[s.chevron, pickerType === 'category' && s.chevronOpen]}>
+                ⌄
+              </Text>
+            </TouchableOpacity>
+            {pickerType === 'category' && (
+              <View style={s.dropMenu}>
+                <ScrollView
+                  style={s.dropScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {categoriesLoading ? (
+                    <View style={s.dropLoadingRow}>
+                      <ActivityIndicator size="small" color={SELLER_GREEN} />
+                      <Text style={s.dropLoadingTxt}>Loading...</Text>
+                    </View>
+                  ) : (
+                    categoryOptions.map((item) => {
+                      const val = typeof item === 'object' ? item.value : item;
+                      const label = typeof item === 'object' ? item.label : item;
+                      const active = categoryFilter === val;
+                      return (
+                        <TouchableOpacity
+                          key={val}
+                          style={[s.dropOption, active && s.dropOptionActive]}
+                          onPress={() => {
+                            setCategoryFilter(val);
+                            setPickerType(null);
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text
+                            style={[s.dropOptionTxt, active && s.dropOptionTxtActive]}
+                            numberOfLines={1}
+                          >
+                            {label}
+                          </Text>
+                          {active && <Text style={s.dropCheck}>✓</Text>}
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              </View>
+            )}
+          </View>
 
-          <TouchableOpacity
-            style={[s.selectBtn, { flex: 1 }]}
-            onPress={() => setPickerType('status')}
-            activeOpacity={0.8}
-          >
-            <Text style={s.selectValue} numberOfLines={1}>
-              {statusFilter}
-            </Text>
-            <Text style={s.chevron}>⌄</Text>
-          </TouchableOpacity>
+          {/* Status Dropdown */}
+          <View style={s.dropAnchorWrap}>
+            <TouchableOpacity
+              style={[s.selectBtn, pickerType === 'status' && s.selectBtnOpen]}
+              onPress={() =>
+                setPickerType((prev) => (prev === 'status' ? null : 'status'))
+              }
+              activeOpacity={0.85}
+            >
+              <Text style={s.selectValue} numberOfLines={1}>
+                {statusFilter}
+              </Text>
+              <Text style={[s.chevron, pickerType === 'status' && s.chevronOpen]}>
+                ⌄
+              </Text>
+            </TouchableOpacity>
+            {pickerType === 'status' && (
+              <View style={s.dropMenu}>
+                <ScrollView
+                  style={s.dropScroll}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {STATUS_OPTIONS.map((opt) => {
+                    const active = statusFilter === opt;
+                    return (
+                      <TouchableOpacity
+                        key={opt}
+                        style={[s.dropOption, active && s.dropOptionActive]}
+                        onPress={() => {
+                          setStatusFilter(opt);
+                          setActiveSubTab('all');
+                          setPickerType(null);
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text
+                          style={[s.dropOptionTxt, active && s.dropOptionTxtActive]}
+                          numberOfLines={1}
+                        >
+                          {opt}
+                        </Text>
+                        {active && <Text style={s.dropCheck}>✓</Text>}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+          </View>
         </View>
 
-        <TouchableOpacity
-          style={s.selectBtn}
-          onPress={() => setPickerType('sort')}
-          activeOpacity={0.8}
-        >
-          <Text style={s.selectValue} numberOfLines={1}>
-            {sortBy}
-          </Text>
-          <Text style={s.chevron}>⌄</Text>
-        </TouchableOpacity>
+        {/* Sort Dropdown */}
+        <View style={[{ position: 'relative' }, pickerType === 'sort' && { zIndex: 45 }]}>
+          <TouchableOpacity
+            style={[s.selectBtn, pickerType === 'sort' && s.selectBtnOpen]}
+            onPress={() =>
+              setPickerType((prev) => (prev === 'sort' ? null : 'sort'))
+            }
+            activeOpacity={0.85}
+          >
+            <Text style={s.selectValue} numberOfLines={1}>
+              {sortBy}
+            </Text>
+            <Text style={[s.chevron, pickerType === 'sort' && s.chevronOpen]}>
+              ⌄
+            </Text>
+          </TouchableOpacity>
+          {pickerType === 'sort' && (
+            <View style={s.dropMenu}>
+              {SORT_OPTIONS.map((opt) => {
+                const active = sortBy === opt;
+                return (
+                  <TouchableOpacity
+                    key={opt}
+                    style={[s.dropOption, active && s.dropOptionActive]}
+                    onPress={() => {
+                      setSortBy(opt);
+                      setPickerType(null);
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[s.dropOptionTxt, active && s.dropOptionTxtActive]}
+                      numberOfLines={1}
+                    >
+                      {opt}
+                    </Text>
+                    {active && <Text style={s.dropCheck}>✓</Text>}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+        </View>
       </View>
 
       {/* Products List / Empty State (img3) */}
@@ -564,7 +669,20 @@ export default function SellerProductsView({
                     </Text>
                   </View>
 
-                  <Text style={s.prodPriceRight}>{priceLabel}</Text>
+                  <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                    <Text style={s.prodPriceRight}>{priceLabel}</Text>
+                    <View style={s.prodViewsRow}>
+                      <SellerIcon name="eye" color="#52A322" size={13} />
+                      <Text style={s.prodViewsText}>
+                        {(() => {
+                          const vc = Number(
+                            p.viewsCount ?? p.views ?? p.raw?.viewsCount ?? p.raw?.views_count ?? 0
+                          ) || 0;
+                          return `${vc.toLocaleString('en-IN')} ${vc === 1 ? 'view' : 'views'}`;
+                        })()}
+                      </Text>
+                    </View>
+                  </View>
                 </View>
 
                 {!!p.adminComments && (
@@ -628,56 +746,6 @@ export default function SellerProductsView({
           Admin reviews submitted listings before publishing them live to buyers.
         </Text>
       </View>
-
-      {/* Filter Option Modal */}
-      <OptionPickerModal
-        visible={!!pickerType}
-        title={
-          pickerType === 'category'
-            ? 'Filter by category'
-            : pickerType === 'status'
-              ? 'Filter by listing status'
-              : pickerType === 'sort'
-                ? 'Sort products'
-                : 'Filter by availability'
-        }
-        options={
-          pickerType === 'category'
-            ? categoryOptions
-            : pickerType === 'status'
-              ? STATUS_OPTIONS
-              : pickerType === 'sort'
-                ? SORT_OPTIONS
-                : AVAILABILITY_OPTIONS
-        }
-        selectedValue={
-          pickerType === 'category'
-            ? categoryFilter
-            : pickerType === 'status'
-              ? statusFilter
-              : pickerType === 'sort'
-                ? sortBy
-                : availabilityFilter
-        }
-        searchable={pickerType === 'category'}
-        searchPlaceholder="Search categories..."
-        loading={pickerType === 'category' && categoriesLoading}
-        error={pickerType === 'category' ? categoriesError : ''}
-        onRetry={pickerType === 'category' ? onRetryCategories : undefined}
-        onSelect={(item) => {
-          if (pickerType === 'category') {
-            setCategoryFilter(item.value);
-          } else if (pickerType === 'status') {
-            setStatusFilter(item.value);
-          } else if (pickerType === 'sort') {
-            setSortBy(item.value);
-          } else {
-            setAvailabilityFilter(item.value);
-          }
-          setPickerType(null);
-        }}
-        onClose={() => setPickerType(null)}
-      />
 
       {/* Product Detail Quick View Modal (img2, img3, img4) */}
       <Modal
@@ -749,6 +817,21 @@ export default function SellerProductsView({
                   <View style={s.pvPillOutline}>
                     <Text style={s.pvPillOutlineText}>
                       🕒  {viewProduct?.availability || 'Available'}
+                    </Text>
+                  </View>
+                  <View style={[s.pvPillOutline, s.pvViewsPill]}>
+                    <SellerIcon name="eye" color="#2D8A3E" size={13} />
+                    <Text style={s.pvViewsPillText}>
+                      {(() => {
+                        const vc = Number(
+                          viewProduct?.viewsCount ??
+                            viewProduct?.views ??
+                            viewProduct?.raw?.viewsCount ??
+                            viewProduct?.raw?.views_count ??
+                            0
+                        ) || 0;
+                        return `${vc.toLocaleString('en-IN')} ${vc === 1 ? 'view' : 'views'}`;
+                      })()}
                     </Text>
                   </View>
                 </View>
@@ -900,6 +983,20 @@ export default function SellerProductsView({
                     { label: 'Product Type', value: viewProduct?.type || '—' },
                     { label: 'Minimum Order (MOQ)', value: viewProduct?.moq || '—' },
                     { label: 'Availability', value: viewProduct?.availability || '—' },
+                    {
+                      label: 'Product Views',
+                      value: String(
+                        (
+                          Number(
+                            viewProduct?.viewsCount ??
+                              viewProduct?.views ??
+                              viewProduct?.raw?.viewsCount ??
+                              viewProduct?.raw?.views_count ??
+                              0
+                          ) || 0
+                        ).toLocaleString('en-IN')
+                      ),
+                    },
                   ].map((row, idx, arr) => (
                     <View
                       key={row.label}
@@ -1019,15 +1116,89 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FAF8F5',
-    borderWidth: 1,
-    borderColor: '#DCD6C9',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    height: 42,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.2,
+    borderColor: '#DCE3DA',
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    height: 44,
   },
-  selectValue: { fontSize: 13, color: '#1F2922', fontWeight: '600', flex: 1 },
-  chevron: { fontSize: 15, color: '#64748B', fontWeight: '700' },
+  selectBtnOpen: {
+    borderWidth: 2,
+    borderColor: '#DCEFC0',
+    backgroundColor: '#FFFFFF',
+  },
+  selectValue: { fontSize: 13.5, color: '#1F2922', fontWeight: '600', flex: 1, marginRight: 6 },
+  chevron: { fontSize: 15, color: '#475569', fontWeight: '700' },
+  chevronOpen: {
+    transform: [{ rotate: '180deg' }],
+    color: '#174B35',
+  },
+  dropAnchorWrap: {
+    flex: 1,
+    position: 'relative',
+  },
+  dropMenu: {
+    position: 'absolute',
+    top: 49,
+    left: 0,
+    right: 0,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E9DE',
+    borderRadius: 16,
+    paddingVertical: 6,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.14,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 16,
+    zIndex: 100,
+    overflow: 'hidden',
+  },
+  dropScroll: {
+    maxHeight: 280,
+  },
+  dropOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginHorizontal: 4,
+    borderRadius: 10,
+  },
+  dropOptionActive: {
+    backgroundColor: '#EEF7D8',
+  },
+  dropOptionTxt: {
+    fontSize: 13.5,
+    color: '#374151',
+    fontWeight: '500',
+    flex: 1,
+  },
+  dropOptionTxtActive: {
+    color: '#174B35',
+    fontWeight: '800',
+  },
+  dropCheck: {
+    color: '#174B35',
+    fontSize: 14,
+    fontWeight: '900',
+    marginLeft: 8,
+  },
+  dropLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+  },
+  dropLoadingTxt: {
+    fontSize: 12.5,
+    color: '#64748B',
+    fontWeight: '600',
+  },
 
   listCard: {
     backgroundColor: '#FFFFFF',
@@ -1371,6 +1542,28 @@ const s = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     color: '#113322',
+  },
+  prodViewsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  prodViewsText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#174B35',
+  },
+  pvViewsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderColor: '#C5E3B3',
+    backgroundColor: '#F3FAEC',
+  },
+  pvViewsPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#174B35',
   },
   prodFooterNew: {
     flexDirection: 'row',

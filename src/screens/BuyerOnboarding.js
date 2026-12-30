@@ -1,7 +1,6 @@
 import { buyerClassifications } from './classificationFields';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BrandLogo } from '../components/landing/LandingNavbar';
 import BuyerCheckout from '../components/BuyerCheckout';
 import DocumentUploader from '../components/DocumentUploader';
@@ -14,9 +13,13 @@ import {
   DEFAULT_SELLER_CLASSIFICATIONS,
   fetchLiveClassifications,
   findClassificationObject,
+  formatDocumentTypeLabel,
   getSelectedComplianceQuestions,
+  normalizeClassificationItem,
   resolveBuyerVerificationDocuments,
+  resolveComplianceFieldRule,
   resolveSellerVerificationDocuments,
+  sanitizeComplianceValue,
 } from '../services/categorySyncService';
 import { sellerPlan } from '../services/sellerOnboarding';
 import {
@@ -76,7 +79,108 @@ function Action({ children, onPress, secondary, disabled }) {
   );
 }
 
-function Field({ label, value, onChangeText, placeholder, numeric, maxLength, required, select }) {
+function getUploadedDocForProof(filesMap, name, code) {
+  if (!filesMap || typeof filesMap !== 'object') return null;
+  if (name && filesMap[name]?.documentId) return filesMap[name];
+  const upperCode = String(code || '').trim().toUpperCase();
+  if (upperCode && filesMap[upperCode]?.documentId) return filesMap[upperCode];
+  const matched = Object.values(filesMap).find((doc) => {
+    if (!doc || !doc.documentId) return false;
+    const dt = String(doc.documentType || '').trim().toUpperCase();
+    return Boolean(upperCode && dt === upperCode);
+  });
+  return matched || null;
+}
+
+function mergeRemoteDocuments(rawDocsMap, verifiedDocsList = []) {
+  const out = {};
+  if (Array.isArray(verifiedDocsList)) {
+    for (const d of verifiedDocsList) {
+      if (!d || (!d.id && !d.documentId)) continue;
+      const docId = d.documentId || d.id;
+      const docType = String(d.documentType || d.type || 'UPLOADED_DOCUMENT').trim().toUpperCase();
+      out[docType] = {
+        documentId: docId,
+        documentType: docType,
+        fileName: d.fileName || d.name || docType,
+        fileSize: Number(d.fileSize || 0),
+        mimeType: d.mimeType || '',
+        url: d.url || d.fileUrl || d.previewUrl || '',
+        status: d.status || 'UPLOADED',
+      };
+    }
+  }
+  if (rawDocsMap && typeof rawDocsMap === 'object' && !Array.isArray(rawDocsMap)) {
+    for (const [k, v] of Object.entries(rawDocsMap)) {
+      if (!v || typeof v !== 'object') continue;
+      const docId = v.documentId || v.id;
+      if (!docId) continue;
+      const docType = String(v.documentType || v.type || k || 'UPLOADED_DOCUMENT').trim().toUpperCase();
+      out[k] = {
+        ...v,
+        documentId: docId,
+        documentType: docType,
+        fileName: v.fileName || v.name || k,
+        fileSize: Number(v.fileSize || 0),
+        mimeType: v.mimeType || '',
+        url: v.url || v.fileUrl || v.previewUrl || '',
+      };
+    }
+  }
+  return out;
+}
+
+function computeTwoStageOtherState({ approvalInfo, isSeller, isApproved, isDeclined }) {
+  const catReq = approvalInfo?.categoryRequest || null;
+  const mapping = approvalInfo?.resolvedCategoryMapping || null;
+  const catReqStatus = String(catReq?.status || '').trim().toUpperCase();
+  const mappingStage = String(mapping?.stage || '').trim().toUpperCase();
+  const statusNorm = String(approvalInfo?.status || '').trim().toLowerCase();
+  const resolvedName = String(
+    mapping?.resolvedCategoryName || catReq?.resolvedCategoryName || ''
+  ).trim();
+  const resolvedCategoryId = String(
+    mapping?.resolvedCategoryId || catReq?.resolvedCategoryId || ''
+  ).trim();
+  const expectedAwaitingStage = isSeller ? 'AWAITING_SELLER_DETAILS' : 'AWAITING_BUYER_DETAILS';
+  const isStage1OtherPending =
+    !isApproved && !isDeclined && Boolean(catReq) && catReqStatus === 'PENDING' && !resolvedName;
+  const isAwaitingStage2 =
+    !isApproved &&
+    !isDeclined &&
+    Boolean(resolvedName) &&
+    (mappingStage === expectedAwaitingStage ||
+      statusNorm === 'details required' ||
+      (['APPROVED_NEW', 'MAPPED_EXISTING'].includes(catReqStatus) &&
+        mappingStage !== 'STAGE_2_SUBMITTED' &&
+        mappingStage !== 'FINAL_APPROVED'));
+  const isStage2WaitingFinal =
+    !isApproved && !isDeclined && mappingStage === 'STAGE_2_SUBMITTED';
+
+  return {
+    resolvedName,
+    resolvedCategoryId,
+    catReqStatus,
+    mappingStage,
+    isStage1OtherPending,
+    isAwaitingStage2,
+    isStage2WaitingFinal,
+  };
+}
+
+function Field({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  numeric,
+  maxLength,
+  required,
+  select,
+  autoCapitalize,
+  helperText,
+  helperValid,
+}) {
   return (
     <View style={s.field}>
       <Text style={s.label}>
@@ -99,9 +203,13 @@ function Field({ label, value, onChangeText, placeholder, numeric, maxLength, re
           placeholderTextColor="#85909c"
           placeholder={placeholder}
           keyboardType={numeric ? 'number-pad' : 'default'}
+          autoCapitalize={autoCapitalize}
           maxLength={maxLength ?? (numeric ? 6 : undefined)}
         />
       )}
+      {helperText ? (
+        <Text style={[s.ruleHint, helperValid && s.ruleHintValid]}>{helperText}</Text>
+      ) : null}
     </View>
   );
 }
@@ -298,10 +406,13 @@ export default function BuyerOnboarding({
   const [approvalInfo, setApprovalInfo] = useState({
     onboarded: Boolean(isSeller ? user?.sellerOnboarded : user?.buyerOnboarded),
     approved: Boolean(isSeller ? user?.sellerApproved : user?.buyerApproved),
+    paid: !isUnlockMode && Boolean(isSeller ? user?.sellerPaid : user?.buyerPaid),
     status: (isSeller ? user?.sellerStatus : user?.buyerStatus) || 'Pending Review',
     comments: '',
     applicationId: '',
     categoryRequest: null,
+    resolvedCategoryMapping: null,
+    connectedCategories: [],
     refreshing: false,
   });
   const initialDistrict =
@@ -406,13 +517,20 @@ export default function BuyerOnboarding({
               if (c.id) activeSet.add(String(c.id).trim().toLowerCase());
             }
             setSellerTypes((prev) =>
-              prev.filter((selected) => activeSet.has(String(selected).trim().toLowerCase()))
+              prev.filter(
+                (selected) =>
+                  String(selected || '').trim().toLowerCase() === 'other' ||
+                  activeSet.has(String(selected).trim().toLowerCase())
+              )
             );
           }
         } else {
           setLiveBuyerCategories(result.allCategories);
           if (Array.isArray(result.activeCategories) && result.activeCategories.length > 0) {
             setProfile((prev) => {
+              if (String(prev.buyerType || '').trim().toLowerCase() === 'other') {
+                return prev; // Preserve virtual "Other" selection across live category refreshes
+              }
               const match = findClassificationObject(prev.buyerType, result.activeCategories);
               if (match) return prev;
               const first = result.activeCategories[0];
@@ -421,7 +539,9 @@ export default function BuyerOnboarding({
           }
         }
         setCategorySyncSource(result.source || 'default');
+        return result;
       }
+      return null;
     } finally {
       setIsSyncingCategories(false);
     }
@@ -439,72 +559,105 @@ export default function BuyerOnboarding({
     };
   }, [syncAdminCategories]);
 
-  // Hydrate previously filled onboarding details from backend + local draft before enabling Payment
+  // Hydrate previously filled onboarding details & live 2-stage approval status strictly from PostgreSQL
   useEffect(() => {
     let active = true;
     async function hydrateSavedOnboarding() {
       setHydratingDraft(true);
       try {
-        const [rawDraft, liveRes, roleProfileRes] = await Promise.all([
-          AsyncStorage.getItem(draftStorageKey).catch(() => null),
+        const roleKey = isSeller ? 'seller' : 'buyer';
+        const authHeaders = {
+          Authorization: `Bearer ${activeToken}`,
+          'Content-Type': 'application/json',
+        };
+        const [liveRes, roleProfileRes, onboardingStatusRes] = await Promise.all([
           activeToken ? fetchLiveUser(activeToken).catch(() => null) : Promise.resolve(null),
           activeToken
-            ? fetch(
-              `${getBaseUrl()}/api/v1/${isSeller ? 'seller/profile' : 'buyer/profile'}`,
-              {
-                headers: {
-                  Authorization: `Bearer ${activeToken}`,
-                  'Content-Type': 'application/json',
-                },
-              }
-            )
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
+            ? fetch(`${getBaseUrl()}/api/v1/${roleKey}/profile?_t=${Date.now()}`, { headers: authHeaders })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+            : Promise.resolve(null),
+          activeToken
+            ? fetch(`${getBaseUrl()}/api/v1/onboarding/draft?role=${roleKey}&_t=${Date.now()}`, { headers: authHeaders })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
             : Promise.resolve(null),
         ]);
 
         if (!active) return;
 
-        let localDraft = null;
-        if (rawDraft) {
-          try {
-            localDraft = JSON.parse(rawDraft);
-          } catch {
-            localDraft = null;
-          }
-        }
-
         const remoteUser = liveRes?.success ? liveRes.data : null;
-        const remoteRoleData =
-          roleProfileRes?.data?.profile ||
-          roleProfileRes?.data ||
-          (isSeller ? remoteUser?.sellerData : remoteUser?.buyerData) ||
+        const draftData = onboardingStatusRes?.data || null;
+        const appId = draftData?.applicationId || '';
+        let appData = null;
+        if (activeToken) {
+          const appQuery = appId
+            ? `applicationId=${encodeURIComponent(appId)}&_t=${Date.now()}`
+            : `_t=${Date.now()}`;
+          const appRes = await fetch(
+            `${getBaseUrl()}/api/v1/applications/status?${appQuery}`,
+            { headers: authHeaders }
+          )
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          appData = appRes?.data || appRes?.application || null;
+        }
+        if (!active) return;
+
+        const remoteDraftRoleData = isSeller ? draftData?.sellerData : draftData?.buyerData;
+        const remoteRoleData = {
+          ...(remoteDraftRoleData && typeof remoteDraftRoleData === 'object' ? remoteDraftRoleData : {}),
+          ...((isSeller ? remoteUser?.sellerData : remoteUser?.buyerData) || {}),
+          ...(roleProfileRes?.data?.profile || roleProfileRes?.data || {}),
+        };
+
+        const resolvedCatMapping =
+          appData?.resolvedCategoryMapping ||
+          draftData?.resolvedCategoryMapping ||
+          (isSeller ? remoteUser?.sellerResolvedCategoryMapping : remoteUser?.buyerResolvedCategoryMapping) ||
           null;
+        const resolvedCatReq =
+          appData?.categoryRequest ||
+          draftData?.categoryRequest ||
+          null;
+        const resolvedConnectedCats = Array.isArray(appData?.connectedCategories)
+          ? appData.connectedCategories
+          : Array.isArray(remoteDraftRoleData?.connectedCategories)
+            ? remoteDraftRoleData.connectedCategories
+            : [];
 
         const hasRemoteData = Boolean(
-          remoteRoleData &&
-          (remoteRoleData.businessName ||
-            remoteRoleData.farmerFarmName ||
-            remoteRoleData.district ||
-            (Array.isArray(remoteRoleData.sellerTypes) && remoteRoleData.sellerTypes.length > 0))
+          appId ||
+          resolvedCatReq ||
+          resolvedCatMapping ||
+          remoteRoleData.businessName ||
+          remoteRoleData.farmerFarmName ||
+          remoteRoleData.district ||
+          (Array.isArray(remoteRoleData.sellerTypes) && remoteRoleData.sellerTypes.length > 0) ||
+          (Array.isArray(draftData?.selectedSellerTypes) && draftData.selectedSellerTypes.length > 0)
         );
 
-        if (localDraft || hasRemoteData) {
+        if (hasRemoteData) {
           const restoredDistrict =
-            localDraft?.profile?.district ||
-            remoteRoleData?.district ||
-            profile.district;
+            remoteRoleData?.district && remoteRoleData.district !== 'Not specified'
+              ? remoteRoleData.district
+              : profile.district;
           const restoredState =
-            localDraft?.profile?.state ||
             remoteRoleData?.state ||
             findStateForDistrict(restoredDistrict) ||
             profile.state;
+          const restoredBuyerType =
+            (!isSeller &&
+              (resolvedCatMapping?.resolvedCategoryName ||
+                draftData?.buyerType ||
+                remoteRoleData?.buyerType ||
+                appData?.buyerType)) ||
+            profile.buyerType;
           const mergedProfile = {
-            name: localDraft?.profile?.name || remoteUser?.name || profile.name,
-            email: localDraft?.profile?.email || remoteUser?.email || profile.email,
-            mobile: localDraft?.profile?.mobile || remoteUser?.mobile || profile.mobile,
+            name: remoteUser?.name || profile.name,
+            email: remoteUser?.email || profile.email,
+            mobile: remoteUser?.mobile || profile.mobile,
             aadhaarNumber: String(
-              localDraft?.profile?.aadhaarNumber ||
               remoteRoleData?.aadhaarNumber ||
               remoteUser?.aadhaarNumber ||
               profile.aadhaarNumber ||
@@ -512,35 +665,27 @@ export default function BuyerOnboarding({
             )
               .replace(/\D/g, '')
               .slice(0, 12),
-            buyerType:
-              localDraft?.profile?.buyerType ||
-              remoteRoleData?.buyerType ||
-              profile.buyerType,
+            buyerType: restoredBuyerType,
             sellerType:
-              localDraft?.profile?.sellerType ||
-              remoteRoleData?.sellerType ||
+              (isSeller &&
+                (resolvedCatMapping?.resolvedCategoryName ||
+                  remoteRoleData?.sellerType)) ||
               profile.sellerType,
             address:
-              localDraft?.profile?.address ||
               remoteRoleData?.farmAddress ||
               remoteRoleData?.address ||
               profile.address,
             state: restoredState,
             district: restoredDistrict,
             city:
-              localDraft?.profile?.city ||
               remoteRoleData?.village ||
               remoteRoleData?.city ||
               profile.city,
-            pinCode:
-              localDraft?.profile?.pinCode ||
-              remoteRoleData?.pinCode ||
-              profile.pinCode,
+            pinCode: remoteRoleData?.pinCode || profile.pinCode,
           };
           setProfile(mergedProfile);
 
           const restoredBiz =
-            localDraft?.sellerBusinessName ||
             remoteRoleData?.businessName ||
             remoteRoleData?.farmerFarmName ||
             remoteRoleData?.otherSellerName ||
@@ -548,59 +693,148 @@ export default function BuyerOnboarding({
           if (restoredBiz) setSellerBusinessName(restoredBiz);
 
           if (isSeller && !isUnlockMode) {
-            const restoredTypes =
-              Array.isArray(localDraft?.sellerTypes) && localDraft.sellerTypes.length > 0
-                ? localDraft.sellerTypes
+            const rawTypes =
+              Array.isArray(draftData?.selectedSellerTypes) && draftData.selectedSellerTypes.length > 0
+                ? draftData.selectedSellerTypes
                 : Array.isArray(remoteRoleData?.sellerTypes) && remoteRoleData.sellerTypes.length > 0
                   ? remoteRoleData.sellerTypes
                   : [];
-            if (restoredTypes.length > 0) setSellerTypes(restoredTypes);
+            let normalizedTypes = rawTypes.filter(Boolean);
+            if (resolvedCatMapping?.resolvedCategoryName) {
+              normalizedTypes = normalizedTypes.filter(
+                (t) => String(t || '').trim().toLowerCase() !== 'other'
+              );
+              const resolvedName = String(resolvedCatMapping.resolvedCategoryName).trim();
+              if (
+                !normalizedTypes.some(
+                  (t) => String(t || '').trim().toLowerCase() === resolvedName.toLowerCase()
+                )
+              ) {
+                normalizedTypes.push(resolvedName);
+              }
+            }
+            if (normalizedTypes.length > 0) setSellerTypes(normalizedTypes);
           }
 
-          if (localDraft?.answers && typeof localDraft.answers === 'object') {
-            setAnswers(localDraft.answers);
-          } else if (remoteRoleData?.onboardingDetails) {
-            setAnswers(remoteRoleData.onboardingDetails);
+          const hydratedAnswers = {
+            ...(remoteDraftRoleData && typeof remoteDraftRoleData === 'object' ? remoteDraftRoleData : {}),
+            ...(remoteRoleData?.onboardingDetails && typeof remoteRoleData.onboardingDetails === 'object'
+              ? remoteRoleData.onboardingDetails
+              : {}),
+            ...(remoteRoleData?.complianceAnswers && typeof remoteRoleData.complianceAnswers === 'object'
+              ? remoteRoleData.complianceAnswers
+              : {}),
+            ...(resolvedCatReq?.requestedName
+              ? {
+                  otherCategoryName: resolvedCatReq.requestedName,
+                  otherCategory: resolvedCatReq.requestedName,
+                }
+              : {}),
+            ...(resolvedCatReq?.description
+              ? {
+                  otherCategoryDescription: resolvedCatReq.description,
+                  otherPurpose: resolvedCatReq.description,
+                }
+              : {}),
+          };
+          if (Object.keys(hydratedAnswers).length > 0) {
+            setAnswers((prev) => ({ ...hydratedAnswers, ...prev }));
           }
 
-          if (localDraft?.files && typeof localDraft.files === 'object') {
-            setFiles(localDraft.files);
+          const hydratedDocs = mergeRemoteDocuments(
+            draftData?.documents,
+            appData?.verifiedDocuments
+          );
+          if (Object.keys(hydratedDocs).length > 0) {
+            setFiles((prev) => ({ ...hydratedDocs, ...prev }));
           }
 
-          if (localDraft?.certified) {
-            setCertified(Boolean(localDraft.certified));
+          const remoteOnboarded = Boolean(
+            isSeller
+              ? remoteUser?.sellerOnboarded || appData?.overallStatus && appData.overallStatus !== 'PAYMENT_PENDING'
+              : remoteUser?.buyerOnboarded || appData?.overallStatus && appData.overallStatus !== 'PAYMENT_PENDING'
+          );
+          const remoteApproved = Boolean(
+            isSeller
+              ? (remoteUser?.sellerApproved || appData?.sellerApproved)
+              : (remoteUser?.buyerApproved || appData?.buyerApproved)
+          );
+          const remotePaid = Boolean(
+            isSeller
+              ? (remoteUser?.sellerPaid || appData?.sellerPaid)
+              : (remoteUser?.buyerPaid || appData?.buyerPaid)
+          );
+          const remoteStatus =
+            (isSeller
+              ? (appData?.sellerStatus || remoteUser?.sellerStatus)
+              : (appData?.buyerStatus || remoteUser?.buyerStatus)) ||
+            (resolvedCatMapping &&
+            ['AWAITING_SELLER_DETAILS', 'AWAITING_BUYER_DETAILS'].includes(
+              String(resolvedCatMapping.stage || '').toUpperCase()
+            )
+              ? 'Details Required'
+              : '') ||
+            'Pending Review';
+          const isOnboarded =
+            !isUnlockMode &&
+            Boolean(
+              remoteOnboarded ||
+                resolvedCatMapping ||
+                (isSeller ? user?.sellerOnboarded : user?.buyerOnboarded)
+            );
+
+          setApprovalInfo((prev) => ({
+            ...prev,
+            onboarded: isOnboarded || prev.onboarded,
+            approved: Boolean(remoteApproved),
+            paid: !isUnlockMode && Boolean(remotePaid),
+            status: remoteStatus || prev.status || 'Pending Review',
+            comments: appData?.adminComments || resolvedCatReq?.adminNotes || prev.comments,
+            applicationId: appId || prev.applicationId,
+            categoryRequest: resolvedCatReq || prev.categoryRequest,
+            resolvedCategoryMapping: resolvedCatMapping || prev.resolvedCategoryMapping,
+            connectedCategories:
+              resolvedConnectedCats.length > 0 ? resolvedConnectedCats : prev.connectedCategories,
+            refreshing: false,
+          }));
+
+          // If PostgreSQL already confirms BOTH Approved & Paid, go straight to active dashboard
+          if (!isUnlockMode && remotePaid && remoteApproved) {
+            const { redirectTo: _cRedir, ...cleanCacheUser } = getSessionCache()?.user || {};
+            const { redirectTo: _uRedir, ...cleanPropUser } = user || {};
+            const { redirectTo: _rRedir, ...cleanRemoteUser } = remoteUser || {};
+            const activePayload = {
+              ...cleanCacheUser,
+              ...cleanPropUser,
+              ...cleanRemoteUser,
+              ...(isSeller
+                ? { sellerOnboarded: true, sellerApproved: true, sellerPaid: true, sellerStatus: remoteStatus || 'Approved' }
+                : { buyerOnboarded: true, buyerApproved: true, buyerPaid: true, buyerStatus: remoteStatus || 'Approved' }),
+            };
+            const cache = getSessionCache();
+            if (cache?.user) cache.user = { ...cache.user, ...activePayload };
+            if (onComplete) {
+              onComplete(activePayload);
+              return;
+            }
           }
 
-          const remoteOnboarded = Boolean(isSeller ? remoteUser?.sellerOnboarded : remoteUser?.buyerOnboarded);
-          const remoteApproved = Boolean(isSeller ? remoteUser?.sellerApproved : remoteUser?.buyerApproved);
-          const remoteStatus = (isSeller ? remoteUser?.sellerStatus : remoteUser?.buyerStatus) || '';
-          const draftApproval = localDraft?.approvalInfo && typeof localDraft.approvalInfo === 'object'
-            ? localDraft.approvalInfo
-            : null;
-          const isOnboarded = !isUnlockMode && Boolean(draftApproval?.onboarded || remoteOnboarded || (isSeller ? user?.sellerOnboarded : user?.buyerOnboarded));
-
-          if (draftApproval || remoteOnboarded) {
-            setApprovalInfo((prev) => ({
-              ...prev,
-              ...(draftApproval || {}),
-              onboarded: isOnboarded || prev.onboarded,
-              approved: Boolean(remoteApproved || draftApproval?.approved || prev.approved),
-              status: remoteStatus || draftApproval?.status || prev.status || 'Pending Review',
-              refreshing: false,
-            }));
+          if (
+            resolvedCatMapping ||
+            ['APPROVED_NEW', 'MAPPED_EXISTING'].includes(
+              String(resolvedCatReq?.status || '').toUpperCase()
+            )
+          ) {
+            syncAdminCategories().catch(() => null);
           }
 
-          const savedStep = Number(localDraft?.step || 0);
-          if (isOnboarded || savedStep >= 3) {
-            if (savedStep === 4 && (remoteApproved || draftApproval?.approved)) {
+          if (!isUnlockMode && (isOnboarded || remoteApproved)) {
+            const reqStep = Number(initialStep || 1);
+            if (reqStep === 5 && remoteApproved) {
               setStep(4);
             } else {
               setStep(3);
             }
-          } else if (savedStep === 2) {
-            setStep(2);
-          } else if (savedStep === 1) {
-            setStep(1);
           }
         }
       } finally {
@@ -617,61 +851,100 @@ export default function BuyerOnboarding({
     };
   }, [draftStorageKey, activeToken, isSeller, isUnlockMode]);
 
-  // Persist draft whenever user fills fields or advances steps before completing payment
-  useEffect(() => {
-    if (!draftHydratedRef.current || receipt) return;
-    const payload = {
-      step,
-      profile,
-      sellerBusinessName,
-      sellerTypes,
-      answers,
-      files,
-      certified,
-      approvalInfo,
-      updatedAt: Date.now(),
-    };
-    AsyncStorage.setItem(draftStorageKey, JSON.stringify(payload)).catch(() => { });
-  }, [draftStorageKey, step, profile, sellerBusinessName, sellerTypes, answers, files, certified, approvalInfo, receipt]);
+  // Onboarding state is stored strictly in PostgreSQL via backend APIs (no local draft persistence).
 
   const isUploadingAny = Object.keys(uploadingDocs).length > 0;
   const activeBuyerCategories = liveBuyerCategories.filter((c) => c && c.status !== 'Inactive');
+  const buyerCategoryPickerItems = activeBuyerCategories.some(
+    (c) =>
+      String(c.name || c.code || '').trim().toLowerCase() === 'other' ||
+      String(c.id || '').trim().toUpperCase() === 'OTHER'
+  )
+    ? activeBuyerCategories
+    : [
+        ...activeBuyerCategories,
+        {
+          id: 'OTHER',
+          name: 'Other',
+          code: 'Other',
+          description: 'Request a custom buyer classification (Admin review before payment)',
+          subcategories: [],
+          requiresBusinessName: true,
+          status: 'Active',
+        },
+      ];
+  const isOtherBuyerSelected =
+    !isSeller && String(profile.buyerType || '').trim().toLowerCase() === 'other';
   const selectedBuyerCategoryObj = !isSeller
-    ? findClassificationObject(profile.buyerType, activeBuyerCategories) || activeBuyerCategories[0] || null
+    ? isOtherBuyerSelected
+      ? null
+      : findClassificationObject(profile.buyerType, activeBuyerCategories) || activeBuyerCategories[0] || null
     : null;
-  const selectedBuyerDisplayLabel = selectedBuyerCategoryObj
-    ? selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code
-    : profile.buyerType;
+  const selectedBuyerDisplayLabel = isOtherBuyerSelected
+    ? 'Other'
+    : selectedBuyerCategoryObj
+      ? selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code
+      : profile.buyerType;
   const showBuyerBusinessNameField =
     !isSeller &&
-    Boolean(selectedBuyerCategoryObj && selectedBuyerCategoryObj.requiresBusinessName !== false);
-  const dynamicBuyerOptions = activeBuyerCategories.length > 0
-    ? activeBuyerCategories.map((c) => c.code || c.name)
-    : types;
+    (isOtherBuyerSelected ||
+      Boolean(selectedBuyerCategoryObj && selectedBuyerCategoryObj.requiresBusinessName !== false));
+  const dynamicBuyerOptions = buyerCategoryPickerItems.map((c) => c.code || c.name);
   const selectedRoles = isSeller ? sellerTypes : [selectedBuyerDisplayLabel || profile.buyerType];
+  const baseSellerRoleOptions = liveSellerCategories
+    .filter((c) => c.status !== 'Inactive')
+    .map((c) => c.code || c.name);
   const roleOptions = isSeller
-    ? liveSellerCategories
-      .filter((c) => c.status !== 'Inactive')
-      .map((c) => c.code || c.name)
+    ? baseSellerRoleOptions.some((n) => String(n || '').trim().toLowerCase() === 'other')
+      ? baseSellerRoleOptions
+      : [...baseSellerRoleOptions, 'Other']
     : dynamicBuyerOptions;
   const complianceQuestions = isSeller
     ? getSelectedComplianceQuestions(sellerTypes, liveSellerCategories)
     : selectedBuyerCategoryObj
       ? getSelectedComplianceQuestions(
-        [selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code],
-        activeBuyerCategories
-      ).filter((q) => {
-        const text = `${q?.key || ''} ${q?.question || ''} ${q?.followUpKey || ''} ${q?.followUpLabel || ''}`.toLowerCase();
-        return !text.includes('gst');
-      })
+          [selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code],
+          activeBuyerCategories
+        )
       : [];
+
+  // Map unpacked DB keys (q.key / q.followUpKey) into UI answerKey fields once live categories & DB draft hydrate
+  const complianceQuestionsSig = complianceQuestions.map((q) => q.answerKey).join('|');
+  useEffect(() => {
+    if (!Array.isArray(complianceQuestions) || complianceQuestions.length === 0) return;
+    setAnswers((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const q of complianceQuestions) {
+        if (
+          q.key &&
+          prev[q.key] !== undefined &&
+          prev[q.key] !== '' &&
+          (prev[q.answerKey] === undefined || prev[q.answerKey] === '')
+        ) {
+          next[q.answerKey] = String(prev[q.key]);
+          changed = true;
+        }
+        const followAnswerKey = `${q.answerKey}_followUp`;
+        if (
+          q.followUpKey &&
+          prev[q.followUpKey] !== undefined &&
+          prev[q.followUpKey] !== '' &&
+          (prev[followAnswerKey] === undefined || prev[followAnswerKey] === '')
+        ) {
+          next[followAnswerKey] = String(prev[q.followUpKey]);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [complianceQuestionsSig, hydratingDraft]);
   const activeRoleForms = [];
   const activeFormsList = [];
   const visibleFields = [];
   const fieldValues = {};
-  const selectedComplianceSelect = !isSeller
-    ? complianceQuestions.find((q) => q.answerKey === selector)
-    : null;
+  const selectedComplianceSelect =
+    complianceQuestions.find((q) => q.answerKey === selector) || null;
   const selectedField = selectedComplianceSelect
     ? { label: selectedComplianceSelect.question, options: selectedComplianceSelect.options }
     : null;
@@ -690,14 +963,34 @@ export default function BuyerOnboarding({
     })
     : [];
 
+  const isOtherStage2Flow = Boolean(approvalInfo?.resolvedCategoryMapping);
   const activeProofs = isSeller
     ? resolveSellerVerificationDocuments({
       sellerTypes,
       categories: liveSellerCategories,
       answers,
+      isOtherStage2Flow,
     })
     : buyerProofs;
   const hasAnyRequiredDoc = activeProofs.some(([, , , isDocReq = true]) => isDocReq !== false);
+  const showStage2InlineForm = Boolean(isOtherStage2Flow && complianceQuestions.length > 0);
+  const stage2CategoryLabel = String(
+    approvalInfo?.resolvedCategoryMapping?.resolvedCategoryName ||
+      approvalInfo?.categoryRequest?.resolvedCategoryName ||
+      ''
+  ).trim();
+  const showDocsStep = activeProofs.length > 0 || showStage2InlineForm;
+  const visibleStepIndexes = showDocsStep ? [0, 1, 2, 3, 4] : [0, 2, 3, 4];
+  const rawDisplayStepPos = visibleStepIndexes.indexOf(step);
+  const displayStepPos = rawDisplayStepPos >= 0 ? rawDisplayStepPos : 0;
+  const totalVisibleSteps = visibleStepIndexes.length;
+  const paymentStageLabel = `Stage ${totalVisibleSteps}`;
+
+  useEffect(() => {
+    if (!hydratingDraft && step === 1 && !showDocsStep) {
+      setStep(2);
+    }
+  }, [hydratingDraft, step, showDocsStep]);
   const existingUnlockedCategories = isUnlockMode
     ? (Array.isArray(user?.unlockedCategories)
       ? user.unlockedCategories
@@ -727,28 +1020,33 @@ export default function BuyerOnboarding({
   const totalAmount = roleCount * unitPlanPrice;
   const planName = isSeller ? sellerPlan.name : titles[4];
   const classification = isSeller ? 'Seller Classification' : 'Buyer Classification';
-  const buyerDocHeading =
-    activeProofs.length === 0
+  const docStepHeading = showStage2InlineForm
+    ? 'Category Details & Verification'
+    : activeProofs.length === 0
       ? 'Verification Documents (Not Required)'
       : hasAnyRequiredDoc
         ? 'Required Verification Documents'
         : 'Verification Documents (Optional)';
-  const buyerDocDesc =
-    activeProofs.length === 0
-      ? `No verification documents are required for ${selectedBuyerDisplayLabel || profile.buyerType}. You can review and continue.`
-      : `Upload verification proofs configured for your selected classification (${selectedBuyerDisplayLabel || profile.buyerType}). Allowed formats: PDF, JPG, PNG up to 5MB.`;
+  const activeRoleSummaryLabel = isSeller
+    ? sellerTypes.join(', ') || 'your selected category'
+    : selectedBuyerDisplayLabel || profile.buyerType;
+  const docStepDesc = showStage2InlineForm
+    ? `Complete the Admin-requested fields${activeProofs.length > 0 ? ' and upload required documents' : ''} for "${stage2CategoryLabel || activeRoleSummaryLabel}" to request final Admin approval.`
+    : activeProofs.length === 0
+      ? `No verification documents are required for ${activeRoleSummaryLabel}. You can review and continue.`
+      : `Upload verification proofs configured for your selected classification (${activeRoleSummaryLabel}). Allowed formats: PDF, JPG, PNG up to 5MB.`;
   const heading = isSeller
-    ? ['Seller profile', 'Required Verification Documents', titles[2], 'Admin Approval', planName]
-    : [titles[0], buyerDocHeading, titles[2], titles[3], titles[4]];
+    ? ['Seller profile', docStepHeading, titles[2], 'Admin Approval', planName]
+    : [titles[0], docStepHeading, titles[2], titles[3], titles[4]];
   const descriptions = isSeller
     ? [
       subtitles[0],
-      'Upload required verification proofs (PDF, JPG, PNG up to 5 MB).',
+      docStepDesc,
       subtitles[2],
       subtitles[3],
       'Activate your producer workspace for 1 full year to showcase crops & receive direct commercial buyer orders.',
     ]
-    : [subtitles[0], buyerDocDesc, subtitles[2], subtitles[3], subtitles[4]];
+    : [subtitles[0], docStepDesc, subtitles[2], subtitles[3], subtitles[4]];
 
   function go(next) {
     setError('');
@@ -792,7 +1090,8 @@ export default function BuyerOnboarding({
   function back() {
     if (busy || receipt) return;
     if (step === 0) onChangeRole ? onChangeRole() : null;
-    else if (step === 2 && !isUnlockMode && activeProofs.length === 0) go(0);
+    else if (step === 1 && isOtherStage2Flow) go(3);
+    else if (step === 2 && !isUnlockMode && !showDocsStep) go(0);
     else go(step - 1);
   }
 
@@ -852,22 +1151,31 @@ export default function BuyerOnboarding({
         if (!String(answers.otherCategoryDescription || answers.otherActivity || '').trim()) {
           return setError('Please describe your products or business activity.');
         }
-        if (
-          answers.otherIsGst === 'Yes' &&
-          !/^[0-9A-Z]{15}$/i.test(String(answers.otherGstin || '').trim())
-        ) {
-          return setError('Please enter a valid 15-character GSTIN.');
-        }
       }
       for (const q of complianceQuestions) {
         const val = String(answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '')).trim();
         if (q.required && !val) {
           return setError(`Please answer: ${q.question}`);
         }
+        if (q.type !== 'Yes / No' && q.type !== 'Select' && val) {
+          const rule = resolveComplianceFieldRule(q, false);
+          if (rule.exactLength && val.length !== rule.exactLength) {
+            return setError(
+              `${q.question} must be exactly ${rule.exactLength} ${rule.unitLabel} (entered ${val.length}).`
+            );
+          }
+        }
         if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
           const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
+          const followLabel = q.followUpLabel || 'the registration number';
           if (!followVal) {
-            return setError(`Please enter ${q.followUpLabel || 'the registration number'}.`);
+            return setError(`Please enter ${followLabel}.`);
+          }
+          const followRule = resolveComplianceFieldRule(q, true);
+          if (followRule.exactLength && followVal.length !== followRule.exactLength) {
+            return setError(
+              `${followLabel} must be exactly ${followRule.exactLength} ${followRule.unitLabel} (entered ${followVal.length}).`
+            );
           }
         }
       }
@@ -883,10 +1191,27 @@ export default function BuyerOnboarding({
         if (q.required && !val) {
           return setError(`Please fill in required field: ${q.question}.`);
         }
+        if (q.type !== 'Yes / No' && q.type !== 'Select' && val) {
+          const rule = resolveComplianceFieldRule(q, false);
+          if (rule.exactLength && val.length !== rule.exactLength) {
+            return setError(
+              `${q.question} must be exactly ${rule.exactLength} ${rule.unitLabel} (entered ${val.length}).`
+            );
+          }
+        }
         if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
           const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
+          const followLabel = q.followUpLabel || 'the follow-up detail';
           if (q.required && !followVal) {
-            return setError(`Please provide ${q.followUpLabel || 'the follow-up detail'}.`);
+            return setError(`Please provide ${followLabel}.`);
+          }
+          if (followVal) {
+            const followRule = resolveComplianceFieldRule(q, true);
+            if (followRule.exactLength && followVal.length !== followRule.exactLength) {
+              return setError(
+                `${followLabel} must be exactly ${followRule.exactLength} ${followRule.unitLabel} (entered ${followVal.length}).`
+              );
+            }
           }
         }
       }
@@ -936,12 +1261,12 @@ export default function BuyerOnboarding({
           businessName: showBuyerBusinessNameField
             ? String(answers.businessName || '').trim() || profile.name
             : profile.name,
-          buyerTypes: [profile.buyerType || 'Individual'],
-          ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+          buyerTypes: [isOtherBuyerSelected ? 'Other' : (profile.buyerType || 'Individual')],
+          buyerCategoryId: isOtherBuyerSelected ? 'OTHER' : (selectedBuyerCategoryObj?.id || undefined),
           onboardingDetails: buyerOnboardingDetails,
           complianceAnswers: answers,
         };
-      post(isSeller ? 'onboarding/seller-profile' : 'onboarding/buyer-profile', draftPayload).catch(() => { });
+      post(isSeller ? 'onboarding/seller' : 'onboarding/buyer', draftPayload).catch(() => { });
     }
     go(activeProofs.length > 0 ? 1 : 2);
   }
@@ -950,8 +1275,41 @@ export default function BuyerOnboarding({
     if (Object.keys(uploadingDocs).length > 0) {
       return setError('Please wait for your document upload to finish.');
     }
+    // Validate Admin-configured compliance fields inline during Stage 2
+    if (showStage2InlineForm) {
+      for (const q of complianceQuestions) {
+        const val = String(answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '')).trim();
+        if (q.required && !val) {
+          return setError(`Please fill in required field: ${q.question}`);
+        }
+        if (q.type !== 'Yes / No' && q.type !== 'Select' && val) {
+          const rule = resolveComplianceFieldRule(q, false);
+          if (rule.exactLength && val.length !== rule.exactLength) {
+            return setError(
+              `${q.question} must be exactly ${rule.exactLength} ${rule.unitLabel} (entered ${val.length}).`
+            );
+          }
+        }
+        if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
+          const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
+          const followLabel = q.followUpLabel || 'the registration number';
+          if (q.required && !followVal) {
+            return setError(`Please enter ${followLabel}.`);
+          }
+          if (followVal) {
+            const followRule = resolveComplianceFieldRule(q, true);
+            if (followRule.exactLength && followVal.length !== followRule.exactLength) {
+              return setError(
+                `${followLabel} must be exactly ${followRule.exactLength} ${followRule.unitLabel} (entered ${followVal.length}).`
+              );
+            }
+          }
+        }
+      }
+    }
     const missing = activeProofs.find(
-      ([name, , , isDocReq = true]) => isDocReq !== false && !files[name]?.documentId
+      ([name, , code, isDocReq = true]) =>
+        isDocReq !== false && !getUploadedDocForProof(files, name, code)?.documentId
     );
     if (missing) return setError('Please upload your ' + missing[0] + ' to continue.');
     go(2);
@@ -960,17 +1318,29 @@ export default function BuyerOnboarding({
   function proceed() {
     if (!certified) return setError('Please certify your details before submitting.');
     run(async () => {
-      const uploadedDocsList = Object.values(files).map((file) => file.documentId).filter(Boolean);
+      const uploadedDocsList = Array.from(
+        new Set(Object.values(files).map((file) => file?.documentId).filter(Boolean))
+      );
+      const isOtherNow = isSeller
+        ? sellerTypes.some((t) => String(t).trim().toLowerCase() === 'other')
+        : String(profile.buyerType || '').trim().toLowerCase() === 'other';
+      const isStage2ResubmitNow =
+        !isOtherNow && Boolean(approvalInfo.resolvedCategoryMapping);
+      const resolvedBuyerCategoryId = isOtherBuyerSelected
+        ? 'OTHER'
+        : selectedBuyerCategoryObj?.id ||
+          approvalInfo.resolvedCategoryMapping?.resolvedCategoryId ||
+          undefined;
+
       let submitRes = null;
       if (isSeller) {
         const sellerPayload = {
           ...buildSellerDataPayload(),
           subType: sellerTypes.join(', '),
           documents: uploadedDocsList,
+          ...(isStage2ResubmitNow ? { isStage2Resubmit: true } : {}),
         };
-        await post('onboarding/seller-profile', sellerPayload).catch(() =>
-          post('onboarding/seller', sellerPayload)
-        );
+        await post('onboarding/seller', sellerPayload);
         submitRes = await post('applications/submit', {
           role: 'SELLER',
           subType: sellerTypes[0] || profile.sellerType || 'Farmer',
@@ -999,73 +1369,74 @@ export default function BuyerOnboarding({
           businessName: showBuyerBusinessNameField
             ? String(answers.businessName || '').trim() || user?.name || profile.name
             : user?.name || profile.name,
-          buyerTypes: [profile.buyerType || 'Individual'],
-          ...(selectedBuyerCategoryObj?.id ? { buyerCategoryId: selectedBuyerCategoryObj.id } : {}),
+          buyerTypes: [isOtherBuyerSelected ? 'Other' : (profile.buyerType || 'Individual')],
+          buyerCategoryId: resolvedBuyerCategoryId,
           onboardingDetails: buyerOnboardingDetails,
           complianceAnswers: answers,
           userName: user?.name || profile.name,
           documents: uploadedDocsList,
+          ...(isStage2ResubmitNow ? { isStage2Resubmit: true } : {}),
         };
-        await post('onboarding/buyer-profile', buyerPayload).catch(() =>
-          post('onboarding/buyer', buyerPayload)
-        );
+        await post('onboarding/buyer', buyerPayload);
         submitRes = await post('applications/submit', {
           role: 'BUYER',
-          subType: profile.buyerType || 'Individual',
+          subType: isOtherBuyerSelected ? 'Other' : (profile.buyerType || 'Individual'),
           profile: buyerPayload,
           documents: files,
           account: { activeRole: 'buyer' },
         });
       }
 
-      const appId = submitRes?.applicationId || submitRes?.data?.applicationId || '';
-      const isOther = isSeller
-        ? sellerTypes.some((t) => String(t).trim().toLowerCase() === 'other')
-        : String(profile.buyerType || '').trim().toLowerCase() === 'other';
+      const appId = submitRes?.applicationId || submitRes?.data?.applicationId || approvalInfo.applicationId || '';
+      const serverOverall = String(submitRes?.data?.overallStatus || '').toUpperCase();
+      const isAutoApproved = serverOverall === 'APPROVED';
 
-      const nextApprovalInfo = {
+      setApprovalInfo((prev) => ({
+        ...prev,
         onboarded: true,
-        approved: false,
-        status: 'Pending Review',
-        comments: isOther
-          ? `Custom classification "${answers.otherCategoryName || 'Other'}" submitted. Waiting for Admin review before payment.`
-          : 'Application submitted. Waiting for Admin verification before payment request.',
+        approved: isAutoApproved,
+        status: isAutoApproved ? 'Approved' : 'Pending Review',
+        comments: isAutoApproved
+          ? `Profile verified by Admin. You can proceed to ${paymentStageLabel} Payment.`
+          : isOtherNow
+            ? `Custom classification "${answers.otherCategoryName || 'Other'}" submitted. Waiting for Admin review before payment.`
+            : isStage2ResubmitNow
+              ? 'Category compliance details and documents submitted. Waiting for final Admin approval before payment.'
+              : 'Application submitted. Waiting for Admin verification before payment request.',
         applicationId: appId,
-        categoryRequest: isOther
+        categoryRequest: isOtherNow
           ? {
-            requestedName: answers.otherCategoryName || answers.otherCategory || 'Other',
-            description: answers.otherCategoryDescription || answers.otherPurpose || '',
-            status: 'PENDING',
-          }
+              requestedName: answers.otherCategoryName || answers.otherCategory || 'Other',
+              description: answers.otherCategoryDescription || answers.otherPurpose || '',
+              status: 'PENDING',
+            }
+          : prev.categoryRequest,
+        resolvedCategoryMapping: prev.resolvedCategoryMapping
+          ? {
+              ...prev.resolvedCategoryMapping,
+              stage: isAutoApproved ? 'FINAL_APPROVED' : 'STAGE_2_SUBMITTED',
+            }
           : null,
         refreshing: false,
-      };
-      setApprovalInfo(nextApprovalInfo);
+      }));
 
       const cache = getSessionCache();
       if (cache?.user) {
         cache.user = {
           ...cache.user,
           ...(isSeller
-            ? { sellerOnboarded: true, sellerApproved: false, sellerStatus: 'Pending Review' }
-            : { buyerOnboarded: true, buyerApproved: false, buyerStatus: 'Pending Review' }),
+            ? {
+                sellerOnboarded: true,
+                sellerApproved: isAutoApproved,
+                sellerStatus: isAutoApproved ? 'Approved' : 'Pending Review',
+              }
+            : {
+                buyerOnboarded: true,
+                buyerApproved: isAutoApproved,
+                buyerStatus: isAutoApproved ? 'Approved' : 'Pending Review',
+              }),
         };
       }
-      AsyncStorage.setItem(
-        draftStorageKey,
-        JSON.stringify({
-          step: 3,
-          profile,
-          sellerBusinessName,
-          sellerTypes,
-          answers,
-          files,
-          certified,
-          approvalInfo: nextApprovalInfo,
-          updatedAt: Date.now(),
-        })
-      ).catch(() => { });
-
       go(3);
     });
   }
@@ -1073,37 +1444,361 @@ export default function BuyerOnboarding({
   async function refreshApprovalStatus() {
     setApprovalInfo((prev) => ({ ...prev, refreshing: true }));
     try {
-      const liveRes = activeToken ? await fetchLiveUser(activeToken).catch(() => null) : null;
+      const roleKey = isSeller ? 'seller' : 'buyer';
+      const authHeaders = activeToken
+        ? {
+            Authorization: `Bearer ${activeToken}`,
+          }
+        : {};
+      const [liveRes, statusRes] = await Promise.all([
+        activeToken ? fetchLiveUser(activeToken).catch(() => null) : Promise.resolve(null),
+        activeToken
+          ? fetch(`${getBaseUrl()}/api/v1/onboarding/draft?role=${roleKey}&_t=${Date.now()}`, {
+              headers: authHeaders,
+            })
+              .then((resp) => (resp.ok ? resp.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
       const u = liveRes?.success && liveRes.data ? liveRes.data : null;
-      const appId = approvalInfo.applicationId;
+      const draftData = statusRes?.data || null;
+      const appId = approvalInfo.applicationId || draftData?.applicationId || '';
       let appData = null;
-      if (appId && activeToken) {
-        const r = await fetch(`${getBaseUrl()}/api/v1/applications/${encodeURIComponent(appId)}`, {
-          headers: { Authorization: `Bearer ${activeToken}` },
-        }).then((resp) => resp.json()).catch(() => null);
+      if (activeToken) {
+        const appQuery = appId
+          ? `applicationId=${encodeURIComponent(appId)}&_t=${Date.now()}`
+          : `_t=${Date.now()}`;
+        const r = await fetch(`${getBaseUrl()}/api/v1/applications/status?${appQuery}`, {
+          headers: authHeaders,
+        })
+          .then((resp) => (resp.ok ? resp.json() : null))
+          .catch(() => null);
         appData = r?.data || r?.application || null;
       }
+
+      const nextCatReq = appData?.categoryRequest ?? draftData?.categoryRequest ?? approvalInfo.categoryRequest;
+      const nextMapping =
+        appData?.resolvedCategoryMapping ??
+        draftData?.resolvedCategoryMapping ??
+        approvalInfo.resolvedCategoryMapping ??
+        null;
+      const nextConnected = Array.isArray(appData?.connectedCategories)
+        ? appData.connectedCategories
+        : approvalInfo.connectedCategories || [];
 
       const nextApproved = Boolean(
         isSeller
           ? (u?.sellerApproved || appData?.sellerApproved)
           : (u?.buyerApproved || appData?.buyerApproved)
       );
+      const nextPaid = Boolean(
+        isSeller
+          ? (u?.sellerPaid || appData?.sellerPaid)
+          : (u?.buyerPaid || appData?.buyerPaid)
+      );
+      const isAwaitingMapping =
+        Boolean(nextMapping) &&
+        ['AWAITING_SELLER_DETAILS', 'AWAITING_BUYER_DETAILS'].includes(
+          String(nextMapping.stage || '').toUpperCase()
+        );
       const nextStatus = isSeller
-        ? (appData?.sellerStatus || u?.sellerStatus || approvalInfo.status || 'Pending Review')
-        : (appData?.buyerStatus || u?.buyerStatus || approvalInfo.status || 'Pending Review');
+        ? (appData?.sellerStatus || u?.sellerStatus || (isAwaitingMapping ? 'Details Required' : '') || approvalInfo.status || 'Pending Review')
+        : (appData?.buyerStatus || u?.buyerStatus || (isAwaitingMapping ? 'Details Required' : '') || approvalInfo.status || 'Pending Review');
+
+      const hydratedDocs = mergeRemoteDocuments(draftData?.documents, appData?.verifiedDocuments);
+      if (Object.keys(hydratedDocs).length > 0) {
+        setFiles((prev) => ({ ...hydratedDocs, ...prev }));
+      }
+
+      if (
+        nextMapping ||
+        ['APPROVED_NEW', 'MAPPED_EXISTING'].includes(String(nextCatReq?.status || '').toUpperCase())
+      ) {
+        syncAdminCategories().catch(() => null);
+      }
+
+      if (!isSeller && nextMapping?.resolvedCategoryName) {
+        setProfile((prev) => ({
+          ...prev,
+          buyerType: String(nextMapping.resolvedCategoryName).trim(),
+        }));
+      }
 
       setApprovalInfo((prev) => ({
         ...prev,
         onboarded: true,
         approved: nextApproved,
+        paid: !isUnlockMode && nextPaid,
         status: nextStatus,
-        comments: appData?.adminComments || prev.comments,
-        categoryRequest: appData?.categoryRequest ?? prev.categoryRequest,
+        applicationId: appId || prev.applicationId,
+        comments: appData?.adminComments || nextCatReq?.adminNotes || prev.comments,
+        categoryRequest: nextCatReq,
+        resolvedCategoryMapping: nextMapping,
+        connectedCategories: nextConnected,
         refreshing: false,
       }));
+
+      // Navigate directly into active Dashboard once DB confirms both Approved & Paid
+      if (!isUnlockMode && nextPaid && nextApproved && onComplete) {
+        const activePayload = {
+          ...(getSessionCache()?.user || {}),
+          ...(user || {}),
+          ...(u || {}),
+          ...(isSeller
+            ? { sellerOnboarded: true, sellerApproved: true, sellerPaid: true, sellerStatus: nextStatus || 'Approved' }
+            : { buyerOnboarded: true, buyerApproved: true, buyerPaid: true, buyerStatus: nextStatus || 'Approved' }),
+        };
+        const cache = getSessionCache();
+        if (cache?.user) cache.user = { ...cache.user, ...activePayload };
+        onComplete(activePayload);
+      }
     } catch {
       setApprovalInfo((prev) => ({ ...prev, refreshing: false }));
+    }
+  }
+
+  // Buyer-only auto-poll on Approval screen so Admin Approval #1 & #2 appear live without manual retries
+  useEffect(() => {
+    if (isSeller || step !== 3 || isUnlockMode || approvalInfo.paid || approvalInfo.approved) {
+      return;
+    }
+    const statusNorm = String(approvalInfo.status || '').trim().toLowerCase();
+    const mappingStage = String(approvalInfo.resolvedCategoryMapping?.stage || '').trim().toUpperCase();
+    if (statusNorm === 'rejected' || statusNorm === 'suspended' || mappingStage === 'AWAITING_BUYER_DETAILS') {
+      return;
+    }
+    const timer = setInterval(() => {
+      refreshApprovalStatus();
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [
+    isSeller,
+    step,
+    isUnlockMode,
+    approvalInfo.paid,
+    approvalInfo.approved,
+    approvalInfo.status,
+    approvalInfo.resolvedCategoryMapping?.stage,
+    activeToken,
+  ]);
+
+  function getBuyerStage2Requirements() {
+    const mapping = approvalInfo.resolvedCategoryMapping || {};
+    const catReq = approvalInfo.categoryRequest || {};
+    const resolvedName = String(
+      mapping.resolvedCategoryName || catReq.resolvedCategoryName || profile.buyerType || ''
+    ).trim();
+    const resolvedCatId = String(
+      mapping.resolvedCategoryId || catReq.resolvedCategoryId || ''
+    ).trim();
+    const normalizedConnected = (Array.isArray(approvalInfo.connectedCategories)
+      ? approvalInfo.connectedCategories
+      : []
+    )
+      .map((c) => normalizeClassificationItem(c, 'buyer'))
+      .filter(Boolean);
+    const mergedBuyerCats = [...normalizedConnected, ...liveBuyerCategories];
+    const targetCat =
+      (resolvedCatId && findClassificationObject(resolvedCatId, mergedBuyerCats)) ||
+      (resolvedName && findClassificationObject(resolvedName, mergedBuyerCats)) ||
+      normalizedConnected[0] ||
+      null;
+    const catKey = targetCat?.name || targetCat?.code || resolvedName;
+    const stage2Questions = targetCat
+      ? getSelectedComplianceQuestions([catKey], [targetCat])
+      : resolvedName
+        ? getSelectedComplianceQuestions([resolvedName], mergedBuyerCats)
+        : [];
+    const stage2Proofs = targetCat
+      ? resolveBuyerVerificationDocuments({ buyerType: catKey, categories: [targetCat] })
+      : resolvedName
+        ? resolveBuyerVerificationDocuments({ buyerType: resolvedName, categories: mergedBuyerCats })
+        : [];
+    return {
+      resolvedName: catKey || resolvedName,
+      resolvedCatId: targetCat?.id || resolvedCatId,
+      stage2Questions,
+      stage2Proofs,
+    };
+  }
+
+  function handleSubmitBuyerStage2Inline() {
+    if (Object.keys(uploadingDocs).length > 0) {
+      return setError('Please wait for your document upload to finish.');
+    }
+    const { resolvedName, resolvedCatId, stage2Questions, stage2Proofs } =
+      getBuyerStage2Requirements();
+
+    for (const q of stage2Questions) {
+      const val = String(answers[q.answerKey] || (q.type === 'Yes / No' ? 'No' : '')).trim();
+      if (q.required && !val) {
+        return setError(`Please fill in required field: ${q.question}`);
+      }
+      if (q.type !== 'Yes / No' && q.type !== 'Select' && val) {
+        const rule = resolveComplianceFieldRule(q, false);
+        if (rule.exactLength && val.length !== rule.exactLength) {
+          return setError(
+            `${q.question} must be exactly ${rule.exactLength} ${rule.unitLabel} (entered ${val.length}).`
+          );
+        }
+      }
+      if (q.type === 'Yes / No' && val === 'Yes' && (q.followUpLabel || q.followUpKey)) {
+        const followVal = String(answers[`${q.answerKey}_followUp`] || '').trim();
+        const followLabel = q.followUpLabel || 'the registration number';
+        if (q.required && !followVal) {
+          return setError(`Please enter ${followLabel}.`);
+        }
+        if (followVal) {
+          const followRule = resolveComplianceFieldRule(q, true);
+          if (followRule.exactLength && followVal.length !== followRule.exactLength) {
+            return setError(
+              `${followLabel} must be exactly ${followRule.exactLength} ${followRule.unitLabel} (entered ${followVal.length}).`
+            );
+          }
+        }
+      }
+    }
+
+    const missingDoc = stage2Proofs.find(
+      ([name, , code, isDocReq = true]) =>
+        isDocReq !== false && !getUploadedDocForProof(files, name, code)?.documentId
+    );
+    if (missingDoc) {
+      return setError(`Please upload your ${missingDoc[0]} to continue.`);
+    }
+
+    run(async () => {
+      const { sellerType, ...buyerProfile } = profile;
+      const buyerOnboardingDetails = { ...answers };
+      for (const q of stage2Questions) {
+        if (q.key && answers[q.answerKey] !== undefined) {
+          buyerOnboardingDetails[q.key] = answers[q.answerKey];
+        }
+        if (q.followUpKey && answers[`${q.answerKey}_followUp`] !== undefined) {
+          buyerOnboardingDetails[q.followUpKey] = answers[`${q.answerKey}_followUp`];
+        }
+      }
+      const uploadedDocsList = Array.from(
+        new Set(Object.values(files).map((file) => file?.documentId).filter(Boolean))
+      );
+      const buyerPayload = {
+        ...buyerProfile,
+        ...answers,
+        buyerType: resolvedName || profile.buyerType,
+        aadhaarNumber: String(profile.aadhaarNumber || '').replace(/\D/g, '').slice(0, 12),
+        businessName:
+          String(answers.businessName || '').trim() || user?.name || profile.name,
+        buyerTypes: [resolvedName || profile.buyerType],
+        buyerCategoryId: resolvedCatId || undefined,
+        onboardingDetails: buyerOnboardingDetails,
+        complianceAnswers: answers,
+        userName: user?.name || profile.name,
+        documents: uploadedDocsList,
+        isStage2Resubmit: true,
+      };
+      await post('onboarding/buyer', buyerPayload);
+      const submitRes = await post('applications/submit', {
+        role: 'BUYER',
+        subType: resolvedName || profile.buyerType,
+        profile: buyerPayload,
+        documents: files,
+        account: { activeRole: 'buyer' },
+      });
+
+      const appId =
+        submitRes?.applicationId || submitRes?.data?.applicationId || approvalInfo.applicationId || '';
+      const serverOverall = String(submitRes?.data?.overallStatus || '').toUpperCase();
+      const isAutoApproved = serverOverall === 'APPROVED';
+
+      setProfile((prev) => ({
+        ...prev,
+        buyerType: resolvedName || prev.buyerType,
+      }));
+      setApprovalInfo((prev) => ({
+        ...prev,
+        onboarded: true,
+        approved: isAutoApproved,
+        status: isAutoApproved ? 'Approved' : 'Pending Review',
+        applicationId: appId,
+        comments: isAutoApproved
+          ? `Profile verified by Admin. You can proceed to ${paymentStageLabel} Payment.`
+          : 'Category compliance details and documents submitted. Waiting for final Admin approval before payment.',
+        resolvedCategoryMapping: prev.resolvedCategoryMapping
+          ? {
+              ...prev.resolvedCategoryMapping,
+              stage: isAutoApproved ? 'FINAL_APPROVED' : 'STAGE_2_SUBMITTED',
+            }
+          : null,
+        refreshing: false,
+      }));
+    });
+  }
+
+  async function handleCompleteStage2() {
+    setError('');
+    setBusy(true);
+    try {
+      const mapping = approvalInfo.resolvedCategoryMapping || {};
+      const catReq = approvalInfo.categoryRequest || {};
+      const resolvedName = String(
+        mapping.resolvedCategoryName || catReq.resolvedCategoryName || ''
+      ).trim();
+      const resolvedCatId = String(
+        mapping.resolvedCategoryId || catReq.resolvedCategoryId || ''
+      ).trim();
+
+      const synced = await syncAdminCategories();
+      const freshCats = Array.isArray(synced?.allCategories)
+        ? synced.allCategories
+        : isSeller
+          ? liveSellerCategories
+          : liveBuyerCategories;
+
+      const resolvedCatObj =
+        (resolvedCatId && findClassificationObject(resolvedCatId, freshCats)) ||
+        (resolvedName && findClassificationObject(resolvedName, freshCats)) ||
+        null;
+      const targetName = resolvedCatObj?.name || resolvedCatObj?.code || resolvedName;
+
+      let nextSellerTypes = sellerTypes;
+      if (isSeller) {
+        const withoutOther = sellerTypes.filter(
+          (t) => String(t || '').trim().toLowerCase() !== 'other'
+        );
+        nextSellerTypes = targetName
+          ? Array.from(new Set([...withoutOther, targetName]))
+          : withoutOther;
+        setSellerTypes(nextSellerTypes);
+        setProfile((prev) => ({ ...prev, sellerType: nextSellerTypes[0] || targetName }));
+      } else if (targetName) {
+        setProfile((prev) => ({ ...prev, buyerType: targetName }));
+      }
+
+      const freshQuestions = getSelectedComplianceQuestions(
+        isSeller ? nextSellerTypes : [targetName],
+        freshCats
+      );
+      const freshProofs = isSeller
+        ? resolveSellerVerificationDocuments({
+            sellerTypes: nextSellerTypes,
+            categories: freshCats,
+            answers,
+            isOtherStage2Flow: true,
+          })
+        : resolveBuyerVerificationDocuments({
+            buyerType: targetName,
+            categories: freshCats,
+          });
+
+      setCertified(false);
+      // Stay inside Stage 2 flow (never jump back to Profile step 0)
+      if (freshQuestions.length > 0 || freshProofs.length > 0) {
+        go(1);
+      } else {
+        go(2);
+      }
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1185,17 +1880,8 @@ export default function BuyerOnboarding({
           });
           return;
         }
-        // Fallback for offline / demo environments: open simulated checkout so user sees complete workflow
-        if (!activeToken || msg.includes('fetch') || msg.includes('network') || msg.includes('Failed')) {
-          setOrder({
-            orderId: 'order_demo_' + Date.now(),
-            keyId: 'rzp_test_demo',
-            amount: totalAmount * 100,
-            currency: 'INR',
-          });
-        } else {
-          throw e;
-        }
+        // SECURITY: Never fall back to a demo/offline payment order — require a verified server-issued Razorpay order.
+        throw e;
       }
     });
   }
@@ -1295,7 +1981,16 @@ export default function BuyerOnboarding({
       if (cache?.user) {
         cache.user = { ...cache.user, ...nextCompletion };
       }
-      AsyncStorage.removeItem(draftStorageKey).catch(() => { });
+      const serverConfirmedPaid = Boolean(
+        isSeller ? latestLive?.sellerPaid : latestLive?.buyerPaid
+      );
+      if (serverConfirmedPaid && !isUnlockMode) {
+        setApprovalInfo((prev) => ({
+          ...prev,
+          paid: true,
+          approved: Boolean(isSeller ? latestLive?.sellerApproved : latestLive?.buyerApproved),
+        }));
+      }
       setReceipt(proof);
     });
   }
@@ -1334,11 +2029,13 @@ export default function BuyerOnboarding({
         </View>
         <View style={s.row}>
           <Text style={s.headerTitle}>Create your account</Text>
-          <Text style={s.muted}>Step {step + 1} of 5</Text>
+          <Text style={s.muted}>Step {displayStepPos + 1} of {totalVisibleSteps}</Text>
         </View>
-        {/* 5 Step Navigation Tabs (clickable with validation guard) */}
+        {/* Dynamic Step Navigation Tabs (hides Documents tab when no documents are required) */}
         <View style={s.tabs}>
-          {steps.map((name, i) => (
+          {visibleStepIndexes.map((i, pos) => {
+            const name = steps[i];
+            return (
             <Pressable
               key={name}
               style={s.tab}
@@ -1355,12 +2052,23 @@ export default function BuyerOnboarding({
                   return;
                 }
                 if (approvalInfo.onboarded && !isDeclined && i < 3) {
-                  return;
+                  const tabNormSt = String(approvalInfo.status || '').trim().toLowerCase();
+                  const tabApproved = Boolean(
+                    approvalInfo.approved || tabNormSt === 'approved' || tabNormSt === 'verified'
+                  );
+                  const { isAwaitingStage2: tabStage2 } = computeTwoStageOtherState({
+                    approvalInfo,
+                    isSeller,
+                    isApproved: tabApproved,
+                    isDeclined,
+                  });
+                  if (!tabStage2) return;
                 }
                 if (i < step) {
                   go(i);
                 } else if (step === 0) {
                   if (i === 1) continueProfile();
+                  else if (i === 2 && !showDocsStep) continueProfile();
                   else setError('Please complete Profile Details and Document Upload first.');
                 } else if (step === 1 && i === 2) {
                   continueDocuments();
@@ -1369,10 +2077,11 @@ export default function BuyerOnboarding({
                 }
               }}
             >
-              <View style={[s.track, i <= step && { backgroundColor: green }]} />
+              <View style={[s.track, pos <= displayStepPos && { backgroundColor: green }]} />
               <Text style={[s.tabText, i === step && s.selected]}>{name}</Text>
             </Pressable>
-          ))}
+            );
+          })}
         </View>
       </View>
 
@@ -1399,11 +2108,22 @@ export default function BuyerOnboarding({
               <Text style={s.title}>{heading[step]}</Text>
               <Text style={s.subtitle}>
                 {step === 3
-                  ? (approvalInfo.approved || ['approved', 'verified'].includes(String(approvalInfo.status || '').trim().toLowerCase()))
-                    ? `Your ${isSeller ? 'Seller' : 'Buyer'} profile and documents have been verified. Proceed to Stage 5 Payment to activate.`
-                    : ['rejected', 'suspended'].includes(String(approvalInfo.status || '').trim().toLowerCase())
-                      ? 'Your submission was not approved by Admin. Edit and resubmit your details.'
-                      : descriptions[step]
+                  ? (() => {
+                      const hdrApproved =
+                        approvalInfo.approved ||
+                        ['approved', 'verified'].includes(String(approvalInfo.status || '').trim().toLowerCase());
+                      const hdrPaid = Boolean(!isUnlockMode && approvalInfo.paid && hdrApproved);
+                      if (hdrPaid) {
+                        return `Your ${isSeller ? 'Seller' : 'Buyer'} account is verified, paid & active.`;
+                      }
+                      if (hdrApproved) {
+                        return `Your ${isSeller ? 'Seller' : 'Buyer'} profile${showDocsStep ? ' and documents have' : ' has'} been verified. Proceed to ${paymentStageLabel} Payment to activate.`;
+                      }
+                      if (['rejected', 'suspended'].includes(String(approvalInfo.status || '').trim().toLowerCase())) {
+                        return 'Your submission was not approved by Admin. Edit and resubmit your details.';
+                      }
+                      return `Your onboarding details are under Admin verification. Once approved, ${paymentStageLabel} Payment will unlock.`;
+                    })()
                   : descriptions[step]}
               </Text>
             </View>
@@ -1570,17 +2290,39 @@ export default function BuyerOnboarding({
                                   </Pressable>
                                 ))}
                               </View>
-                              {val === 'Yes' && Boolean(q.followUpKey || q.followUpLabel) && (
-                                <View style={{ marginTop: 8 }}>
-                                  <Field
-                                    label={q.followUpLabel || 'License / Registration Number'}
-                                    required={q.required}
-                                    placeholder={`Enter ${q.followUpLabel || 'number'}`}
-                                    value={followUpVal}
-                                    onChangeText={(v) => editAnswer(`${q.answerKey}_followUp`, v)}
-                                  />
-                                </View>
-                              )}
+                              {val === 'Yes' && Boolean(q.followUpKey || q.followUpLabel) && (() => {
+                                const followRule = resolveComplianceFieldRule(q, true);
+                                const followValid =
+                                  Boolean(followRule.exactLength) &&
+                                  String(followUpVal || '').length === followRule.exactLength;
+                                return (
+                                  <View style={{ marginTop: 8 }}>
+                                    <Field
+                                      label={q.followUpLabel || 'License / Registration Number'}
+                                      required={q.required}
+                                      placeholder={`Enter ${q.followUpLabel || 'number'}`}
+                                      value={followUpVal}
+                                      numeric={followRule.mode === 'digits'}
+                                      autoCapitalize={followRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                                      maxLength={followRule.exactLength || undefined}
+                                      helperText={
+                                        followRule.exactLength
+                                          ? followValid
+                                            ? `✓ Valid ${followRule.exactLength} ${followRule.unitLabel}`
+                                            : `Exact ${followRule.exactLength} ${followRule.unitLabel} required (${String(followUpVal || '').length}/${followRule.exactLength})`
+                                          : undefined
+                                      }
+                                      helperValid={followValid}
+                                      onChangeText={(v) =>
+                                        editAnswer(
+                                          `${q.answerKey}_followUp`,
+                                          sanitizeComplianceValue(v, followRule)
+                                        )
+                                      }
+                                    />
+                                  </View>
+                                );
+                              })()}
                             </View>
                           );
                         }
@@ -1595,6 +2337,10 @@ export default function BuyerOnboarding({
                             />
                           );
                         }
+                        const fieldRule = resolveComplianceFieldRule(q, false);
+                        const fieldValid =
+                          Boolean(fieldRule.exactLength) &&
+                          String(val || '').length === fieldRule.exactLength;
                         return (
                           <Field
                             key={q.answerKey}
@@ -1602,7 +2348,20 @@ export default function BuyerOnboarding({
                             required={q.required}
                             placeholder={`Enter ${q.question}`}
                             value={val}
-                            onChangeText={(v) => editAnswer(q.answerKey, v)}
+                            numeric={fieldRule.mode === 'digits'}
+                            autoCapitalize={fieldRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                            maxLength={fieldRule.exactLength || undefined}
+                            helperText={
+                              fieldRule.exactLength
+                                ? fieldValid
+                                  ? `✓ Valid ${fieldRule.exactLength} ${fieldRule.unitLabel}`
+                                  : `Exact ${fieldRule.exactLength} ${fieldRule.unitLabel} required (${String(val || '').length}/${fieldRule.exactLength})`
+                                : undefined
+                            }
+                            helperValid={fieldValid}
+                            onChangeText={(v) =>
+                              editAnswer(q.answerKey, sanitizeComplianceValue(v, fieldRule))
+                            }
                           />
                         );
                       })}
@@ -1685,12 +2444,6 @@ export default function BuyerOnboarding({
                     }}
                   />
                   <Field
-                    label="City / Town"
-                    placeholder="e.g. Pollachi"
-                    value={profile.city}
-                    onChangeText={v => edit('city', v)}
-                  />
-                  <Field
                     label="PIN Code"
                     placeholder="e.g. 642001"
                     numeric
@@ -1704,51 +2457,173 @@ export default function BuyerOnboarding({
           )}
 
           {/* ==================================================== */}
-          {/* STEP 2: DOCUMENTS UPLOAD                             */}
+          {/* STEP 2: STAGE 2 DETAILS & DOCUMENTS UPLOAD           */}
           {/* ==================================================== */}
           {step === 1 && (
-            activeProofs.length > 0 ? activeProofs.map(([name, description, code, isDocReq = true]) => (
-              <DocumentUploader
-                key={`${isSeller ? 'seller' : 'buyer'}_${code || name}`}
-                documentType={code || name}
-                title={name}
-                description={description}
-                required={isDocReq !== false}
-                uploadedDoc={files[name] || null}
-                token={activeToken}
-                disabled={busy}
-                onUploadStart={(docType) => {
-                  setError('');
-                  setUploadingDocs(prev => ({ ...prev, [docType]: true }));
-                }}
-                onUploadEnd={(docType) => {
-                  setUploadingDocs(prev => {
-                    const next = { ...prev };
-                    delete next[docType];
-                    return next;
-                  });
-                }}
-                onUploadSuccess={(doc) => {
-                  setFiles(prev => ({ ...prev, [name]: doc }));
-                  setCertified(false);
-                  setError('');
-                }}
-                onRemove={() => {
-                  setFiles(prev => {
-                    const next = { ...prev };
-                    delete next[name];
-                    return next;
-                  });
-                  setCertified(false);
-                }}
-              />
-            )) : (
-              <View style={s.card}>
-                <Text style={s.subtitle}>
-                  No additional verification documents are required for the selected classification. You may proceed to Review.
-                </Text>
-              </View>
-            )
+            <>
+              {showStage2InlineForm && (
+                <View style={s.farmPanel}>
+                  <View style={[s.row, { alignItems: 'flex-start', marginBottom: 12 }]}>
+                    <Text style={[s.farmHeading, { flex: 1, flexShrink: 1, marginBottom: 0 }]}>
+                      {`${stage2CategoryLabel || activeRoleSummaryLabel} Details`}
+                    </Text>
+                    <Text style={[s.pill, { fontSize: 10.5, flexShrink: 0 }]}>
+                      Admin Required
+                    </Text>
+                  </View>
+                  {complianceQuestions.map((q) => {
+                    const val = answers[q.answerKey] ?? (q.type === 'Yes / No' ? 'No' : '');
+                    const followUpVal = answers[`${q.answerKey}_followUp`] || '';
+                    if (q.type === 'Yes / No') {
+                      return (
+                        <View key={q.answerKey} style={s.field}>
+                          <Text style={s.label}>
+                            {q.question}
+                            {q.required && <Text style={{ color: '#dc2838' }}> *</Text>}
+                          </Text>
+                          <View style={s.radioRow}>
+                            {['Yes', 'No'].map((option) => (
+                              <Pressable
+                                key={option}
+                                accessibilityRole="radio"
+                                accessibilityLabel={`${q.question} ${option}`}
+                                accessibilityState={{ checked: val === option }}
+                                style={s.radioOption}
+                                onPress={() => editAnswer(q.answerKey, option)}
+                              >
+                                <Text style={s.radioMark}>{val === option ? '◉' : '○'}</Text>
+                                <Text style={s.value}>{option}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                          {val === 'Yes' && Boolean(q.followUpKey || q.followUpLabel) && (() => {
+                            const followRule = resolveComplianceFieldRule(q, true);
+                            const followValid =
+                              Boolean(followRule.exactLength) &&
+                              String(followUpVal || '').length === followRule.exactLength;
+                            return (
+                              <View style={{ marginTop: 8 }}>
+                                <Field
+                                  label={q.followUpLabel || 'License / Registration Number'}
+                                  required={q.required}
+                                  placeholder={`Enter ${q.followUpLabel || 'number'}`}
+                                  value={followUpVal}
+                                  numeric={followRule.mode === 'digits'}
+                                  autoCapitalize={followRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                                  maxLength={followRule.exactLength || undefined}
+                                  helperText={
+                                    followRule.exactLength
+                                      ? followValid
+                                        ? `✓ Valid ${followRule.exactLength} ${followRule.unitLabel}`
+                                        : `Exact ${followRule.exactLength} ${followRule.unitLabel} required (${String(followUpVal || '').length}/${followRule.exactLength})`
+                                      : undefined
+                                  }
+                                  helperValid={followValid}
+                                  onChangeText={(v) =>
+                                    editAnswer(
+                                      `${q.answerKey}_followUp`,
+                                      sanitizeComplianceValue(v, followRule)
+                                    )
+                                  }
+                                />
+                              </View>
+                            );
+                          })()}
+                        </View>
+                      );
+                    }
+                    if (q.type === 'Select') {
+                      return (
+                        <Field
+                          key={q.answerKey}
+                          label={q.question}
+                          required={q.required}
+                          value={val}
+                          select={() => setSelector(q.answerKey)}
+                        />
+                      );
+                    }
+                    const fieldRule = resolveComplianceFieldRule(q, false);
+                    const fieldValid =
+                      Boolean(fieldRule.exactLength) &&
+                      String(val || '').length === fieldRule.exactLength;
+                    return (
+                      <Field
+                        key={q.answerKey}
+                        label={q.question}
+                        required={q.required}
+                        placeholder={`Enter ${q.question}`}
+                        value={val}
+                        numeric={fieldRule.mode === 'digits'}
+                        autoCapitalize={fieldRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                        maxLength={fieldRule.exactLength || undefined}
+                        helperText={
+                          fieldRule.exactLength
+                            ? fieldValid
+                              ? `✓ Valid ${fieldRule.exactLength} ${fieldRule.unitLabel}`
+                              : `Exact ${fieldRule.exactLength} ${fieldRule.unitLabel} required (${String(val || '').length}/${fieldRule.exactLength})`
+                            : undefined
+                        }
+                        helperValid={fieldValid}
+                        onChangeText={(v) =>
+                          editAnswer(q.answerKey, sanitizeComplianceValue(v, fieldRule))
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              )}
+
+              {activeProofs.length > 0 ? activeProofs.map(([name, description, code, isDocReq = true]) => (
+                <DocumentUploader
+                  key={`${isSeller ? 'seller' : 'buyer'}_${code || name}`}
+                  documentType={code || name}
+                  title={name}
+                  description={description}
+                  required={isDocReq !== false}
+                  uploadedDoc={getUploadedDocForProof(files, name, code)}
+                  token={activeToken}
+                  disabled={busy}
+                  onUploadStart={(docType) => {
+                    setError('');
+                    setUploadingDocs(prev => ({ ...prev, [docType]: true }));
+                  }}
+                  onUploadEnd={(docType) => {
+                    setUploadingDocs(prev => {
+                      const next = { ...prev };
+                      delete next[docType];
+                      return next;
+                    });
+                  }}
+                  onUploadSuccess={(doc) => {
+                    const docKey = String(code || '').trim().toUpperCase();
+                    setFiles(prev => ({
+                      ...prev,
+                      [name]: doc,
+                      ...(docKey ? { [docKey]: doc } : {}),
+                    }));
+                    setCertified(false);
+                    setError('');
+                  }}
+                  onRemove={() => {
+                    const docKey = String(code || '').trim().toUpperCase();
+                    setFiles(prev => {
+                      const next = { ...prev };
+                      delete next[name];
+                      if (docKey) delete next[docKey];
+                      return next;
+                    });
+                    setCertified(false);
+                  }}
+                />
+              )) : !showStage2InlineForm ? (
+                <View style={s.card}>
+                  <Text style={s.subtitle}>
+                    No additional verification documents are required for the selected classification. You may proceed to Review.
+                  </Text>
+                </View>
+              ) : null}
+            </>
           )}
 
           {/* ==================================================== */}
@@ -1805,20 +2680,34 @@ export default function BuyerOnboarding({
                 ))}
               </View>
 
-              {(isSeller || hasAnyRequiredDoc || Object.keys(files).length > 0) && (
+              {(showDocsStep || Object.keys(files).length > 0) && (
                 <View style={s.card}>
                   <Text style={s.cardTitle}>
-                    Verification Documents {isSeller || hasAnyRequiredDoc ? '· Required' : '· Optional'}
+                    Verification Documents {hasAnyRequiredDoc ? '· Required' : '· Optional'}
                   </Text>
                   {Object.keys(files).length ? (
-                    Object.entries(files).map(([key, file]) => (
-                      <Detail
-                        key={key}
-                        label={key}
-                        value={`${file.fileName || file.name}${file.documentId ? ` (ID: ${file.documentId})` : ''}`}
-                        icon="doc"
-                      />
-                    ))
+                    (() => {
+                      const seenIds = new Set();
+                      const dedupedDocs = [];
+                      for (const [key, file] of Object.entries(files)) {
+                        if (!file || typeof file !== 'object') continue;
+                        const idKey = file.documentId || file.fileName || key;
+                        if (seenIds.has(idKey)) continue;
+                        seenIds.add(idKey);
+                        dedupedDocs.push([
+                          formatDocumentTypeLabel(file.documentType || key),
+                          file,
+                        ]);
+                      }
+                      return dedupedDocs.map(([label, file], idx) => (
+                        <Detail
+                          key={`${label}-${file.documentId || idx}`}
+                          label={label}
+                          value={`${file.fileName || file.name}${file.documentId ? ` (ID: ${file.documentId})` : ''}`}
+                          icon="doc"
+                        />
+                      ));
+                    })()
                   ) : (
                     <Text style={s.subtitle}>No verification documents attached</Text>
                   )}
@@ -1845,14 +2734,46 @@ export default function BuyerOnboarding({
           {step === 3 && (() => {
             const normSt = String(approvalInfo.status || '').trim().toLowerCase();
             const isApproved = Boolean(approvalInfo.approved || normSt === 'approved' || normSt === 'verified');
+            const isPaidActive = Boolean(!isUnlockMode && approvalInfo.paid && isApproved);
             const isDeclined = normSt === 'rejected' || normSt === 'suspended';
+            const {
+              resolvedName,
+              catReqStatus,
+              isStage1OtherPending,
+              isAwaitingStage2,
+              isStage2WaitingFinal,
+            } = computeTwoStageOtherState({
+              approvalInfo,
+              isSeller,
+              isApproved,
+              isDeclined,
+            });
             const businessDisplayName = isSeller
               ? (sellerBusinessName || fieldValues.otherSellerName || fieldValues.farmerFarmName || user?.sellerData?.businessName || profile.name || '—')
-              : (fieldValues.businessName || profile.name || user?.name || '—');
+              : (answers.businessName || profile.name || user?.name || '—');
             const classificationDisplay = isSeller
               ? (sellerTypes.join(', ') || 'Seller')
               : (profile.buyerType || 'Buyer');
-            const remarksText = approvalInfo.comments || 'Application submitted. Waiting for Admin verification before payment request.';
+            const remarksText = isPaidActive
+              ? `Payment verified and membership is active. You can now access the full ${isSeller ? 'Seller Dashboard' : 'marketplace'}.`
+              : approvalInfo.comments ||
+                (isAwaitingStage2
+                  ? `Admin approved "${resolvedName}". Please complete its required details and documents, then resubmit for final Admin approval.`
+                  : isStage2WaitingFinal
+                    ? 'Category compliance details and documents submitted. Waiting for final Admin approval before payment.'
+                    : 'Application submitted. Waiting for Admin verification before payment request.');
+
+            const pillLabel = isApproved
+              ? 'Admin Approved'
+              : isDeclined
+                ? (approvalInfo.status || 'Verification Declined')
+                : isAwaitingStage2
+                  ? 'Action Needed · Complete Details & Docs'
+                  : isStage2WaitingFinal
+                    ? 'Stage 2 · Pending Final Approval'
+                    : isStage1OtherPending
+                      ? 'Stage 1 · Pending Category Setup'
+                      : 'Pending Admin Review';
 
             return (
               <>
@@ -1890,13 +2811,217 @@ export default function BuyerOnboarding({
                             : s.approvalStatusTextPending,
                       ]}
                     >
-                      {isApproved
-                        ? 'Admin Approved'
-                        : isDeclined
-                          ? (approvalInfo.status || 'Verification Declined')
-                          : 'Pending Admin Review'}
+                      {pillLabel}
                     </Text>
                   </View>
+
+                  {isAwaitingStage2 && !isSeller && (() => {
+                    const {
+                      resolvedName: bStage2Name,
+                      stage2Questions: bStage2Questions,
+                      stage2Proofs: bStage2Proofs,
+                    } = getBuyerStage2Requirements();
+                    return (
+                      <View style={{ marginTop: 12, gap: 12 }}>
+                        <View style={s.stage2Banner}>
+                          <Text style={s.stage2BannerTitle}>
+                            {`Approval #1 Complete: "${bStage2Name || resolvedName}" Ready`}
+                          </Text>
+                          <Text style={s.stage2BannerText}>
+                            Complete the Admin-requested fields &amp; documents right here, then submit for final Admin Approval (#2) before payment.
+                          </Text>
+                        </View>
+
+                        {bStage2Questions.length > 0 && (
+                          <View style={s.farmPanel}>
+                            <View style={[s.row, { alignItems: 'flex-start', marginBottom: 12 }]}>
+                              <Text style={[s.farmHeading, { flex: 1, flexShrink: 1, marginBottom: 0 }]}>
+                                {`${bStage2Name || resolvedName} Details`}
+                              </Text>
+                              <Text style={[s.pill, { fontSize: 10.5, flexShrink: 0 }]}>
+                                Admin Required
+                              </Text>
+                            </View>
+                            {bStage2Questions.map((q) => {
+                              const val = answers[q.answerKey] ?? (q.type === 'Yes / No' ? 'No' : '');
+                              const followUpVal = answers[`${q.answerKey}_followUp`] || '';
+                              if (q.type === 'Yes / No') {
+                                return (
+                                  <View key={q.answerKey} style={s.field}>
+                                    <Text style={s.label}>
+                                      {q.question}
+                                      {q.required && <Text style={{ color: '#dc2838' }}> *</Text>}
+                                    </Text>
+                                    <View style={s.radioRow}>
+                                      {['Yes', 'No'].map((option) => (
+                                        <Pressable
+                                          key={option}
+                                          accessibilityRole="radio"
+                                          accessibilityState={{ checked: val === option }}
+                                          style={s.radioOption}
+                                          onPress={() => editAnswer(q.answerKey, option)}
+                                        >
+                                          <Text style={s.radioMark}>{val === option ? '◉' : '○'}</Text>
+                                          <Text style={s.value}>{option}</Text>
+                                        </Pressable>
+                                      ))}
+                                    </View>
+                                    {val === 'Yes' && Boolean(q.followUpKey || q.followUpLabel) && (() => {
+                                      const followRule = resolveComplianceFieldRule(q, true);
+                                      const followValid =
+                                        Boolean(followRule.exactLength) &&
+                                        String(followUpVal || '').length === followRule.exactLength;
+                                      return (
+                                        <View style={{ marginTop: 8 }}>
+                                          <Field
+                                            label={q.followUpLabel || 'License / Registration Number'}
+                                            required={q.required}
+                                            placeholder={`Enter ${q.followUpLabel || 'number'}`}
+                                            value={followUpVal}
+                                            numeric={followRule.mode === 'digits'}
+                                            autoCapitalize={followRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                                            maxLength={followRule.exactLength || undefined}
+                                            helperText={
+                                              followRule.exactLength
+                                                ? followValid
+                                                  ? `✓ Valid ${followRule.exactLength} ${followRule.unitLabel}`
+                                                  : `Exact ${followRule.exactLength} ${followRule.unitLabel} required (${String(followUpVal || '').length}/${followRule.exactLength})`
+                                                : undefined
+                                            }
+                                            helperValid={followValid}
+                                            onChangeText={(v) =>
+                                              editAnswer(
+                                                `${q.answerKey}_followUp`,
+                                                sanitizeComplianceValue(v, followRule)
+                                              )
+                                            }
+                                          />
+                                        </View>
+                                      );
+                                    })()}
+                                  </View>
+                                );
+                              }
+                              if (q.type === 'Select') {
+                                return (
+                                  <Field
+                                    key={q.answerKey}
+                                    label={q.question}
+                                    required={q.required}
+                                    value={val}
+                                    select={() => setSelector(q.answerKey)}
+                                  />
+                                );
+                              }
+                              const fieldRule = resolveComplianceFieldRule(q, false);
+                              const fieldValid =
+                                Boolean(fieldRule.exactLength) &&
+                                String(val || '').length === fieldRule.exactLength;
+                              return (
+                                <Field
+                                  key={q.answerKey}
+                                  label={q.question}
+                                  required={q.required}
+                                  placeholder={`Enter ${q.question}`}
+                                  value={val}
+                                  numeric={fieldRule.mode === 'digits'}
+                                  autoCapitalize={fieldRule.mode === 'alnum_upper' ? 'characters' : 'none'}
+                                  maxLength={fieldRule.exactLength || undefined}
+                                  helperText={
+                                    fieldRule.exactLength
+                                      ? fieldValid
+                                        ? `✓ Valid ${fieldRule.exactLength} ${fieldRule.unitLabel}`
+                                        : `Exact ${fieldRule.exactLength} ${fieldRule.unitLabel} required (${String(val || '').length}/${fieldRule.exactLength})`
+                                      : undefined
+                                  }
+                                  helperValid={fieldValid}
+                                  onChangeText={(v) =>
+                                    editAnswer(q.answerKey, sanitizeComplianceValue(v, fieldRule))
+                                  }
+                                />
+                              );
+                            })}
+                          </View>
+                        )}
+
+                        {bStage2Proofs.length > 0 && (
+                          <View style={{ gap: 10 }}>
+                            {bStage2Proofs.map(([name, description, code, isDocReq = true]) => (
+                              <DocumentUploader
+                                key={`buyer_stage2_${code || name}`}
+                                documentType={code || name}
+                                title={name}
+                                description={description}
+                                required={isDocReq !== false}
+                                uploadedDoc={getUploadedDocForProof(files, name, code)}
+                                token={activeToken}
+                                disabled={busy}
+                                onUploadStart={(docType) => {
+                                  setError('');
+                                  setUploadingDocs((prev) => ({ ...prev, [docType]: true }));
+                                }}
+                                onUploadEnd={(docType) => {
+                                  setUploadingDocs((prev) => {
+                                    const next = { ...prev };
+                                    delete next[docType];
+                                    return next;
+                                  });
+                                }}
+                                onUploadSuccess={(doc) => {
+                                  const docKey = String(code || '').trim().toUpperCase();
+                                  setFiles((prev) => ({
+                                    ...prev,
+                                    [name]: doc,
+                                    ...(docKey ? { [docKey]: doc } : {}),
+                                  }));
+                                  setError('');
+                                }}
+                                onRemove={() => {
+                                  const docKey = String(code || '').trim().toUpperCase();
+                                  setFiles((prev) => {
+                                    const next = { ...prev };
+                                    delete next[name];
+                                    if (docKey) delete next[docKey];
+                                    return next;
+                                  });
+                                }}
+                              />
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })()}
+
+                  {isAwaitingStage2 && isSeller && (
+                    <View style={s.stage2Banner}>
+                      <Text style={s.stage2BannerTitle}>
+                        {`Approval #1 Complete: "${resolvedName}" Ready`}
+                      </Text>
+                      <Text style={s.stage2BannerText}>
+                        Admin has assigned your category and configured its required fields &amp; documents. Tap below to complete them and submit for final Admin Approval (#2) before payment.
+                      </Text>
+                    </View>
+                  )}
+
+                  {isStage1OtherPending && (
+                    <View style={s.stage2InfoBanner}>
+                      <Text style={s.stage2InfoTitle}>2-Step Approval Process</Text>
+                      <Text style={s.stage2InfoText}>
+                        1) Admin reviews your custom &quot;Other&quot; category &amp; sets required fields/docs.{'\n'}
+                        2) You fill those details &amp; upload docs for Final Approval, then Payment unlocks.
+                      </Text>
+                    </View>
+                  )}
+
+                  {isStage2WaitingFinal && (
+                    <View style={s.stage2InfoBanner}>
+                      <Text style={s.stage2InfoTitle}>Stage 2 Submitted · Waiting for Final Approval</Text>
+                      <Text style={s.stage2InfoText}>
+                        Your required details and documents for &quot;{resolvedName || classificationDisplay}&quot; are saved in the database. Once Admin gives final approval, {paymentStageLabel} Payment will unlock.
+                      </Text>
+                    </View>
+                  )}
 
                   <Detail label="Business / Enterprise" value={businessDisplayName} />
 
@@ -1913,18 +3038,32 @@ export default function BuyerOnboarding({
 
                   <View style={s.detail}>
                     <View style={s.detailTextCol}>
-                      <Text style={s.detailLabel}>Membership Fee (Stage 5)</Text>
+                      <Text style={s.detailLabel}>Membership Fee ({paymentStageLabel})</Text>
                       <Text style={s.detailValue}>
                         ₹{totalAmount}{' '}
-                        <Text style={s.approvalFeeSub}>(After Approval)</Text>
+                        <Text style={s.approvalFeeSub}>
+                          {isPaidActive
+                            ? '(Paid & Active)'
+                            : isApproved
+                              ? '(Ready to Pay)'
+                              : '(After Final Approval)'}
+                        </Text>
                       </Text>
                     </View>
                   </View>
 
                   {approvalInfo.categoryRequest && (
                     <Detail
-                      label="Custom Request"
-                      value={`${approvalInfo.categoryRequest.requestedName} (${approvalInfo.categoryRequest.status || 'PENDING'})`}
+                      label="Custom Category Request"
+                      value={
+                        catReqStatus === 'MAPPED_EXISTING'
+                          ? `${approvalInfo.categoryRequest.requestedName} → Mapped to "${resolvedName}"`
+                          : catReqStatus === 'APPROVED_NEW'
+                            ? `${approvalInfo.categoryRequest.requestedName} → Created "${resolvedName}"`
+                            : catReqStatus === 'REJECTED'
+                              ? `${approvalInfo.categoryRequest.requestedName} (Declined)`
+                              : `${approvalInfo.categoryRequest.requestedName} (Awaiting Admin Setup)`
+                      }
                     />
                   )}
 
@@ -1937,9 +3076,49 @@ export default function BuyerOnboarding({
                 </View>
 
                 <View style={s.approvalFooter}>
-                  {isApproved ? (
+                  {isPaidActive ? (
+                    <Action
+                      onPress={() => {
+                        const { redirectTo: _cRedir, ...cleanCacheUser } = getSessionCache()?.user || {};
+                        const { redirectTo: _uRedir, ...cleanPropUser } = user || {};
+                        onComplete?.({
+                          ...cleanCacheUser,
+                          ...cleanPropUser,
+                          ...(isSeller
+                            ? { sellerOnboarded: true, sellerApproved: true, sellerPaid: true, sellerStatus: 'Approved' }
+                            : { buyerOnboarded: true, buyerApproved: true, buyerPaid: true, buyerStatus: 'Approved' }),
+                        });
+                      }}
+                    >
+                      {isSeller ? 'Go to Seller Dashboard  →' : 'Explore Marketplace  →'}
+                    </Action>
+                  ) : isAwaitingStage2 && !isSeller ? (
+                    <>
+                      <Action disabled={busy || isUploadingAny} onPress={handleSubmitBuyerStage2Inline}>
+                        {isUploadingAny
+                          ? 'Uploading document…'
+                          : busy
+                            ? 'Submitting…'
+                            : 'Submit Details for Final Approval  →'}
+                      </Action>
+                      <Action secondary disabled={approvalInfo.refreshing} onPress={refreshApprovalStatus}>
+                        {approvalInfo.refreshing ? 'Checking Status…' : '↻  Refresh Approval Status'}
+                      </Action>
+                    </>
+                  ) : isAwaitingStage2 ? (
+                    <>
+                      <Action disabled={busy} onPress={handleCompleteStage2}>
+                        {busy
+                          ? 'Loading Requirements…'
+                          : `Complete "${resolvedName}" Details & Docs  →`}
+                      </Action>
+                      <Action secondary disabled={approvalInfo.refreshing} onPress={refreshApprovalStatus}>
+                        {approvalInfo.refreshing ? 'Checking Status…' : '↻  Refresh Approval Status'}
+                      </Action>
+                    </>
+                  ) : isApproved ? (
                     <Action onPress={() => go(4)}>
-                      Proceed to Payment (Stage 5)  →
+                      {`Proceed to Payment (${paymentStageLabel})  →`}
                     </Action>
                   ) : isDeclined ? (
                     <Action onPress={() => go(0)}>
@@ -2049,7 +3228,37 @@ export default function BuyerOnboarding({
                   </View>
                 </View>
               );
-            })() : (
+            })() : !isUnlockMode && approvalInfo.paid && approvalInfo.approved ? (
+              <View style={s.card}>
+                <View style={{ alignItems: 'center', marginBottom: 18 }}>
+                  <Text style={{ fontSize: 44 }}>🎉</Text>
+                  <Text style={s.planTitle}>Membership Active!</Text>
+                  <Text style={s.subtitle}>
+                    {`Your ${isSeller ? 'Seller' : 'Buyer'} account is verified, paid & active.`}
+                  </Text>
+                </View>
+                <Detail label="Plan" value={isSeller ? sellerPlan.name : 'Buyer Verified Plan'} />
+                <Detail label="Amount Paid" value={`₹${totalAmount}.00`} />
+                <Detail label="Status" value="Verified & Active" />
+                <View style={{ marginTop: 24, gap: 10 }}>
+                  <Action
+                    onPress={() => {
+                      const { redirectTo: _cRedir, ...cleanCacheUser } = getSessionCache()?.user || {};
+                      const { redirectTo: _uRedir, ...cleanPropUser } = user || {};
+                      onComplete?.({
+                        ...cleanCacheUser,
+                        ...cleanPropUser,
+                        ...(isSeller
+                          ? { sellerOnboarded: true, sellerApproved: true, sellerPaid: true, sellerStatus: 'Approved' }
+                          : { buyerOnboarded: true, buyerApproved: true, buyerPaid: true, buyerStatus: 'Approved' }),
+                      });
+                    }}
+                  >
+                    {isSeller ? 'Go to Seller Dashboard →' : 'Explore Marketplace →'}
+                  </Action>
+                </View>
+              </View>
+            ) : (
               <>
                 <View style={s.card}>
                   <View style={s.row}>
@@ -2121,17 +3330,19 @@ export default function BuyerOnboarding({
                     : isUploadingAny
                       ? 'Uploading document…'
                       : [
-                        activeProofs.length > 0 ? 'Continue to documents' : 'Continue to review',
+                        showDocsStep ? 'Continue to documents' : 'Continue to review',
                         'Continue to review',
-                        'Submit for Admin Approval',
+                        isOtherStage2Flow ? 'Submit Details for Final Approval' : 'Submit for Admin Approval',
                       ][step] + '  →'}
                 </Action>
               )}
               <Action secondary disabled={busy} onPress={back}>
                 ←  {[
                   'Change Role',
-                  'Back to profile',
-                  activeProofs.length > 0 ? 'Back to Documents' : 'Back to profile',
+                  isOtherStage2Flow ? 'Back to Approval' : 'Back to profile',
+                  showDocsStep
+                    ? (showStage2InlineForm ? 'Back to Details & Docs' : 'Back to Documents')
+                    : 'Back to profile',
                   'Back to Review',
                   'Back to Approval',
                 ][step]}
@@ -2175,28 +3386,65 @@ export default function BuyerOnboarding({
             )}
             <ScrollView style={{ maxHeight: 350 }} keyboardShouldPersistTaps="handled">
               {selector === 'buyerType' ? (
-                activeBuyerCategories.map((cat, idx) => {
+                buyerCategoryPickerItems
+                  .filter((cat) => {
+                    const q = selectorSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    if (
+                      String(cat.id || '').toUpperCase() === 'OTHER' ||
+                      String(cat.name || '').trim().toLowerCase() === 'other'
+                    ) {
+                      return true; // Always keep "Other" visible while searching
+                    }
+                    return (
+                      String(cat.name || cat.code || '').toLowerCase().includes(q) ||
+                      String(cat.description || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((cat, idx) => {
                   const optLabel = cat.name || cat.code;
                   const optVal = cat.name || cat.code;
-                  const isSel = selectedBuyerCategoryObj
-                    ? (selectedBuyerCategoryObj.id && cat.id
-                      ? String(selectedBuyerCategoryObj.id) === String(cat.id)
-                      : String(selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code || '').trim().toLowerCase() ===
-                      String(optLabel || '').trim().toLowerCase())
-                    : String(profile.buyerType || '').trim().toLowerCase() ===
-                    String(optVal || '').trim().toLowerCase();
+                  const isOtherItem =
+                    String(cat.id || '').toUpperCase() === 'OTHER' ||
+                    String(optLabel || '').trim().toLowerCase() === 'other';
+                  const isSel = isOtherItem
+                    ? isOtherBuyerSelected
+                    : selectedBuyerCategoryObj
+                      ? (selectedBuyerCategoryObj.id && cat.id
+                        ? String(selectedBuyerCategoryObj.id) === String(cat.id)
+                        : String(selectedBuyerCategoryObj.name || selectedBuyerCategoryObj.code || '').trim().toLowerCase() ===
+                        String(optLabel || '').trim().toLowerCase())
+                      : String(profile.buyerType || '').trim().toLowerCase() ===
+                      String(optVal || '').trim().toLowerCase();
                   return (
                     <Pressable
                       key={cat.id || `${optLabel}_${idx}`}
-                      style={[s.option, isSel && { backgroundColor: '#ECFDF5', borderRadius: 10, paddingHorizontal: 10 }]}
+                      style={[
+                        s.option,
+                        isOtherItem && {
+                          backgroundColor: '#F2F9EC',
+                          borderTopWidth: 1,
+                          borderTopColor: '#B7DB9E',
+                          borderRadius: 10,
+                          paddingHorizontal: 10,
+                          marginTop: 6,
+                        },
+                        isSel && { backgroundColor: '#ECFDF5', borderRadius: 10, paddingHorizontal: 10 },
+                      ]}
                       onPress={() => {
                         edit('buyerType', optVal);
                         setSelectorSearch('');
                         setSelector(null);
                       }}
                     >
-                      <Text style={[s.value, isSel && { color: green, fontWeight: '700' }]}>
-                        {optLabel}
+                      <Text
+                        style={[
+                          s.value,
+                          isOtherItem && { color: green, fontWeight: '800' },
+                          isSel && { color: green, fontWeight: '700' },
+                        ]}
+                      >
+                        {isOtherItem ? '+ Other (Request New Classification)' : optLabel}
                       </Text>
                       {Boolean(cat.description) && (
                         <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
@@ -2336,6 +3584,55 @@ const s = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     color: '#174B35',
+  },
+  ruleHint: {
+    fontSize: 11.5,
+    color: '#6B7280',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  ruleHintValid: {
+    color: '#166534',
+  },
+  stage2Banner: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+    marginBottom: 4,
+    gap: 4,
+  },
+  stage2BannerTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#065F46',
+  },
+  stage2BannerText: {
+    fontSize: 12.5,
+    color: '#047857',
+    lineHeight: 18,
+  },
+  stage2InfoBanner: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+    marginBottom: 4,
+    gap: 4,
+  },
+  stage2InfoTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#1E293B',
+  },
+  stage2InfoText: {
+    fontSize: 12,
+    color: '#475569',
+    lineHeight: 17,
   },
   buyerProofHeading: { alignItems: 'flex-start', gap: 8 },
   radioRow: { flexDirection: 'row', gap: 20 },

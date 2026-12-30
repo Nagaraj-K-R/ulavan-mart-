@@ -448,15 +448,6 @@ export default function SellerDashboardView({
             Here&apos;s what&apos;s happening with your account today
           </Text>
         </View>
-        <TouchableOpacity
-          accessibilityRole="button"
-          style={[s.switchRoleBtn, { backgroundColor: '#11472C', borderColor: '#11472C', flexDirection: 'row', alignItems: 'center', gap: 6 }]}
-          onPress={() => onNavigate('addProduct')}
-          activeOpacity={0.85}
-        >
-          <Text style={{ color: '#D4F54A', fontWeight: '800', fontSize: 15 }}>+</Text>
-          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12.5 }}>Add Product</Text>
-        </TouchableOpacity>
       </View>
 
       {/* 4 Pastel KPI Metric Cards — matches Website DashboardMetricCards.js */}

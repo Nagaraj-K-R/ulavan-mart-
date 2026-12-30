@@ -31,7 +31,7 @@ function getPaymentAmountInr(p) {
   return raw;
 }
 
-const BUYER_TYPES = ['Individual', 'Business', 'Manufacturer', 'Reseller', 'Other'];
+const DEFAULT_FALLBACK_BUYER_TYPES = [];
 
 const TERMS_ITEMS = [
   {
@@ -130,6 +130,7 @@ const HELP_FAQS = [
 export default function BuyerAccountView({
   user,
   buyerProfile,
+  buyerCategories = [],
   planPrices = { buyerAnnual: 365, buyerTopup10: 2 },
   sellersUsedCount = 0,
   slotsLimit = 10,
@@ -191,6 +192,39 @@ export default function BuyerAccountView({
   }, [buyerProfile, user]);
 
   const displayName = buyerProfile?.businessName || user?.name || 'Buyer Account';
+  const liveBuyerTypes = React.useMemo(() => {
+    const out = [];
+    const seen = new Set();
+    const addType = (raw) => {
+      if (!raw) return;
+      if (Array.isArray(raw)) {
+        raw.forEach(addType);
+        return;
+      }
+      String(raw)
+        .split(',')
+        .forEach((part) => {
+          const val = String(part || '').trim();
+          const norm = val.toLowerCase();
+          if (!val || seen.has(norm)) return;
+          seen.add(norm);
+          out.push(val);
+        });
+    };
+    // Show ONLY the classification(s) this buyer actually registered/unlocked
+    const pCat = buyerProfile?.categoryDetails || {};
+    addType(buyerType);
+    addType(buyerProfile?.buyerType);
+    addType(buyerProfile?.buyerTypes);
+    addType(buyerProfile?.unlockedCategories);
+    addType(pCat.buyerCategoryName);
+    addType(pCat.buyerTypes);
+    addType(pCat.unlockedCategories);
+    addType(user?.buyerData?.buyerType);
+    addType(user?.buyerTypes);
+    addType(user?.unlockedCategories);
+    return out.length > 0 ? out : buyerType ? [buyerType] : ['Individual'];
+  }, [buyerProfile, buyerType, user]);
   const initials =
     displayName
       .trim()
@@ -327,26 +361,34 @@ export default function BuyerAccountView({
               />
 
               <Text style={styles.label}>Buyer classification</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.typeChipsRow}
-              >
-                {BUYER_TYPES.map((t) => {
-                  const on = buyerType === t;
-                  return (
-                    <TouchableOpacity
-                      key={t}
-                      style={[styles.typeChip, on && styles.typeChipOn]}
-                      onPress={() => setBuyerType(t)}
-                    >
-                      <Text style={[styles.typeChipText, on && styles.typeChipTextOn]}>
-                        {t}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+              {liveBuyerTypes.length <= 1 ? (
+                <TextInput
+                  style={[styles.input, styles.inputReadonly]}
+                  value={liveBuyerTypes[0] || buyerType}
+                  editable={false}
+                />
+              ) : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.typeChipsRow}
+                >
+                  {liveBuyerTypes.map((t) => {
+                    const on = buyerType === t;
+                    return (
+                      <TouchableOpacity
+                        key={t}
+                        style={[styles.typeChip, on && styles.typeChipOn]}
+                        onPress={() => setBuyerType(t)}
+                      >
+                        <Text style={[styles.typeChipText, on && styles.typeChipTextOn]}>
+                          {t}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
 
               <Text style={styles.label}>Email</Text>
               <TextInput
@@ -406,19 +448,28 @@ export default function BuyerAccountView({
 
               {buyerType !== 'Individual' && (
                 <>
-                  <Text style={styles.label}>GSTIN (business only)</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={styles.label}>GSTIN (business only)</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: gstin.length === 15 ? '#15803D' : '#6B7280' }}>
+                      {gstin.length}/15
+                    </Text>
+                  </View>
                   <TextInput
                     style={styles.input}
                     placeholder="33XXXXX0000X1Z5"
                     placeholderTextColor={BUYER_THEME.textMuted}
+                    autoCapitalize="characters"
+                    maxLength={15}
                     value={gstin}
-                    onChangeText={setGstin}
+                    onChangeText={(txt) =>
+                      setGstin(String(txt || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15))
+                    }
                   />
                 </>
               )}
 
               <Text style={styles.classificationHint}>
-                Your classification personalises recommendations. It does not restrict any category.
+                Only your registered / approved buyer classification is shown here.
               </Text>
 
               <TouchableOpacity
