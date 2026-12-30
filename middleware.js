@@ -30,22 +30,48 @@ export function middleware(request) {
   const hasAdminSession =
     hasAdminToken && request.cookies.get("ulavan_admin_session")?.value === "1";
 
+  const isRsc =
+    request.headers.get("rsc") === "1" ||
+    Boolean(request.headers.get("next-router-state-tree")) ||
+    Boolean(request.headers.get("next-router-prefetch"));
+  const secFetchMode = request.headers.get("sec-fetch-mode") || "";
+  const secFetchSite = request.headers.get("sec-fetch-site") || "";
+  const refererHeader = request.headers.get("referer") || "";
+  let isSameOriginReferer = false;
+  if (refererHeader) {
+    try {
+      isSameOriginReferer = new URL(refererHeader).origin === nextUrl.origin;
+    } catch {
+      isSameOriginReferer = false;
+    }
+  }
+  const rawActivePath = request.cookies.get("ulavan_active_path")?.value || "";
+  const activePath = rawActivePath ? decodeURIComponent(rawActivePath) : "";
+
+  const isDirectAddressBarNav =
+    !isRsc &&
+    (secFetchMode === "navigate" || secFetchMode === "") &&
+    !isSameOriginReferer &&
+    (secFetchSite === "none" || !refererHeader) &&
+    activePath !== pathname;
+
   // Protect Admin routes (except /admin/login)
   if (pathname.startsWith("/admin")) {
-    if (!pathname.startsWith("/admin/login") && !hasAdminSession) {
+    if (!pathname.startsWith("/admin/login") && (!hasAdminSession || isDirectAddressBarNav)) {
       return NextResponse.redirect(new URL("/admin/login", request.url));
     }
     return NextResponse.next();
   }
 
   // Protect Buyer, Seller, Onboarding & Get Started routes with HttpOnly token + session cookies
+  // and block direct URL-bar /<directory> access on both local and Vercel
   if (
     pathname.startsWith("/buyer") ||
     pathname.startsWith("/seller") ||
     pathname.startsWith("/onboarding") ||
     pathname.startsWith("/get-started")
   ) {
-    if (!hasUserSession) {
+    if (!hasUserSession || isDirectAddressBarNav) {
       return NextResponse.redirect(new URL("/login", request.url));
     }
 

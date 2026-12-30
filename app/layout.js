@@ -1,5 +1,6 @@
 import { Inter, Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+import RouteSyncCookie from "@/components/navigation/RouteSyncCookie";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -35,7 +36,10 @@ export default function RootLayout({ children }) {
       lang="en"
       className={`${inter.variable} ${plusJakartaSans.variable} ${spaceGrotesk.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+      <body className="min-h-full flex flex-col font-sans">
+        <RouteSyncCookie />
+        {children}
+      </body>
     </html>
   );
 }
