@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Plus, Trash2, Upload, Eye, EyeOff, Pencil, Film, Image as ImageIcon, CheckCircle2, ArrowUp, ArrowDown } from "lucide-react";
 
 const DEFAULT_FORM = {
@@ -11,6 +11,8 @@ const DEFAULT_FORM = {
   ctaCategory: "",
   textColor: "#FFFFFF",
   textAlign: "center",
+  bgFit: "auto",
+  bgPosition: "center",
   bgImageUrl: "",
   sideMediaUrl: "",
   sideMediaType: "image",
@@ -140,6 +142,24 @@ export default function HeroBannersTab({ onNotify }) {
     nextItems.splice(targetIdx, 0, moved);
     handleSaveSlideOrder(nextItems.map((it) => it.key));
   };
+
+  const previewFrameRef = useRef(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  const [bgMeta, setBgMeta] = useState({ url: "", ratio: null });
+  const bgNaturalRatio = bgMeta.url === form.bgImageUrl ? bgMeta.ratio : null;
+
+  useEffect(() => {
+    const el = previewFrameRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const updateScale = () => {
+      const w = el.clientWidth || 1280;
+      setPreviewScale(Math.min(1, w / 1280));
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const loadBanners = async () => {
     try {
@@ -321,6 +341,8 @@ export default function HeroBannersTab({ onNotify }) {
           ctaCategory: form.ctaCategory.trim(),
           textColor: form.textColor || "#FFFFFF",
           textAlign: form.textAlign || "center",
+          bgFit: form.bgFit || "auto",
+          bgPosition: form.bgPosition || "center",
           bgImageUrl: form.bgImageUrl.trim(),
           sideMediaUrl: form.sideMediaUrl.trim(),
           sideMediaType: form.sideMediaType || "image",
@@ -454,80 +476,210 @@ export default function HeroBannersTab({ onNotify }) {
           )}
         </div>
 
-        {/* Live Preview */}
-        <div
-          className="relative overflow-hidden rounded-2xl border border-gray-200 mb-5 min-h-[210px] flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6 px-4 sm:px-8 py-5"
-          style={{
-            background: form.bgImageUrl && !isVideoUrl(form.bgImageUrl)
-              ? `url("${form.bgImageUrl}") center/cover no-repeat`
-              : "linear-gradient(120deg, #9f0b0b 0%, #630505 100%)",
-          }}
-        >
-          {form.bgImageUrl && isVideoUrl(form.bgImageUrl) && (
-            <video
-              src={form.bgImageUrl}
-              autoPlay
-              loop
-              muted
-              playsInline
-              className="absolute inset-0 w-full h-full object-cover z-0"
-            />
-          )}
-          <div
-            className={`relative z-10 w-full sm:flex-1 flex flex-col justify-center px-1 sm:px-2 ${
-              form.textAlign === "left"
-                ? "text-left items-start"
-                : form.textAlign === "right"
-                ? "text-right items-end"
-                : "text-center items-center"
-            }`}
-          >
-            <div
-              className="text-xl sm:text-3xl font-black tracking-tight drop-shadow-sm break-words"
-              style={{ color: form.textColor || "#FFFFFF" }}
-            >
-              {form.title || "MERRY CHRISTMAS"}
-            </div>
-            <div
-              className="text-xs sm:text-sm mt-1.5 opacity-95 font-medium drop-shadow-xs"
-              style={{ color: form.textColor || "#FFFFFF" }}
-            >
-              {form.subtitle || "winter harvest from 85+ Verified FPOs"}
-            </div>
-            <button
-              type="button"
-              className="mt-3.5 sm:mt-4 px-4 sm:px-5 py-2 rounded-xl bg-white text-gray-900 text-xs font-bold shadow-sm"
-            >
-              {form.ctaText || "Christmas Store →"}
-            </button>
-          </div>
+        {/* Live Preview — 1:1 WYSIWYG match with Buyer Home Hero Banner (height: 350px) */}
+        {(() => {
+          const rawTitle = String(form.title || "HAPPY PONGAL").trim();
+          const titleParts = rawTitle ? rawTitle.split(/\s+/) : [];
+          const titleTop = titleParts.length > 1 ? titleParts[0] : "";
+          const titleAccent = titleParts.length > 1 ? titleParts.slice(1).join(" ") : rawTitle;
+          const ctaLabel = String(form.ctaText || "Explore Store").trim();
+          const ctaDisplay = ctaLabel.includes("→") ? ctaLabel : `${ctaLabel} →`;
+          const alignClass =
+            form.textAlign === "left"
+              ? "text-left items-start"
+              : form.textAlign === "right"
+              ? "text-right items-end"
+              : "text-center items-center";
+          const safeBgUrl = String(form.bgImageUrl || "").replace(/"/g, "%22");
+          const maskStyle =
+            "radial-gradient(ellipse 72% 74% at 50% 50%, #000000 58%, transparent 100%)";
+          const bgFitMode = form.bgFit || "auto";
+          const bgPos = form.bgPosition || "center";
+          const resolvedBgObjectFit =
+            bgFitMode === "contain"
+              ? "contain"
+              : bgFitMode === "cover"
+              ? "cover"
+              : bgNaturalRatio !== null && bgNaturalRatio < 2.2
+              ? "contain"
+              : "cover";
+          const showBlurredBackdrop = Boolean(
+            safeBgUrl && !isVideoUrl(safeBgUrl) && resolvedBgObjectFit === "contain"
+          );
 
-          {form.sideMediaUrl ? (
-            <div className="relative z-10 w-full sm:w-[180px] md:w-[230px] h-[140px] sm:h-[160px] rounded-xl overflow-hidden bg-white/10 backdrop-blur-xs flex items-center justify-center shrink-0">
-              {form.sideMediaType === "video" ? (
-                <video
-                  src={form.sideMediaUrl}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <img
-                  src={form.sideMediaUrl}
-                  alt="Side media preview"
-                  className="w-full h-full object-cover"
-                />
-              )}
+          return (
+            <div ref={previewFrameRef} className="w-full mb-5 overflow-hidden rounded-[20px]">
+              <div
+                style={{
+                  width: "100%",
+                  height: `${Math.round(350 * previewScale)}px`,
+                  overflow: "hidden",
+                  position: "relative",
+                  borderRadius: "20px",
+                }}
+              >
+                <div
+                  className="relative overflow-hidden rounded-[20px] border border-[#E2EBE0] shadow-[0_8px_28px_rgba(17,71,44,0.08)] flex flex-row items-center justify-between gap-6"
+                  style={{
+                    width: "1280px",
+                    height: "350px",
+                    padding: "28px 54px",
+                    transform: `scale(${previewScale})`,
+                    transformOrigin: "top left",
+                    background: "linear-gradient(120deg, #1a4d2b 0%, #0f2e19 100%)",
+                  }}
+                >
+                  {safeBgUrl && isVideoUrl(safeBgUrl) && (
+                    <video
+                      src={safeBgUrl}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
+                    />
+                  )}
+
+                  {safeBgUrl && !isVideoUrl(safeBgUrl) && (
+                    <>
+                      {showBlurredBackdrop && (
+                        <img
+                          src={safeBgUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 w-full h-full object-cover pointer-events-none z-0"
+                          style={{
+                            filter: "blur(20px) brightness(0.75)",
+                            transform: "scale(1.14)",
+                          }}
+                        />
+                      )}
+                      <img
+                        src={safeBgUrl}
+                        alt=""
+                        aria-hidden="true"
+                        onLoad={(e) => {
+                          const imgEl = e.currentTarget;
+                          if (imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+                            setBgMeta({
+                              url: form.bgImageUrl,
+                              ratio: imgEl.naturalWidth / imgEl.naturalHeight,
+                            });
+                          }
+                        }}
+                        className="absolute inset-0 w-full h-full pointer-events-none z-0"
+                        style={{
+                          objectFit: resolvedBgObjectFit,
+                          objectPosition: bgPos,
+                        }}
+                      />
+                    </>
+                  )}
+
+                  <div
+                    className={`relative z-10 flex-1 min-w-0 max-w-[60%] ml-[72px] flex flex-col justify-center ${alignClass}`}
+                    style={{ textShadow: "0 2px 12px rgba(0, 0, 0, 0.38)" }}
+                  >
+                    <div
+                      className="inline-flex items-center gap-1.5 px-4 py-[5px] rounded-full text-white text-[13px] font-extrabold tracking-[0.02em] mb-3 whitespace-nowrap"
+                      style={{
+                        border: "1.5px solid #FCD34D",
+                        background: "rgba(15, 10, 10, 0.28)",
+                      }}
+                    >
+                      ★ Celebration Offer ★
+                    </div>
+
+                    <h2
+                      className="flex flex-col gap-0.5 font-black leading-[1.04] tracking-[-0.02em] m-0 mb-[10px]"
+                      style={{ color: form.textColor || "#FFFFFF" }}
+                    >
+                      {titleTop ? (
+                        <span
+                          style={{
+                            fontSize: "32px",
+                            color: form.textColor || "#FFFFFF",
+                          }}
+                        >
+                          {titleTop}
+                        </span>
+                      ) : null}
+                      <span
+                        style={{
+                          fontSize: "46px",
+                          color: "#FCD34D",
+                        }}
+                      >
+                        {titleAccent}
+                      </span>
+                    </h2>
+
+                    <p
+                      className="text-[15px] leading-[1.45] max-w-[440px] m-0 mb-[18px] opacity-95 font-medium"
+                      style={{ color: form.textColor || "#FFFFFF" }}
+                    >
+                      {form.subtitle || "Wishing You a Prosperous and Joyfull Pongal"}
+                    </p>
+
+                    <button
+                      type="button"
+                      className="px-7 py-3 rounded-full bg-white text-[#174B35] text-[14.5px] font-extrabold shadow-[0_6px_18px_rgba(0,0,0,0.22)]"
+                    >
+                      {ctaDisplay}
+                    </button>
+                  </div>
+
+                  {form.sideMediaUrl ? (
+                    <div className="relative z-10 w-[480px] max-w-[48%] h-[350px] shrink-0 overflow-visible bg-transparent flex items-center justify-center">
+                      {form.sideMediaType === "video" || isVideoUrl(form.sideMediaUrl) ? (
+                        <video
+                          src={form.sideMediaUrl}
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          className="w-full h-full object-contain bg-transparent"
+                          style={{
+                            WebkitMaskImage: maskStyle,
+                            maskImage: maskStyle,
+                            filter: "drop-shadow(0 12px 24px rgba(0, 0, 0, 0.28))",
+                          }}
+                        />
+                      ) : (
+                        <img
+                          src={form.sideMediaUrl}
+                          alt="Side media preview"
+                          className="w-full h-full object-contain bg-transparent"
+                          style={{
+                            WebkitMaskImage: maskStyle,
+                            maskImage: maskStyle,
+                            filter: "drop-shadow(0 12px 24px rgba(0, 0, 0, 0.28))",
+                          }}
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <div className="relative z-10 w-[340px] max-w-[40%] h-[260px] rounded-xl border-2 border-dashed border-white/40 flex flex-col items-center justify-center text-white/80 text-xs text-center p-3 shrink-0">
+                      <Film className="w-6 h-6 mb-1" />
+                      Side Image / GIF / Video Preview
+                    </div>
+                  )}
+
+                  {/* Carousel Arrow Hints (matches Buyer Home) */}
+                  <div className="flex pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 text-[#174B35] items-center justify-center text-xl font-bold shadow">
+                    ‹
+                  </div>
+                  <div className="flex pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 text-[#174B35] items-center justify-center text-xl font-bold shadow">
+                    ›
+                  </div>
+                </div>
+              </div>
+              <div className="text-[11px] text-gray-500 mt-1.5 text-right">
+                Scaled live preview · Exact Buyer Home ratio (1280 × 350)
+              </div>
             </div>
-          ) : (
-            <div className="relative z-10 w-full sm:w-[180px] h-[120px] sm:h-[150px] rounded-xl border-2 border-dashed border-white/40 flex flex-col items-center justify-center text-white/80 text-xs text-center p-3 shrink-0">
-              <Film className="w-6 h-6 mb-1" />
-              Side Image / GIF / Video Preview
-            </div>
-          )}
-        </div>
+          );
+        })()}
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -656,6 +808,50 @@ export default function HeroBannersTab({ onNotify }) {
               placeholder="Or paste Background Image / GIF / Video URL"
               className="w-full px-3 py-1.5 rounded-lg border border-gray-300 text-xs bg-white"
             />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] font-bold text-gray-600 mr-1">Fit:</span>
+                {[
+                  { key: "auto", label: "Auto Fit" },
+                  { key: "cover", label: "Full-Bleed" },
+                  { key: "contain", label: "Fit Whole" },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setForm({ ...form, bgFit: opt.key })}
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${
+                      (form.bgFit || "auto") === opt.key
+                        ? "bg-[#174B35] text-white border-[#174B35]"
+                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] font-bold text-gray-600 mr-1">Focus:</span>
+                {[
+                  { key: "top", label: "Top" },
+                  { key: "center", label: "Center" },
+                  { key: "bottom", label: "Bottom" },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setForm({ ...form, bgPosition: opt.key })}
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${
+                      (form.bgPosition || "center") === opt.key
+                        ? "bg-[#174B35] text-white border-[#174B35]"
+                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Right Side Media (Image / GIF / Video) */}
@@ -1003,6 +1199,8 @@ export default function HeroBannersTab({ onNotify }) {
                             ...DEFAULT_FORM,
                             ...b,
                             textAlign: b.textAlign || "center",
+                            bgFit: b.bgFit || "auto",
+                            bgPosition: b.bgPosition || "center",
                           });
                           if (typeof window !== "undefined") {
                             window.scrollTo({ top: 0, behavior: "smooth" });

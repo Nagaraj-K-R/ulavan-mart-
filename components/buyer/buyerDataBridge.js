@@ -1,7 +1,12 @@
 "use client";
 
 import { fetchActiveCategories } from "@/services/categoryApi";
-import { logoutSession, syncAuthCookies, getSessionUserSnapshot } from "@/services/sessionAuth";
+import {
+  logoutSession,
+  setActivePortal,
+  syncAuthCookies,
+  getSessionUserSnapshot,
+} from "@/services/sessionAuth";
 import {
   fetchMarketplaceProducts,
   fetchMarketplaceProductById,
@@ -276,17 +281,24 @@ export function createBuyerBackendBridge(navigate) {
   const openSellerPortal = async () => {
     if (typeof window !== "undefined") {
       let target = "/onboarding?role=seller&step=1";
+      let isActiveSeller = false;
       try {
         const res = await fetchCurrentUserProfile().catch(() => null);
         if (res?.success && res.user && res.user.sellerPaid && res.user.sellerApproved) {
-          syncAuthCookies({ role: "seller" });
-          target = "/seller/home";
+          isActiveSeller = true;
         } else {
           const u = getSessionUserSnapshot();
-          if (u?.sellerPaid && u?.sellerApproved) target = "/seller/home";
+          if (u?.sellerPaid && u?.sellerApproved) isActiveSeller = true;
         }
       } catch {
         // default onboarding
+      }
+      if (isActiveSeller) {
+        syncAuthCookies({ role: "seller" });
+        await setActivePortal("seller");
+        target = "/seller/dashboard";
+      } else {
+        await setActivePortal("seller", { preview: true });
       }
       if (typeof navigate === "function") {
         navigate(target);

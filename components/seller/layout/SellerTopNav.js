@@ -4,7 +4,12 @@ import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { getSessionUserSnapshot, logoutSession, syncAuthCookies } from "@/services/sessionAuth";
+import {
+  getSessionUserSnapshot,
+  logoutSession,
+  setActivePortal,
+  syncAuthCookies,
+} from "@/services/sessionAuth";
 import {
   LayoutDashboard,
   Package,
@@ -72,6 +77,9 @@ export default function SellerTopNav({
     }
     if (isBuyerReady) {
       syncAuthCookies({ role: "buyer" });
+      await setActivePortal("buyer");
+    } else {
+      await setActivePortal("buyer", { preview: true });
     }
     setProfileOpen(false);
     router.push(isBuyerReady ? "/buyer" : "/onboarding?role=buyer&step=1");

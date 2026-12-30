@@ -2,7 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { logoutSession, setSessionUser } from "@/services/sessionAuth";
+import {
+  getSellerVerificationState,
+  logoutSession,
+  setActivePortal,
+  setSessionUser,
+} from "@/services/sessionAuth";
 import { getTabHeaders } from "@/services/tabSession";
 
 export default function BuyerAuthGuard({ children }) {
@@ -33,9 +38,21 @@ export default function BuyerAuthGuard({ children }) {
           const u = json?.data || json?.user || json || null;
           if (u && typeof u === "object") {
             setSessionUser(u);
-            if (!u.buyerPaid && typeof window !== "undefined" && window.location.pathname !== "/buyer/explore") {
-              router.replace("/buyer/explore");
-              return;
+            const path = typeof window !== "undefined" ? window.location.pathname : "";
+            const sellerState = getSellerVerificationState(u);
+
+            // If user is NOT a paid buyer, block direct access to /buyer routes
+            if (!u.buyerPaid) {
+              if (sellerState.isActiveSeller && path !== "/buyer/explore") {
+                await setActivePortal("seller");
+                router.replace("/seller/dashboard");
+                return;
+              }
+              if (path !== "/buyer/explore") {
+                await setActivePortal("buyer", { preview: true });
+                router.replace("/buyer/explore");
+                return;
+              }
             }
           }
         }

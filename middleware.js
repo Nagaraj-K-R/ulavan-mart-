@@ -48,6 +48,35 @@ export function middleware(request) {
     if (!hasUserSession) {
       return NextResponse.redirect(new URL("/login", request.url));
     }
+
+    // Strict active-portal URL lock: prevent manually typing /buyer while on Seller side (and vice-versa)
+    const rawRoleCookie = request.cookies.get("ulavan_role")?.value || "";
+    const activePortal = decodeURIComponent(rawRoleCookie).trim().toLowerCase();
+
+    if (pathname.startsWith("/buyer")) {
+      if (activePortal === "seller") {
+        return NextResponse.redirect(new URL("/seller/dashboard", request.url));
+      }
+      if (activePortal === "seller_home") {
+        return NextResponse.redirect(new URL("/seller/home", request.url));
+      }
+      if (activePortal === "buyer_explore" && pathname !== "/buyer/explore") {
+        return NextResponse.redirect(new URL("/buyer/explore", request.url));
+      }
+    }
+
+    if (pathname.startsWith("/seller")) {
+      if (activePortal === "buyer") {
+        return NextResponse.redirect(new URL("/buyer", request.url));
+      }
+      if (activePortal === "buyer_explore") {
+        return NextResponse.redirect(new URL("/buyer/explore", request.url));
+      }
+      if (activePortal === "seller_home" && pathname !== "/seller/home" && pathname !== "/seller") {
+        return NextResponse.redirect(new URL("/seller/home", request.url));
+      }
+    }
+
     return NextResponse.next();
   }
 

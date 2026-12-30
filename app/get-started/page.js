@@ -9,6 +9,7 @@ import {
   getSellerVerificationState,
   setSessionUser,
   updateSessionUser,
+  setActivePortal,
   syncAuthCookies,
   logoutSession,
 } from "@/services/sessionAuth";
@@ -127,8 +128,8 @@ export default function GetStartedPage() {
   const isBuyerPaymentPending =
     !isBuyerOnboarded && Boolean(activeUser?.hasBuyerDraft || activeUser?.buyerOnboarded);
 
-  // 4. Role Selection Redirection Handler
-  const handleSelectRole = (role, forceEdit = false) => {
+  // 4. Role Selection Redirection Handler (sets server-verified HttpOnly active-portal lock cookie)
+  const handleSelectRole = async (role, forceEdit = false) => {
     try {
       const roleCapitalized = role === "buyer" ? "Buyer" : "Seller";
       const updatedUser = updateSessionUser((existing) => ({
@@ -140,10 +141,13 @@ export default function GetStartedPage() {
 
       if (role === "seller") {
         if (forceEdit) {
+          await setActivePortal("seller", { preview: true });
           router.push("/onboarding?role=seller&step=1");
         } else if (isSellerActive) {
+          await setActivePortal("seller");
           router.push("/seller/dashboard");
         } else {
+          await setActivePortal("seller", { preview: true });
           router.push("/seller/home");
         }
         return;
@@ -151,14 +155,17 @@ export default function GetStartedPage() {
 
       if (role === "buyer") {
         if (isBuyerOnboarded && !forceEdit) {
+          await setActivePortal("buyer");
           router.push("/buyer");
         } else if (forceEdit) {
+          await setActivePortal("buyer", { preview: true });
           router.push(
             isBuyerPaymentPending
               ? "/onboarding?role=buyer&step=4"
               : "/onboarding?role=buyer&step=1"
           );
         } else {
+          await setActivePortal("buyer", { preview: true });
           router.push("/buyer/explore");
         }
         return;

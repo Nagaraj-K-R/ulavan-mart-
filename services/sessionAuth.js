@@ -153,6 +153,26 @@ export function clearSessionUser() {
  */
 export function syncAuthCookies() {}
 
+/**
+ * Updates the HttpOnly `ulavan_role` active-portal lock cookie via the server.
+ * Prevents direct URL bar jumping between /buyer and /seller portals.
+ */
+export async function setActivePortal(portal, { preview = false } = {}) {
+  if (typeof window === "undefined") return { success: false };
+  try {
+    const res = await fetch("/api/session/portal", {
+      method: "POST",
+      headers: getTabHeaders({ "Content-Type": "application/json" }),
+      credentials: "same-origin",
+      body: JSON.stringify({ portal, preview }),
+    });
+    const json = await res.json().catch(() => ({ success: false }));
+    return { success: Boolean(res.ok && json?.success), portal: json?.portal || "" };
+  } catch {
+    return { success: false };
+  }
+}
+
 export function clearAuthCookies() {}
 
 export async function hydrateSessionUser({ force = false } = {}) {

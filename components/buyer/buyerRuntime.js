@@ -2508,14 +2508,32 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
           '</div>';
         var extraBanners = Array.isArray(window.__LIVE_HERO_BANNERS__) ? window.__LIVE_HERO_BANNERS__ : [];
         var allKeys = ["default:1", "default:2", "default:3"];
+        window.__onHeroBgSmartLoad = function (imgEl, fitMode) {
+          if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
+          var ratio = imgEl.naturalWidth / imgEl.naturalHeight;
+          var useContain = fitMode === "contain" || (fitMode === "auto" && ratio < 2.2);
+          imgEl.style.objectFit = useContain ? "contain" : "cover";
+          var blurEl = imgEl.previousElementSibling;
+          if (blurEl && blurEl.classList && blurEl.classList.contains("hero-bg-blur")) {
+            blurEl.style.display = useContain ? "block" : "none";
+          }
+        };
         extraBanners.forEach(function (b) {
           var isBgVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(String(b.bgImageUrl || ""));
-          var bgStyle = b.bgImageUrl && !isBgVideo
-            ? 'background-image:url(\'' + esc(b.bgImageUrl) + '\');background-size:cover;background-position:center;'
-            : 'background:linear-gradient(120deg,#1a4d2b 0%,#0f2e19 100%);';
-          var bgVideoHtml = isBgVideo
-            ? '<video class="hero-bg-video" src="' + esc(b.bgImageUrl) + '" autoplay loop muted playsinline></video>'
-            : '';
+          var safeBg = esc(window.safeUrl ? window.safeUrl(b.bgImageUrl) : b.bgImageUrl);
+          var bgFitMode = (b.bgFit === "cover" || b.bgFit === "contain") ? b.bgFit : "auto";
+          var bgPos = (b.bgPosition === "top" || b.bgPosition === "bottom") ? b.bgPosition : "center";
+          var bgStyle = 'background:linear-gradient(120deg,#1a4d2b 0%,#0f2e19 100%);';
+          var bgVideoHtml = "";
+          if (safeBg && isBgVideo) {
+            bgVideoHtml = '<video class="hero-bg-video" src="' + safeBg + '" autoplay loop muted playsinline></video>';
+          } else if (safeBg) {
+            var initFit = bgFitMode === "contain" ? "contain" : "cover";
+            var initBlurDisp = bgFitMode === "contain" ? "block" : "none";
+            bgVideoHtml =
+              '<img class="hero-bg-blur" src="' + safeBg + '" alt="" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(20px) brightness(0.75);transform:scale(1.14);z-index:0;pointer-events:none;display:' + initBlurDisp + '" />' +
+              '<img class="hero-bg-fit" src="' + safeBg + '" alt="" aria-hidden="true" onload="window.__onHeroBgSmartLoad(this,\'' + bgFitMode + '\')" style="position:absolute;inset:0;width:100%;height:100%;object-fit:' + initFit + ';object-position:' + bgPos + ';z-index:0;pointer-events:none" />';
+          }
           var txtCol = esc(b.textColor || "#FFFFFF");
           var catArg = String(b.ctaCategory || "").replace(/'/g, "\\'");
           var btnClick = catArg

@@ -19,7 +19,7 @@ import {
   reconcileRazorpayPayments,
   fetchCurrentUserProfile,
 } from "@/services/paymentApi";
-import { setSessionUser, logoutSession } from "@/services/sessionAuth";
+import { setActivePortal, setSessionUser, logoutSession } from "@/services/sessionAuth";
 
 /**
  * Clean & Modular PaymentView Component
@@ -261,13 +261,16 @@ export default function PaymentView({
           }
         }
 
+        await setActivePortal(isBuyer ? "buyer" : "seller").catch(() => {});
+
         if (onPaymentSuccess) {
           onPaymentSuccess(resultPayload);
         }
       },
       onFailure: (err) => {
         if (err?.code === "MEMBERSHIP_ALREADY_ACTIVE") {
-          setTimeout(() => {
+          setTimeout(async () => {
+            if (isBuyer) await setActivePortal("buyer").catch(() => {});
             router.push(isBuyer ? "/buyer" : "/get-started");
           }, 1800);
         }

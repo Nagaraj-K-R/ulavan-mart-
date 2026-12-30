@@ -9,6 +9,7 @@ import {
   useSessionUser,
   getSellerVerificationState,
   updateSessionUser,
+  setActivePortal,
   logoutSession,
 } from "@/services/sessionAuth";
 import { getDynamicSellerProfile } from "@/services/sellerApi";
@@ -22,6 +23,7 @@ function SellerLayoutShell({ children }) {
   const profile = getDynamicSellerProfile(sessionUser);
 
   const [liveUser, setLiveUser] = useState(null);
+  const [portalVerified, setPortalVerified] = useState(false);
   const [enquiryCount, setEnquiryCount] = useState(0);
   const [notificationCount, setNotificationCount] = useState(0);
 
@@ -112,11 +114,27 @@ function SellerLayoutShell({ children }) {
             : {}),
         }));
         setLiveUser(updated);
+
+        // Enforce live Seller portal access guard: block Buyers/unpaid users from typing /seller/dashboard etc.
+        const sellerCheck = getSellerVerificationState(updated);
+        if (!isSellerHome && !sellerCheck.isActiveSeller) {
+          if (updated?.buyerPaid) {
+            await setActivePortal("buyer");
+            router.replace("/buyer");
+          } else {
+            await setActivePortal("seller", { preview: true });
+            router.replace("/seller/home");
+          }
+          return;
+        }
+        setPortalVerified(true);
+        return;
       }
+      setPortalVerified(true);
     } catch {
-      // ignore
+      setPortalVerified(true);
     }
-  }, [router]);
+  }, [router, isSellerHome]);
 
   useEffect(() => {
     let active = true;
@@ -144,6 +162,17 @@ function SellerLayoutShell({ children }) {
       <div className="seller-portal-root min-h-screen text-[#152B1E] flex flex-col overflow-x-clip bg-[#fbfaef]">
         <SellerPreOnboardNav verification={verification} />
         <main className="flex-1 w-full min-w-0">{children}</main>
+      </div>
+    );
+  }
+
+  if (!isSellerHome && !portalVerified) {
+    return (
+      <div className="fixed inset-0 z-[9999] bg-[#F4FCEB] flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-sm border border-[#D5E8C8]">
+          <div className="w-10 h-10 border-4 border-[#174B35] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-sm font-bold text-[#0B3C26]">Checking seller access...</p>
+        </div>
       </div>
     );
   }
