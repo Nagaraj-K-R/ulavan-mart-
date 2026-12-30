@@ -898,7 +898,7 @@ export function useSellerProfileState() {
     }));
   };
 
-  const persistUpdates = async (mode = "profile") => {
+  const persistUpdates = async (mode = "profile", overrideProfile = null) => {
     setSaveError("");
     setSaveNotice("");
 
@@ -931,7 +931,7 @@ export function useSellerProfileState() {
 
     setIsSaving(true);
     try {
-      const payload = buildProfileSavePayload(profile, mode);
+      const payload = buildProfileSavePayload(overrideProfile || profile, mode);
 
       const res = await updateSellerProfile(payload).catch(() => ({
         success: false,
