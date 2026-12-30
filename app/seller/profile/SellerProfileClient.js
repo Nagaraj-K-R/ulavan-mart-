@@ -107,7 +107,7 @@ function SellerProfileContent() {
             </div>
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-extrabold text-[#0B3C26] truncate">
+                <h2 className="text-base sm:text-lg font-extrabold text-[#0B3C26] leading-snug break-words">
                   {displayName}
                 </h2>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E6F4DE] border border-[#B7DB9E] text-[11px] font-bold text-[#1B5E3A] capitalize">
@@ -117,9 +117,9 @@ function SellerProfileContent() {
               </div>
 
               {profile.email && (
-                <div className="flex items-center gap-1.5 text-xs text-[#4B5E52] truncate">
+                <div className="flex items-center gap-1.5 text-xs text-[#4B5E52] break-all">
                   <Mail className="w-3.5 h-3.5 text-[#586B5E] shrink-0" />
-                  <span className="truncate">{profile.email}</span>
+                  <span>{profile.email}</span>
                 </div>
               )}
 

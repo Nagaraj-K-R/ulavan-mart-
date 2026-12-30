@@ -135,7 +135,7 @@ export default function SellerDashboardClient() {
       {/* Greeting Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#0B3C26] truncate">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#0B3C26] leading-tight break-words">
             Hello, {formatTitleCase(profile.businessName || "Seller")}
           </h1>
           <p className="text-xs sm:text-sm text-[#4E6D45] mt-0.5">

@@ -55,36 +55,47 @@ export default function DashboardMetricCards({ metrics }) {
   ];
 
   return (
-    <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       {cards.map((card) => {
         const Icon = card.icon;
         return (
           <Link
             key={card.title}
             href={card.href}
-            className={`min-w-0 rounded-2xl p-4 sm:p-5 border shadow-[0_4px_18px_rgba(17,71,44,0.04)] hover:shadow-[0_10px_26px_rgba(17,71,44,0.09)] hover:-translate-y-0.5 flex items-center justify-between gap-3 transition-all cursor-pointer group ${card.cardClass}`}
+            className={`min-w-0 rounded-2xl p-3.5 sm:p-5 border shadow-[0_4px_18px_rgba(17,71,44,0.04)] hover:shadow-[0_10px_26px_rgba(17,71,44,0.09)] hover:-translate-y-0.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-3 transition-all cursor-pointer group ${card.cardClass}`}
           >
+            <div className="flex items-center justify-between lg:hidden w-full">
+              <span
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ring-2 ring-white/80 transition-transform group-hover:scale-105 ${card.iconClass}`}
+              >
+                <Icon className="w-4 h-4 stroke-[2.4]" aria-hidden="true" />
+              </span>
+              <span className="w-6 h-6 rounded-full bg-white/90 border border-black/5 shadow-2xs flex items-center justify-center shrink-0 text-[#4E6D45] group-hover:text-[#0B3C26] transition-all">
+                <ArrowRight className="w-3 h-3" />
+              </span>
+            </div>
+
             <div className="flex items-start gap-3.5 min-w-0">
               <span
-                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ring-4 ring-white/80 transition-transform group-hover:scale-105 ${card.iconClass}`}
+                className={`hidden lg:flex w-11 h-11 rounded-full items-center justify-center shrink-0 ring-4 ring-white/80 transition-transform group-hover:scale-105 ${card.iconClass}`}
               >
                 <Icon className="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
               </span>
 
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#4E6D45] truncate">
+                <div className="text-xs font-semibold text-[#4E6D45] leading-snug">
                   {card.title}
                 </div>
                 <div className="font-space text-2xl sm:text-[28px] font-bold tracking-tight text-[#0B3C26] leading-tight mt-0.5">
                   {card.value}
                 </div>
-                <div className={`text-[11px] font-semibold truncate mt-0.5 ${card.subClass}`}>
+                <div className={`text-[11px] font-semibold leading-snug mt-0.5 ${card.subClass}`}>
                   {card.subtext}
                 </div>
               </div>
             </div>
 
-            <span className="w-7 h-7 rounded-full bg-white/90 border border-black/5 shadow-2xs flex items-center justify-center shrink-0 text-[#4E6D45] group-hover:text-[#0B3C26] group-hover:translate-x-0.5 transition-all">
+            <span className="hidden lg:flex w-7 h-7 rounded-full bg-white/90 border border-black/5 shadow-2xs items-center justify-center shrink-0 text-[#4E6D45] group-hover:text-[#0B3C26] group-hover:translate-x-0.5 transition-all">
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </Link>

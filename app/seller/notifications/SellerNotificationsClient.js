@@ -108,7 +108,7 @@ export default function NotificationsPage() {
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#EEF5EA]">
+        <div className="flex items-center gap-2 pt-3 border-t border-[#EEF5EA] overflow-x-auto no-scrollbar sm:flex-wrap">
           {[
             { label: "All", key: "All" },
             { label: `Unread (${unreadCount})`, key: "Unread" },
@@ -121,7 +121,7 @@ export default function NotificationsPage() {
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 activeTab === tab.key
                   ? "bg-[#11472C] text-white shadow-xs"
                   : "bg-[#F4FAF0] text-[#3C5840] hover:text-[#11472C] hover:bg-[#E6F4DE]"

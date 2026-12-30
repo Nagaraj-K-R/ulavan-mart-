@@ -82,7 +82,7 @@ export default function ProductStatusGrid({ products = [] }) {
 
                 <div className="px-2.5 pb-2.5 pt-1 flex items-center justify-between gap-1.5 min-w-0">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#0B3C26] truncate">
+                    <div className="text-xs font-bold text-[#0B3C26] leading-snug break-words">
                       {formatTitleCase(p.name)}
                     </div>
                     <div className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#586B5E] mt-0.5">

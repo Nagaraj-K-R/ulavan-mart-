@@ -275,13 +275,14 @@ export default function SellerTopNav({
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation with Center Prominent Add Product FAB */}
+      {/* Mobile Bottom Navigation with Centered Add Product Action */}
       <nav
         aria-label="Mobile Seller Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#D5E8C8] shadow-[0_-6px_24px_rgba(17,71,44,0.08)] flex items-center justify-around px-1.5 py-1.5"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#D5E8C8] shadow-[0_-6px_24px_rgba(17,71,44,0.08)] grid grid-cols-5 items-center px-1 py-1.5"
       >
         {[
           { name: "Dashboard", href: "/seller/dashboard", icon: LayoutDashboard },
+          { name: "Products", href: "/seller/products", icon: Package },
         ].map((item) => {
           const Icon = item.icon;
           const active = isNavActive(item.href);
@@ -289,7 +290,7 @@ export default function SellerTopNav({
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex flex-col items-center gap-0.5 text-[10.5px] font-bold px-2 py-1 rounded-xl transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold py-1 rounded-xl transition-colors ${
                 active ? "text-[#11472C]" : "text-[#586B5E]"
               }`}
             >
@@ -302,17 +303,23 @@ export default function SellerTopNav({
         <Link
           href="/seller/products/add"
           aria-label="Add Product"
-          className="flex flex-col items-center -mt-4"
+          className="flex flex-col items-center justify-center gap-0.5 py-0.5"
         >
-          <span className="w-11 h-11 rounded-full bg-gradient-to-br from-[#11472C] to-[#2D7A3A] text-[#D4F54A] border-4 border-white shadow-[0_6px_18px_rgba(17,71,44,0.3)] flex items-center justify-center">
-            <Plus className="w-5 h-5 stroke-[2.8]" />
+          <span
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shadow-xs transition-transform active:scale-95 ${
+              isNavActive("/seller/products/add")
+                ? "bg-[#11472C] text-[#D4F54A] ring-2 ring-[#68B82B]/40"
+                : "bg-gradient-to-br from-[#11472C] to-[#1E6B38] text-[#D4F54A]"
+            }`}
+          >
+            <Plus className="w-4 h-4 stroke-[2.6]" />
           </span>
-          <span className="text-[10px] font-extrabold text-[#11472C] mt-0.5">Add</span>
+          <span className="text-[10px] font-extrabold text-[#11472C]">Add</span>
         </Link>
 
         {[
-          { name: "Products", href: "/seller/products", icon: Package },
           { name: "Enquiries", href: "/seller/enquiries", icon: Mail, badge: enquiryCount },
+          { name: "Profile", href: "/seller/profile", icon: User },
         ].map((item) => {
           const Icon = item.icon;
           const active = isNavActive(item.href);
@@ -320,14 +327,14 @@ export default function SellerTopNav({
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex flex-col items-center gap-0.5 text-[10.5px] font-bold px-2 py-1 rounded-xl transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold py-1 rounded-xl transition-colors ${
                 active ? "text-[#11472C]" : "text-[#586B5E]"
               }`}
             >
               <Icon className={`w-5 h-5 ${active ? "stroke-[2.4]" : "stroke-[1.9]"}`} />
               <span>{item.name}</span>
               {item.badge > 0 && (
-                <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#68B82B] text-white text-[9px] font-extrabold flex items-center justify-center">
+                <span className="absolute top-0 right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#68B82B] text-white text-[9px] font-extrabold flex items-center justify-center">
                   {item.badge > 99 ? "99+" : item.badge}
                 </span>
               )}

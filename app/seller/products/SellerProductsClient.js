@@ -204,43 +204,43 @@ export default function MyProductsPage() {
       </div>
 
       {/* 4-Card Summary Strip (harmonized with soft mint/green background) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-4 flex items-center gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
-          <span className="w-11 h-11 rounded-2xl bg-[#E6F4DE] border border-[#C8E3B8] text-[#11472C] flex items-center justify-center shrink-0">
-            <Package className="w-5 h-5" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
+          <span className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-[#E6F4DE] border border-[#C8E3B8] text-[#11472C] flex items-center justify-center shrink-0">
+            <Package className="w-4 h-4 sm:w-5 sm:h-5" />
           </span>
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-[#4B5E52] truncate">Total Products</div>
+            <div className="text-xs font-semibold text-[#4B5E52] leading-snug">Total Products</div>
             <div className="text-2xl font-extrabold tabular-nums text-[#0B3C26] mt-0.5">{summaryCounts.total}</div>
           </div>
         </div>
 
-        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-4 flex items-center gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
-          <span className="w-11 h-11 rounded-2xl bg-[#DDF5C6] border border-[#B7DB9E] text-[#1B5E3A] flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
+        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
+          <span className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-[#DDF5C6] border border-[#B7DB9E] text-[#1B5E3A] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </span>
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-[#4B5E52] truncate">Active Products</div>
+            <div className="text-xs font-semibold text-[#4B5E52] leading-snug">Active Products</div>
             <div className="text-2xl font-extrabold tabular-nums text-[#0B3C26] mt-0.5">{summaryCounts.active}</div>
           </div>
         </div>
 
-        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-4 flex items-center gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
-          <span className="w-11 h-11 rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#92400E] flex items-center justify-center shrink-0">
-            <Clock className="w-5 h-5" />
+        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
+          <span className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] text-[#92400E] flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
           </span>
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-[#4B5E52] truncate">Pending Approval</div>
+            <div className="text-xs font-semibold text-[#4B5E52] leading-snug">Pending Approval</div>
             <div className="text-2xl font-extrabold tabular-nums text-[#0B3C26] mt-0.5">{summaryCounts.pending}</div>
           </div>
         </div>
 
-        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-4 flex items-center gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
-          <span className="w-11 h-11 rounded-2xl bg-[#EEF3EB] border border-[#D6E2CF] text-[#4B5E52] flex items-center justify-center shrink-0">
-            <PauseCircle className="w-5 h-5" />
+        <div className="bg-white/90 backdrop-blur-xs border border-[#CFE4BD] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 shadow-[0_6px_18px_rgba(17,71,44,0.05)]">
+          <span className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-[#EEF3EB] border border-[#D6E2CF] text-[#4B5E52] flex items-center justify-center shrink-0">
+            <PauseCircle className="w-4 h-4 sm:w-5 sm:h-5" />
           </span>
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-[#4B5E52] truncate">Inactive Products</div>
+            <div className="text-xs font-semibold text-[#4B5E52] leading-snug">Inactive Products</div>
             <div className="text-2xl font-extrabold tabular-nums text-[#0B3C26] mt-0.5">{summaryCounts.inactive}</div>
           </div>
         </div>
