@@ -227,5 +227,7 @@ export async function fetchLiveMembershipPlans() {
     sellerAnnual: byId.SELLER_ANNUAL?.priceRupees || 365,
     buyerAnnual: byId.BUYER_ANNUAL?.priceRupees || 365,
     buyerTopup10: byId.BUYER_TOPUP_10?.priceRupees || 10,
+    buyerAnnualSlots: Math.max(1, Number(byId.BUYER_ANNUAL?.sellerSlots) || 10),
+    buyerTopupSlots: Math.max(1, Number(byId.BUYER_TOPUP_10?.sellerSlots) || 10),
   };
 }

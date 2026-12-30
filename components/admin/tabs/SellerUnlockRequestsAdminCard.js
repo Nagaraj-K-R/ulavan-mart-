@@ -67,7 +67,7 @@ export default function SellerUnlockRequestsAdminCard({
     { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number", exactLength: "15", followUpExactLength: "15" },
   ]);
   const [catFormFields, setCatFormFields] = useState([
-    { label: "Variety", type: "text", required: true, optionsStr: "" },
+    { label: "Variety", type: "text", required: false, optionsStr: "" },
   ]);
   const [remark, setRemark] = useState("");
 
@@ -83,7 +83,7 @@ export default function SellerUnlockRequestsAdminCard({
     setCatOnboardingFields([
       { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number", exactLength: "15", followUpExactLength: "15" },
     ]);
-    setCatFormFields([{ label: "Variety", type: "text", required: true, optionsStr: "" }]);
+    setCatFormFields([{ label: "Variety", type: "text", required: false, optionsStr: "" }]);
     setMapTargetId(sellerCategories[0]?.id || "");
     setMapSubInput("");
     setRemark("");

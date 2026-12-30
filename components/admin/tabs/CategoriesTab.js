@@ -111,7 +111,7 @@ export default function CategoriesTab({ onNotify, setCategories }) {
     { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
   ]);
   const [newCatFields, setNewCatFields] = useState([
-    { label: "Variety", type: "text", required: true, optionsStr: "" },
+    { label: "Variety", type: "text", required: false, optionsStr: "" },
   ]);
 
   // Form State for Create Subcategory
@@ -359,7 +359,7 @@ export default function CategoriesTab({ onNotify, setCategories }) {
             ? [{ label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" }]
             : []
         );
-        setNewCatFields([{ label: "Variety", type: "text", required: true, optionsStr: "" }]);
+        setNewCatFields([{ label: "Variety", type: "text", required: false, optionsStr: "" }]);
         const msg = `Category "${createdName}" saved to database for ${newCatRole === "seller" ? "Seller" : "Buyer"} onboarding!`;
         setCatSuccessMsg(msg);
         setTimeout(() => setCatSuccessMsg(""), 5000);

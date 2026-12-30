@@ -85,7 +85,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
     { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
   ]);
   const [newCategoryFormFields, setNewCategoryFormFields] = useState([
-    { label: "Variety", type: "text", required: true, optionsStr: "" },
+    { label: "Variety", type: "text", required: false, optionsStr: "" },
   ]);
   const [isResolvingCategory, setIsResolvingCategory] = useState(false);
 
@@ -157,7 +157,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
       { label: "Are you GST Registered?", type: "yesno", required: false, optionsStr: "", followUpLabel: "GSTIN Number" },
     ]);
     setNewCategoryFormFields([
-      { label: "Variety", type: "text", required: true, optionsStr: "" },
+      { label: "Variety", type: "text", required: false, optionsStr: "" },
     ]);
   };
 

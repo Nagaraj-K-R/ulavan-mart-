@@ -32,6 +32,12 @@ export default function SubscriptionsTab({ onNotify }) {
       ...plan,
       priceRupees: plan.priceRupees ?? String(plan.price || "").replace(/[^\d.]/g, ""),
       durationDays: plan.durationDays ?? 365,
+      sellerSlots:
+        plan.sellerSlots != null
+          ? plan.sellerSlots
+          : String(plan.role || "").toUpperCase() === "BUYER"
+            ? 10
+            : "",
       featuresText: (plan.features || []).join("\n"),
     });
   };
@@ -53,6 +59,12 @@ export default function SubscriptionsTab({ onNotify }) {
       setEditError("Duration days must be at least 1.");
       return;
     }
+    const isBuyerPlan = String(editingPlan.role || "").toUpperCase() === "BUYER";
+    const numericSlots = Math.round(Number(editingPlan.sellerSlots || 0));
+    if (isBuyerPlan && (!Number.isFinite(numericSlots) || numericSlots < 1)) {
+      setEditError("Seller count must be at least 1.");
+      return;
+    }
 
     const updatedFeatures = String(editingPlan.featuresText || "")
       .split("\n")
@@ -66,6 +78,7 @@ export default function SubscriptionsTab({ onNotify }) {
       description: editingPlan.target?.trim() || "",
       priceRupees: numericRupees,
       durationDays: numericDays,
+      ...(isBuyerPlan ? { sellerSlots: numericSlots } : {}),
       isActive: editingPlan.status === "Active",
       features: updatedFeatures,
     }).catch(() => null);
@@ -79,7 +92,11 @@ export default function SubscriptionsTab({ onNotify }) {
     const savedPlan = res.data;
     setPlans((prev) => prev.map((p) => (p.id === savedPlan.id ? savedPlan : p)));
     setEditingPlan(null);
-    if (onNotify) onNotify(`Saved "${savedPlan.name}" (₹${savedPlan.priceRupees}) to Supabase.`);
+    if (onNotify) {
+      const slotNote =
+        savedPlan.sellerSlots != null ? `, ${savedPlan.sellerSlots} sellers` : "";
+      onNotify(`Saved "${savedPlan.name}" (₹${savedPlan.priceRupees}${slotNote}) to Supabase.`);
+    }
   };
 
   return (
@@ -117,9 +134,18 @@ export default function SubscriptionsTab({ onNotify }) {
                 <p className="text-xs text-gray-500 mt-0.5">{plan.target}</p>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-gray-50/80 border border-gray-100 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-[#1B5E3A]">{plan.price}</span>
-                <span className="text-xs text-gray-500 font-medium">{plan.period}</span>
+              <div className="p-3.5 rounded-xl bg-gray-50/80 border border-gray-100 flex items-baseline justify-between gap-2 flex-wrap">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-[#1B5E3A]">{plan.price}</span>
+                  <span className="text-xs text-gray-500 font-medium">{plan.period}</span>
+                </div>
+                {plan.sellerSlots != null && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E2F5EA] text-[#1D7A47] border border-[#CBEAD7]">
+                    {plan.id === "BUYER_TOPUP_10"
+                      ? `+${plan.sellerSlots} sellers`
+                      : `${plan.sellerSlots} sellers`}
+                  </span>
+                )}
               </div>
 
               <div className="space-y-2 pt-1">
@@ -188,7 +214,7 @@ export default function SubscriptionsTab({ onNotify }) {
                 </label>
                 <input
                   type="text"
-                  value={editingPlan.name}
+                  value={editingPlan.name ?? ""}
                   onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
                 />
@@ -200,7 +226,7 @@ export default function SubscriptionsTab({ onNotify }) {
                 </label>
                 <input
                   type="text"
-                  value={editingPlan.target}
+                  value={editingPlan.target ?? ""}
                   onChange={(e) => setEditingPlan({ ...editingPlan, target: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
                 />
@@ -214,7 +240,7 @@ export default function SubscriptionsTab({ onNotify }) {
                   <input
                     type="number"
                     min="1"
-                    value={editingPlan.priceRupees}
+                    value={editingPlan.priceRupees ?? ""}
                     onChange={(e) => setEditingPlan({ ...editingPlan, priceRupees: e.target.value })}
                     className="w-full px-3 py-2 text-xs font-bold bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
                   />
@@ -226,12 +252,33 @@ export default function SubscriptionsTab({ onNotify }) {
                   <input
                     type="number"
                     min="1"
-                    value={editingPlan.durationDays}
+                    value={editingPlan.durationDays ?? ""}
                     onChange={(e) => setEditingPlan({ ...editingPlan, durationDays: e.target.value })}
                     className="w-full px-3 py-2 text-xs bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
                   />
                 </div>
               </div>
+
+              {String(editingPlan.role || "").toUpperCase() === "BUYER" && (
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1">
+                    {editingPlan.id === "BUYER_TOPUP_10"
+                      ? "Extra Sellers Count (Slots Added)"
+                      : "Included Sellers Count"}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={editingPlan.sellerSlots ?? ""}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, sellerSlots: e.target.value })}
+                    placeholder="e.g. 10"
+                    className="w-full px-3 py-2 text-xs font-bold bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+                  />
+                  <p className="text-[10.5px] text-gray-500 mt-1">
+                    Saved in database — shown live in Buyer popup &amp; credited after payment on Web and Mobile.
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -250,7 +297,7 @@ export default function SubscriptionsTab({ onNotify }) {
                     Status
                   </label>
                   <select
-                    value={editingPlan.status}
+                    value={editingPlan.status ?? "Active"}
                     onChange={(e) => setEditingPlan({ ...editingPlan, status: e.target.value })}
                     className="w-full px-3 py-2 text-xs font-semibold bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35] cursor-pointer"
                   >
@@ -266,7 +313,7 @@ export default function SubscriptionsTab({ onNotify }) {
                 </label>
                 <textarea
                   rows={4}
-                  value={editingPlan.featuresText}
+                  value={editingPlan.featuresText ?? ""}
                   onChange={(e) => setEditingPlan({ ...editingPlan, featuresText: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35] resize-none"
                 />

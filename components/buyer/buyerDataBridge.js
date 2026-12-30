@@ -95,7 +95,9 @@ export function createBuyerBackendBridge(navigate) {
     const paymentHistory = filterPaymentsByRole(rawPaymentHistory, "BUYER");
     const planPrices = {
       buyerAnnual: plansRes?.buyerAnnual || 365,
-      buyerTopup10: plansRes?.buyerTopup10 || 2,
+      buyerTopup10: plansRes?.buyerTopup10 || 10,
+      buyerAnnualSlots: Math.max(1, Number(plansRes?.buyerAnnualSlots) || 10),
+      buyerTopupSlots: Math.max(1, Number(plansRes?.buyerTopupSlots) || 10),
     };
 
     return {
@@ -145,7 +147,9 @@ export function createBuyerBackendBridge(navigate) {
         amount: orderData?.amount || 1000,
         currency: orderData?.currency || "INR",
         name: "Ulavan Santhai",
-        description: "Add 2 More Seller Access Slots",
+        description:
+          orderData?.plan?.name ||
+          `Add ${Number(orderData?.plan?.sellerSlots) || 10} More Seller Access Slots`,
         image: "/images/ulavan-santhai-emblem@2x.png",
         order_id: orderId,
         prefill: {

@@ -142,13 +142,15 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
   window.openMonthlyRenewalModal = function () {
     var annualPrice = (S.planPrices && S.planPrices.buyerAnnual) ? Number(S.planPrices.buyerAnnual) : 365;
+    var annualSlots = (S.planPrices && S.planPrices.buyerAnnualSlots) ? Number(S.planPrices.buyerAnnualSlots) : 10;
     var topupPrice = (S.planPrices && S.planPrices.buyerTopup10) ? Number(S.planPrices.buyerTopup10) : 10;
+    var topupSlots = (S.planPrices && S.planPrices.buyerTopupSlots) ? Number(S.planPrices.buyerTopupSlots) : 10;
     open_(
       '<h3 style="margin:0 0 6px;color:#CC0C39">Annual Plan Expired</h3>' +
         '<p class=mt style="margin-bottom:12px">Your 1-year Buyer access plan has expired. Renew to continue contacting and messaging new sellers.</p>' +
         '<div class=card style="background:var(--bg);margin-bottom:12px">' +
           '<div style="display:flex;justify-content:space-between;align-items:center"><b>Buyer Annual Plan (1 Year)</b><b>₹' + annualPrice + '</b></div>' +
-          '<p class=mt style="margin:6px 0 0">Includes <b>10 Seller slots</b> valid for <b>1 year (365 days)</b> from today. Add 10 more Sellers anytime for ₹' + topupPrice + '.</p>' +
+          '<p class=mt style="margin:6px 0 0">Includes <b>' + annualSlots + ' Seller slots</b> valid for <b>1 year (365 days)</b> from today. Add ' + topupSlots + ' more Sellers anytime for ₹' + topupPrice + '.</p>' +
         '</div>' +
         '<div class=row><button class=btn onclick="close_()">Later</button><button class="btn pr" ' + GB + ' onclick="window.startMonthlyRenewal()">Pay ₹' + annualPrice + ' &amp; Renew</button></div>',
       "460px"
@@ -803,44 +805,49 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     var p = P.find(function (x) { return x[0] == id; });
     var sellerLabel = p && SEL[p[3]] ? SEL[p[3]][0] : "this seller";
     var totalLimit = window.cap();
+    var topupPrice = (S.planPrices && S.planPrices.buyerTopup10) ? Number(S.planPrices.buyerTopup10) : 10;
+    var topupSlots = (S.planPrices && S.planPrices.buyerTopupSlots) ? Number(S.planPrices.buyerTopupSlots) : 10;
     open_(
       '<div class=pw><div class=pwi>!</div><h3>Seller limit reached</h3>' +
-        '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>10 more sellers for just ₹10</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
-        '<div class=row><button class=btn onclick="close_()">Not now</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹10 &amp; continue</button></div></div>',
+        '<p class=mt>You\'ve used all ' + totalLimit + ' seller enquiries in your plan. Add <b>' + topupSlots + ' more sellers for just ₹' + topupPrice + '</b> to send this request to ' + esc(sellerLabel) + '.</p>' +
+        '<div class=row><button class=btn onclick="close_()">Not now</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹' + topupPrice + ' &amp; continue</button></div></div>',
       "440px"
     );
   };
 
   window.pay2 = function (id) {
+    var topupPrice = (S.planPrices && S.planPrices.buyerTopup10) ? Number(S.planPrices.buyerTopup10) : 10;
+    var topupSlots = (S.planPrices && S.planPrices.buyerTopupSlots) ? Number(S.planPrices.buyerTopupSlots) : 10;
     open_(
-      '<h3 style="margin:0 0 4px">Add 10 more sellers</h3>' +
-        '<p class=mt>One-time Razorpay pack for 10 additional unique sellers</p>' +
-        '<div class=card style="background:var(--bg);display:flex;justify-content:space-between;align-items:center"><span>Additional 10 Seller Slots</span><b>₹10</b></div>' +
+      '<h3 style="margin:0 0 4px">Add ' + topupSlots + ' more sellers</h3>' +
+        '<p class=mt>One-time Razorpay pack for ' + topupSlots + ' additional unique sellers</p>' +
+        '<div class=card style="background:var(--bg);display:flex;justify-content:space-between;align-items:center"><span>Additional ' + topupSlots + ' Seller Slots</span><b>₹' + topupPrice + '</b></div>' +
         '<p class=mt>Slots are credited immediately to your Buyer account after Razorpay verification.</p>' +
-        '<div class=row><button class=btn onclick="close_()">Cancel</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹10 via Razorpay</button></div>',
+        '<div class=row><button class=btn onclick="close_()">Cancel</button><button class="btn pr" ' + GB + ' onclick="pay3(\'' + (id || "") + '\')">Pay ₹' + topupPrice + ' via Razorpay</button></div>',
       "440px"
     );
   };
 
   window.pay3 = function (id) {
+    var topupSlots = (S.planPrices && S.planPrices.buyerTopupSlots) ? Number(S.planPrices.buyerTopupSlots) : 10;
     open_('<div class=pw><div class=sp></div><b>Connecting to Razorpay…</b><p class=mt>Complete payment in the Razorpay window</p></div>', "440px");
     var buyerUser = S.userProfile ? S.userProfile.user : null;
     B.upgradeSellerSlots({
       buyerUser: buyerUser,
       onSuccess: async function (info) {
         if (info && info.accessState) {
-          S.slotsLimit = Number(info.accessState.sellerSlotsLimit || (Number(S.slotsLimit || 10) + 10));
+          S.slotsLimit = Number(info.accessState.sellerSlotsLimit || (Number(S.slotsLimit || 10) + topupSlots));
           if (Array.isArray(info.accessState.unlockedSellerIds)) {
             S.unlockedSellers = info.accessState.unlockedSellerIds;
           }
         } else {
-          S.slotsLimit = Number(S.slotsLimit || 10) + 10;
+          S.slotsLimit = Number(S.slotsLimit || 10) + topupSlots;
         }
-        S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / 10));
+        S.pk = Math.max(0, Math.floor((S.slotsLimit - 10) / Math.max(1, topupSlots)));
         await window.__BUYER_HYDRATE__();
         render();
         open_(
-          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>10 more seller slots added (Total: ' + window.cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
+          '<div class=pw><div class=ok>✓</div><h3>Payment successful</h3><p class=mt>' + topupSlots + ' more seller slots added (Total: ' + window.cap() + ' sellers) · Ref ' + esc((info && info.transactionId) || "") + '</p>' +
             '<div class=row><button class=btn onclick="close_()">Close</button>' +
             (id ? '<button class="btn pr" ' + GB + ' onclick="close_();openEnq(\'' + id + '\')">Continue to enquiry</button>' : '') +
             '</div></div>',
@@ -4505,7 +4512,7 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     S.daysRemaining = Number(access.daysRemaining != null ? access.daysRemaining : 30);
     S.planExpiresAt = access.planExpiresAt || null;
     S.isExpired = Boolean(access.isExpired);
-    S.planPrices = (bundle && bundle.planPrices) ? bundle.planPrices : { buyerAnnual: 365, buyerTopup10: 10 };
+    S.planPrices = (bundle && bundle.planPrices) ? bundle.planPrices : { buyerAnnual: 365, buyerTopup10: 10, buyerAnnualSlots: 10, buyerTopupSlots: 10 };
     S.userProfile = profBundle;
 
     S.py = payHist.map(function (p) {
