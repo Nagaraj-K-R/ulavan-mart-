@@ -75,15 +75,23 @@ export default function PaymentsTab({ transactions = [], onNotify }) {
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-gray-200/80 shadow-2xs">
-        <div className="relative flex-1 min-w-[260px]">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <div className="relative w-full sm:flex-1 min-w-0">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search transactions by ID, member name, or plan..."
+            aria-label="Search transactions by ID, member name, or plan"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+            className="peer w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
           />
+          {!searchTerm && (
+            <div aria-hidden="true" className="pointer-events-none peer-focus:hidden absolute inset-y-0 left-9 right-3 flex items-center overflow-hidden">
+              <div className="admin-marquee-track whitespace-nowrap text-xs text-gray-400">
+                <span>Search transactions by ID, member name, or plan... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                <span>Search transactions by ID, member name, or plan... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">

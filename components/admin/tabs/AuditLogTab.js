@@ -37,15 +37,23 @@ export default function AuditLogTab({ logs = [], onNotify }) {
     <div className="space-y-6 animate-in fade-in duration-150">
       {/* Header Search & Filter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-gray-200/90 shadow-2xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <div className="relative w-full sm:flex-1 sm:max-w-md min-w-0">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search audit trail by admin, action, or ID..."
+            aria-label="Search audit trail by admin, action, or ID"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
+            className="peer w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/20 focus:border-[#174B35]"
           />
+          {!searchTerm && (
+            <div aria-hidden="true" className="pointer-events-none peer-focus:hidden absolute inset-y-0 left-9 right-3 flex items-center overflow-hidden">
+              <div className="admin-marquee-track whitespace-nowrap text-xs text-gray-400">
+                <span>Search audit trail by admin, action, or ID... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                <span>Search audit trail by admin, action, or ID... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

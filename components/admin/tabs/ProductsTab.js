@@ -478,18 +478,26 @@ export default function ProductsTab({
 
       {/* Search, Category, District & Sort Bar */}
       <div className="bg-white p-3.5 rounded-2xl border border-gray-200/80 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[260px]">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <div className="relative w-full sm:flex-1 min-w-0">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search by produce name, cultivator, or category..."
+            aria-label="Search by produce name, cultivator, or category"
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
               setCurrentPage(1);
             }}
-            className="w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+            className="peer w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
           />
+          {!searchTerm && (
+            <div aria-hidden="true" className="pointer-events-none peer-focus:hidden absolute inset-y-0 left-9 right-3 flex items-center overflow-hidden">
+              <div className="admin-marquee-track whitespace-nowrap text-xs text-gray-400">
+                <span>Search by produce name, cultivator, or category... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                <span>Search by produce name, cultivator, or category... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
@@ -662,20 +670,20 @@ export default function ProductsTab({
                       </div>
 
                       <div className="p-4 space-y-2.5">
-                        <div className="text-base sm:text-lg font-extrabold text-gray-900 group-hover:text-[#1D7A47] transition-colors line-clamp-1" title={prod.title}>
+                        <div className="text-base sm:text-lg font-extrabold text-gray-900 group-hover:text-[#1D7A47] transition-colors leading-snug break-words" title={prod.title}>
                           {prod.title}
                         </div>
 
-                        <div className="text-sm text-gray-700 bg-[#F5F6F2] border border-[#E5E6DF] rounded-xl px-3 py-2 truncate">
+                        <div className="text-sm text-gray-700 bg-[#F5F6F2] border border-[#E5E6DF] rounded-xl px-3 py-2 leading-snug break-words">
                           <strong className="text-[#174B35]">{prod.price}</strong> &bull; MOQ: <strong className="text-gray-900">{prod.moq || "—"}</strong>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 text-sm text-gray-600 pt-1">
-                          <span className="inline-flex items-center gap-1.5 truncate" title={prod.seller}>
-                            <Store className="w-4 h-4 text-[#1D7A47] shrink-0" />
-                            <span className="truncate font-semibold text-gray-800">{prod.seller}</span>
+                        <div className="flex items-start justify-between gap-2 text-sm text-gray-600 pt-1">
+                          <span className="inline-flex items-start gap-1.5 min-w-0" title={prod.seller}>
+                            <Store className="w-4 h-4 text-[#1D7A47] shrink-0 mt-0.5" />
+                            <span className="font-semibold text-gray-800 leading-snug break-words">{prod.seller}</span>
                           </span>
-                          <span className="text-xs font-medium text-gray-500 truncate shrink-0">
+                          <span className="text-xs font-medium text-gray-500 shrink-0 text-right">
                             {prod.location || prod.district || "Tamil Nadu"}
                           </span>
                         </div>
@@ -731,7 +739,7 @@ export default function ProductsTab({
             </div>
           ) : (
             <div className="w-full overflow-x-auto">
-              <table className="w-full min-w-[820px] table-fixed text-left border-collapse">
+              <table className="w-full min-w-[920px] table-fixed text-left border-collapse">
                 <thead>
                   <tr className="bg-[#EEF0EA] border-b border-gray-200/90 text-gray-600 font-semibold uppercase tracking-wider text-[11px]">
                     <th className="py-3.5 pl-4 pr-2 w-[8%]">ID</th>
@@ -810,7 +818,16 @@ export default function ProductsTab({
                         <td className="py-4 px-2 align-middle">
                           <div className="text-xs font-semibold text-gray-800 flex items-center gap-1.5 min-w-0">
                             <Store className="w-3.5 h-3.5 text-[#1D7A47] shrink-0" />
-                            <span className="truncate" title={prod.seller}>{prod.seller}</span>
+                            <div className="min-w-0 flex-1 overflow-hidden whitespace-nowrap" title={prod.seller}>
+                              {String(prod.seller || "").length > 14 ? (
+                                <div className="admin-marquee-track whitespace-nowrap">
+                                  <span>{prod.seller} &nbsp;&nbsp;&nbsp;&nbsp;</span>
+                                  <span>{prod.seller} &nbsp;&nbsp;&nbsp;&nbsp;</span>
+                                </div>
+                              ) : (
+                                <span>{prod.seller}</span>
+                              )}
+                            </div>
                           </div>
                         </td>
 
@@ -826,12 +843,19 @@ export default function ProductsTab({
 
                         {/* CATEGORY */}
                         <td className="py-4 px-2 align-middle">
-                          <span
+                          <div
                             title={prod.category}
-                            className="inline-block max-w-full truncate px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F1F2E9] text-[#555B44] border border-[#E5E6DC]"
+                            className="w-full max-w-[120px] overflow-hidden whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#F1F2E9] text-[#555B44] border border-[#E5E6DC]"
                           >
-                            {prod.category}
-                          </span>
+                            {String(prod.category || "").length > 15 ? (
+                              <div className="admin-marquee-track whitespace-nowrap">
+                                <span>{prod.category} &nbsp;&nbsp;&nbsp;&nbsp;</span>
+                                <span>{prod.category} &nbsp;&nbsp;&nbsp;&nbsp;</span>
+                              </div>
+                            ) : (
+                              <span>{prod.category}</span>
+                            )}
+                          </div>
                         </td>
 
                         {/* STATUS */}
@@ -862,7 +886,7 @@ export default function ProductsTab({
                               type="button"
                               title="Inspect Full Product Card"
                               onClick={() => setFullViewProduct(prod)}
-                              className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
+                              className="w-8 h-8 shrink-0 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
@@ -872,7 +896,7 @@ export default function ProductsTab({
                               title={isApproved ? "Approved (One-time)" : "Approve & Publish Listing"}
                               disabled={isApproved}
                               onClick={() => handleUpdateStatus(prod.id, "Published")}
-                              className={`w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
+                              className={`w-8 h-8 shrink-0 rounded-full border shadow-xs flex items-center justify-center transition-colors ${
                                 isApproved
                                   ? "bg-emerald-100 border-emerald-300 text-emerald-600 cursor-default opacity-60"
                                   : "bg-[#FACC15] border-[#EAB308] text-[#111827] hover:bg-[#EAB308] cursor-pointer"
@@ -885,7 +909,7 @@ export default function ProductsTab({
                               type="button"
                               title={isPaused ? "Paused — Click to Unpause & show on Buyer site" : "Pause Listing (Hide from Buyer site)"}
                               onClick={() => handleUpdateStatus(prod.id, isPaused ? "Published" : "Paused")}
-                              className={`w-8 h-8 rounded-full border shadow-xs flex items-center justify-center transition-colors cursor-pointer ${
+                              className={`w-8 h-8 shrink-0 rounded-full border shadow-xs flex items-center justify-center transition-colors cursor-pointer ${
                                 isPaused
                                   ? "bg-amber-500 border-amber-600 text-white hover:bg-amber-600"
                                   : "bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-500 hover:text-white hover:border-amber-500"

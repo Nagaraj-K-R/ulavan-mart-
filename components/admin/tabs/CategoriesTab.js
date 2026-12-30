@@ -635,15 +635,23 @@ export default function CategoriesTab({ onNotify, setCategories }) {
 
           {/* Search & Sync Bar */}
           <div className="p-3.5 sm:px-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div className="relative w-full sm:flex-1 min-w-0">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
               <input
                 type="text"
-                placeholder={`Search ${activeRole} categories or subcategories...`}
+                aria-label={`Search ${activeRole} categories or subcategories`}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+                className="peer w-full pl-9 pr-4 py-2 text-xs bg-gray-50/70 border border-gray-200 text-gray-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
               />
+              {!searchTerm && (
+                <div aria-hidden="true" className="pointer-events-none peer-focus:hidden absolute inset-y-0 left-9 right-3 flex items-center overflow-hidden">
+                  <div className="admin-marquee-track whitespace-nowrap text-xs text-gray-400">
+                    <span>{`Search ${activeRole} categories or subcategories...`} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                    <span>{`Search ${activeRole} categories or subcategories...`} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
@@ -692,10 +700,10 @@ export default function CategoriesTab({ onNotify, setCategories }) {
                             <Layers className="w-4 h-4" />
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-extrabold text-gray-900 truncate">{cat.name}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-extrabold text-gray-900 leading-snug break-words">{cat.name}</div>
                           {cat.description && (
-                            <div className="text-[11px] text-gray-500 truncate">{cat.description}</div>
+                            <div className="text-[11px] text-gray-500 leading-snug break-words mt-0.5">{cat.description}</div>
                           )}
                           {activeRole === "seller" && Array.isArray(cat.formSchema) && cat.formSchema.length > 0 && (
                             <span className="text-[10px] font-semibold text-[#174B35]">
@@ -735,12 +743,12 @@ export default function CategoriesTab({ onNotify, setCategories }) {
                     )}
 
                     {/* Subcategories */}
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                       {cat.subcategories && cat.subcategories.length > 0 ? (
                         cat.subcategories.map((sub, i) => (
                           <span
                             key={i}
-                            className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F5F6F2] border border-[#E5E6DC] text-[#4E5A36]"
+                            className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F5F6F2] border border-[#E5E6DC] text-[#4E5A36] whitespace-nowrap shrink-0"
                           >
                             {sub}
                           </span>

@@ -5,6 +5,7 @@ import {
   MessageSquare,
   Search,
   RefreshCw,
+  ArrowLeft,
   ArrowRight,
   Clock,
   Ban,
@@ -66,8 +67,10 @@ export default function EnquiriesTab({ onNotify }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [search, setSearch] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedId, setSelectedId] = useState("");
+  const [mobileView, setMobileView] = useState("list"); // "list" | "chat"
 
   const loadThreads = useCallback(async (manual = false) => {
     if (manual) setIsRefreshing(true);
@@ -193,25 +196,38 @@ export default function EnquiriesTab({ onNotify }) {
       {/* Main Split View */}
       <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-xs">
         {/* Toolbar */}
-        <div className="p-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-gray-50/60">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="p-3.5 sm:p-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50/60">
+          <div className="relative w-full sm:flex-1 sm:max-w-md min-w-0">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
+            {!search && !searchFocused && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-9 right-3 flex items-center overflow-hidden"
+              >
+                <div className="admin-marquee-track whitespace-nowrap text-xs text-gray-400">
+                  <span>Search buyer, seller, email, user ID, product, or ENQ ID... &nbsp;&nbsp;&nbsp;&nbsp;</span>
+                  <span>Search buyer, seller, email, user ID, product, or ENQ ID... &nbsp;&nbsp;&nbsp;&nbsp;</span>
+                </div>
+              </div>
+            )}
             <input
               type="text"
               value={search}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search buyer, seller, email, user ID, product, or ENQ ID..."
+              aria-label="Search buyer, seller, email, user ID, product, or ENQ ID"
               className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:outline-none focus:border-[#174B35]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap">
             {["ALL", "SENT", "SEEN", "RESPONDED"].map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   statusFilter === st
                     ? "bg-[#174B35] border-[#174B35] text-white"
                     : "bg-white border-gray-200 text-gray-600 hover:bg-gray-100"
@@ -225,13 +241,28 @@ export default function EnquiriesTab({ onNotify }) {
               type="button"
               onClick={() => loadThreads(true)}
               disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-gray-200 text-[#174B35] hover:bg-emerald-50 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-gray-200 text-[#174B35] hover:bg-emerald-50 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
               <span>Refresh</span>
             </button>
           </div>
         </div>
+
+        <style jsx>{`
+          .admin-marquee-track {
+            display: inline-flex;
+            animation: adminSearchMarquee 14s linear infinite;
+          }
+          @keyframes adminSearchMarquee {
+            0% {
+              transform: translateX(0%);
+            }
+            100% {
+              transform: translateX(-50%);
+            }
+          }
+        `}</style>
 
         {isLoading ? (
           <div className="p-12 flex items-center justify-center">
@@ -244,9 +275,13 @@ export default function EnquiriesTab({ onNotify }) {
             <p className="mt-1">Try clearing your search or status filter.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px] lg:max-h-[70vh]">
+          <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[480px] lg:max-h-[70vh]">
             {/* Left Thread List */}
-            <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-gray-100 overflow-y-auto divide-y divide-gray-100 max-h-[340px] lg:max-h-full">
+            <div
+              className={`${
+                mobileView === "chat" ? "hidden lg:block" : "block"
+              } lg:col-span-4 border-b lg:border-b-0 lg:border-r border-gray-100 overflow-y-auto divide-y divide-gray-100 max-h-[65vh] lg:max-h-full`}
+            >
               {filteredThreads.map((t) => {
                 const isSelected = activeThread?.id === t.id;
                 const isResp = String(t.status || "").toUpperCase() === "RESPONDED";
@@ -254,7 +289,10 @@ export default function EnquiriesTab({ onNotify }) {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setSelectedId(t.id)}
+                    onClick={() => {
+                      setSelectedId(t.id);
+                      setMobileView("chat");
+                    }}
                     className={`w-full text-left p-3.5 transition-colors cursor-pointer ${
                       isSelected
                         ? "bg-[#F1FAEB] border-l-4 border-l-[#174B35]"
@@ -298,15 +336,27 @@ export default function EnquiriesTab({ onNotify }) {
             </div>
 
             {/* Right Chronological Timeline */}
-            <div className="lg:col-span-8 flex flex-col bg-[#F8FAF7] min-w-0 overflow-hidden">
+            <div
+              className={`${
+                mobileView === "list" ? "hidden lg:flex" : "flex"
+              } lg:col-span-8 flex-col bg-[#F8FAF7] min-w-0 overflow-hidden`}
+            >
               {activeThread && (
                 <>
                   {/* Header */}
-                  <div className="bg-white px-4 py-3 border-b border-gray-100 space-y-2 shrink-0">
+                  <div className="bg-white px-3.5 sm:px-4 py-3 border-b border-gray-100 space-y-2 shrink-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setMobileView("list")}
+                          className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-bold shrink-0 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Chats</span>
+                        </button>
                         <Package className="w-4 h-4 text-[#174B35] shrink-0" />
-                        <h3 className="text-sm font-extrabold text-[#142D1B] truncate">
+                        <h3 className="text-sm font-extrabold text-[#142D1B] leading-snug break-words">
                           {activeThread.productTitle}
                         </h3>
                       </div>

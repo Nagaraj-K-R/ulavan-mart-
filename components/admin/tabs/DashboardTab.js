@@ -145,8 +145,8 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
                 idx === topCards.length - 1 ? "col-span-2 sm:col-span-1" : ""
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-xs font-bold text-gray-700 group-hover:text-[#174B35] transition-colors truncate">
+              <div className="flex items-start justify-between gap-2 mb-2">
+                <span className="text-xs font-bold text-gray-700 group-hover:text-[#174B35] transition-colors leading-snug">
                   {card.label}
                 </span>
                 <div className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${card.iconClass}`}>
@@ -155,17 +155,17 @@ export default function DashboardTab({ stats, onNavigateTab, onNotify }) {
               </div>
 
               <div className="flex items-end justify-between gap-2">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-2xl font-black text-gray-900 tracking-tight leading-none">
                     {card.value}
                   </div>
-                  <div className={`text-[11px] mt-1.5 font-medium truncate ${card.subClass}`}>
+                  <div className={`text-[11px] mt-1.5 font-medium leading-snug break-words ${card.subClass}`}>
                     {card.sub}
                   </div>
                 </div>
 
                 {/* Mini Sparkline / Bars */}
-                <div className="w-16 h-8 shrink-0 flex items-end justify-end">
+                <div className="w-12 sm:w-16 h-8 shrink-0 flex items-end justify-end">
                   {card.chart === "bars" ? (
                     <div className="flex items-end gap-1 h-7">
                       <span className="w-1.5 h-3 bg-[#A7D7B8] rounded-t-xs" />

@@ -674,8 +674,9 @@ export default function HeroBannersTab({ onNotify }) {
                   </div>
                 </div>
               </div>
-              <div className="text-[11px] text-gray-500 mt-1.5 text-right">
-                Scaled live preview · Exact Buyer Home ratio (1280 × 350)
+              <div className="text-[11px] font-medium text-gray-600 mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 sm:px-4">
+                <span>Scaled live preview</span>
+                <span className="font-semibold text-[#174B35]">Buyer Home Ratio (1280 &times; 350)</span>
               </div>
             </div>
           );

@@ -70,6 +70,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
   const [docLoadError, setDocLoadError] = useState(false);
   const [adminRemarkInput, setAdminRemarkInput] = useState("");
   const [paymentModalSeller, setPaymentModalSeller] = useState(null);
+  const [sellerActionPopup, setSellerActionPopup] = useState(null);
   const [sellerCategories, setSellerCategories] = useState([]);
   const [auditMode, setAuditMode] = useState("MAP_EXISTING");
   const [mapTargetCategoryId, setMapTargetCategoryId] = useState("");
@@ -386,7 +387,14 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
       });
     }
     if (onLogAction) onLogAction(`Seller ${newStatus}`, `Marked "${currentName}" as ${newStatus}.`);
-    if (onNotify) onNotify(`Seller "${currentName}" marked as ${newStatus}`);
+    setSellerActionPopup({
+      mode: "success",
+      title: newStatus === "Approved" ? "Seller Approved" : "Action Completed",
+      message:
+        newStatus === "Approved"
+          ? `Seller "${currentName}" approved and payment requested.`
+          : `Seller "${currentName}" marked as ${newStatus}.`,
+    });
   };
 
   const resolveInsights = (seller) => {
@@ -480,18 +488,26 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
       <div className="bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
         {/* Top Filter, Sort & Search Toolbar */}
         <div className="p-4 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full sm:flex-1 min-w-0">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search business name, owner, or district..."
+              aria-label="Search business name, owner, or district"
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+              className="peer w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50/70 border border-gray-200 text-gray-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
             />
+            {!searchTerm && (
+              <div aria-hidden="true" className="pointer-events-none peer-focus:hidden absolute inset-y-0 left-9 right-3 flex items-center overflow-hidden">
+                <div className="admin-marquee-track whitespace-nowrap text-xs text-gray-400">
+                  <span>Search business name, owner, or district... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                  <span>Search business name, owner, or district... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -596,7 +612,7 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
             </div>
 
             {/* Mobile Card List */}
-            <div className="md:hidden p-3 space-y-2.5 bg-[#F8FAF7]/70">
+            <div className="md:hidden p-3 space-y-2.5 bg-[#F8FAF7]/70 w-full min-w-0">
               {paginatedSellers.map((seller) => {
                 const isApproved = seller.status === "Approved";
                 const isDetailsRequired = seller.status === "Details Required";
@@ -628,12 +644,12 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                   <div
                     key={seller.id}
                     onClick={() => openSellerDossier(seller)}
-                    className="bg-white rounded-2xl border border-gray-200/85 p-3.5 shadow-2xs space-y-2.5 hover:border-emerald-200 transition-colors cursor-pointer"
+                    className="w-full min-w-0 bg-white rounded-2xl border border-gray-200/85 p-3.5 shadow-2xs space-y-2.5 hover:border-emerald-200 transition-colors cursor-pointer"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-extrabold text-gray-900 truncate">{seller.businessName}</div>
-                        <div className="text-[11.5px] text-gray-500 truncate mt-0.5">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-extrabold text-gray-900 leading-snug break-words">{seller.businessName}</div>
+                        <div className="text-[11.5px] text-gray-500 leading-snug break-words mt-0.5">
                           {metaParts.join(" · ") || "—"}
                         </div>
                       </div>
@@ -1830,6 +1846,29 @@ export default function SellersTab({ sellers = [], setSellers, transactions = []
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {sellerActionPopup && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl border border-gray-200 animate-in zoom-in-95 duration-150 space-y-4">
+            <div className="w-12 h-12 rounded-full mx-auto flex items-center justify-center bg-emerald-100 text-[#174B35]">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-extrabold text-gray-900">
+              {sellerActionPopup.title || "Action Completed"}
+            </h3>
+            <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+              {sellerActionPopup.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => setSellerActionPopup(null)}
+              className="w-full sm:w-auto px-6 py-2 rounded-xl bg-[#174B35] hover:bg-[#103A29] text-white text-xs sm:text-sm font-bold cursor-pointer"
+            >
+              OK
+            </button>
           </div>
         </div>
       )}

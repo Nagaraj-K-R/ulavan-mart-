@@ -196,9 +196,15 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
         }));
       }
       if (onLogAction) onLogAction("Buyer Approved", `Approved "${name || id}" for payment.`);
-      if (onNotify) onNotify(`Buyer "${name || id}" approved for payment.`);
-    } else if (onNotify) {
-      onNotify(res?.error || "Failed to approve buyer.");
+      setBuyerApprovalPopup({
+        mode: "success",
+        message: `Buyer "${name || id}" approved for payment.`,
+      });
+    } else {
+      setBuyerApprovalPopup({
+        mode: "error",
+        message: res?.error || "Failed to approve buyer.",
+      });
     }
   };
 
@@ -227,9 +233,15 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
         }));
       }
       if (onLogAction) onLogAction("Buyer Rejected", `Rejected "${name || id}".`);
-      if (onNotify) onNotify(`Buyer "${name || id}" rejected.`);
-    } else if (onNotify) {
-      onNotify(res?.error || "Failed to reject buyer.");
+      setBuyerApprovalPopup({
+        mode: "success",
+        message: `Buyer "${name || id}" has been rejected.`,
+      });
+    } else {
+      setBuyerApprovalPopup({
+        mode: "error",
+        message: res?.error || "Failed to reject buyer.",
+      });
     }
   };
 
@@ -438,48 +450,48 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
   };
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-150">
+    <div className="space-y-5 min-w-0 w-full animate-in fade-in duration-150">
       {/* Top KPI Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
             <Users className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Total Buyers</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 leading-snug">Total Buyers</div>
             <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{totalBuyersCount}</div>
             <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">Active &amp; registered</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Active Buyers</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 leading-snug">Active Buyers</div>
             <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{activeBuyersCount}</div>
             <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">{activePct}% active</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#F5F5F0] border border-[#E6E6DE] text-[#6B7262] flex items-center justify-center shrink-0">
             <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Pending Payment</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 leading-snug">Pending Payment</div>
             <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{pendingPaymentCount}</div>
             <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">Awaiting clearance</div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5">
+        <div className="bg-white rounded-2xl border border-gray-200/80 p-3 sm:p-4 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#E8F5ED] border border-[#D1EAD9] text-[#1D7A47] flex items-center justify-center shrink-0">
             <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] sm:text-xs font-medium text-gray-500 truncate">Verified</div>
+            <div className="text-[11px] sm:text-xs font-medium text-gray-500 leading-snug">Verified</div>
             <div className="text-xl sm:text-2xl font-extrabold text-gray-900 leading-tight">{verifiedBuyersCount}</div>
             <div className="text-[10px] sm:text-[11px] text-gray-400 hidden sm:block">{verifiedPct}% verified</div>
           </div>
@@ -490,18 +502,26 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
       <div className="w-full bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
         {/* Search, Filter, Sort Toolbar */}
         <div className="p-4 border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full sm:flex-1 min-w-0">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search buyers by name, contact, or district..."
+              aria-label="Search buyers by name, contact, or district"
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50/70 border border-gray-200 text-gray-900 placeholder:text-gray-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
+              className="peer w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-gray-50/70 border border-gray-200 text-gray-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#174B35]/15 focus:border-[#174B35]"
             />
+            {!searchTerm && (
+              <div aria-hidden="true" className="pointer-events-none peer-focus:hidden absolute inset-y-0 left-9 right-3 flex items-center overflow-hidden">
+                <div className="admin-marquee-track whitespace-nowrap text-xs text-gray-400">
+                  <span>Search buyers by name, contact, or district... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                  <span>Search buyers by name, contact, or district... &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -605,7 +625,7 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
             </div>
 
             {/* Mobile Card List */}
-            <div className="md:hidden p-3 space-y-2.5 bg-[#F8FAF7]/70">
+            <div className="md:hidden p-3 space-y-2.5 bg-[#F8FAF7]/70 w-full min-w-0">
               {paginatedBuyers.map((buyer) => {
                 const isSubActive = String(buyer.subscriptionStatus || "").toLowerCase().includes("active");
                 const isApprovedOrActive = buyer.status === "Approved" || buyer.status === "Active";
@@ -619,12 +639,12 @@ export default function BuyersTab({ buyers = [], setBuyers, autoBotEnabled = fal
                   <div
                     key={buyer.id}
                     onClick={() => setFullViewBuyer(buyer)}
-                    className="bg-white rounded-2xl border border-gray-200/85 p-3.5 shadow-2xs space-y-2.5 hover:border-emerald-200 transition-colors cursor-pointer"
+                    className="w-full min-w-0 bg-white rounded-2xl border border-gray-200/85 p-3.5 shadow-2xs space-y-2.5 hover:border-emerald-200 transition-colors cursor-pointer"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-extrabold text-gray-900 truncate">{buyer.name}</div>
-                        <div className="text-[11.5px] text-gray-500 truncate mt-0.5">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-extrabold text-gray-900 leading-snug break-words">{buyer.name}</div>
+                        <div className="text-[11.5px] text-gray-500 leading-snug break-all mt-0.5">
                           {metaParts.join(" · ") || "—"}
                         </div>
                       </div>

@@ -161,26 +161,8 @@ export default function SellerTopNav({
             </nav>
           </div>
 
-          {/* Right: Enquiries Icon (mobile), Notification Icon, Profile Dropdown */}
+          {/* Right: Notification Icon, Profile Dropdown */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Buyer Enquiries Icon (mobile/tablet only; shown in pill nav on md+) */}
-            <Link
-              href="/seller/enquiries"
-              title="Buyer Enquiries"
-              aria-label="Buyer Enquiries"
-              className={`md:hidden relative w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all shrink-0 ${
-                isNavActive("/seller/enquiries")
-                  ? "bg-[#11472C] text-white ring-2 ring-[#68B82B]/40"
-                  : "bg-[#D4F54A] text-[#11472C] hover:brightness-95"
-              }`}
-            >
-              <Mail className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-              {enquiryCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] sm:min-w-[18px] h-4 sm:h-[18px] px-1 rounded-full bg-[#11472C] text-white text-[9px] sm:text-[10px] font-extrabold flex items-center justify-center border-2 border-white">
-                  {enquiryCount > 99 ? "99+" : enquiryCount}
-                </span>
-              )}
-            </Link>
 
             {/* Notifications Icon */}
             <Link

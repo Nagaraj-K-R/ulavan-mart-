@@ -141,3 +141,25 @@ h1, h2, h3, h4, h5, h6, .font-display, .font-heading {
     animation: none !important;
   }
 }
+
+.admin-marquee-track {
+  display: inline-flex;
+  animation: adminSearchMarquee 14s linear infinite;
+}
+
+@keyframes adminSearchMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

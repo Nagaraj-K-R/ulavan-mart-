@@ -6,13 +6,9 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowRightLeft,
-  Bell,
-  Mail,
-  MessageSquare,
   LogOut,
   HelpCircle,
   FileText,
-  ShoppingBag,
   Phone,
   SlidersHorizontal,
   Save,
@@ -55,12 +51,6 @@ function SwitchRow({ icon: Icon, label, description, checked, onChange }) {
     </label>
   );
 }
-
-const CHANNEL_ITEMS = [
-  { key: "inApp", label: "In-app", icon: Bell },
-  { key: "email", label: "Email", icon: Mail },
-  { key: "sms", label: "SMS", icon: MessageSquare },
-];
 
 export function SettingsFooterBar({ onLogout }) {
   return (
@@ -130,50 +120,12 @@ export default function BuyerRoleAndChannelsCard({
 
         <div className="divide-y divide-[#E7EEDB]">
           <SwitchRow
-            icon={ShoppingBag}
-            label="Use this account as a Buyer too"
-            description="Browse and source produce with the same login"
-            checked={Boolean(useAsBuyerToo)}
-            onChange={onToggleBuyerRole}
-          />
-
-          <SwitchRow
             icon={Phone}
             label="Show phone number to verified buyers"
             description="Display contact number on product enquiries"
             checked={preferences?.showPhoneToBuyers !== false}
             onChange={(val) => onPreferenceChange?.("showPhoneToBuyers", val)}
           />
-        </div>
-
-        <div className="pt-2.5 border-t border-[#E7EEDB] space-y-2">
-          <div className="text-[11px] font-bold text-[#3C5840]">
-            Notification channels
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {CHANNEL_ITEMS.map(({ key, label, icon: Icon }) => {
-              const active = Boolean(notificationChannels?.[key]);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => onToggleChannel(key)}
-                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
-                    active
-                      ? "bg-[#ECF9C4] text-[#0B3C26] border-[#8DC63F]"
-                      : "bg-[#FCFDF9] text-[#4E6D45] border-[#DDE7CE] hover:bg-[#F5F7EC]"
-                  }`}
-                >
-                  <Icon
-                    className={`w-3.5 h-3.5 ${
-                      active ? "text-[#2D8A3E]" : "text-[#54754B]"
-                    }`}
-                  />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {preferencesError && (

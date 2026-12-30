@@ -332,10 +332,8 @@ export default function EnquiryDetail({
                   !isDeleted && m.id && !isEditing ? (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`relative flex items-center gap-0.5 shrink-0 transition-opacity ${
-                        isReactOpen || isConfirmDel
-                          ? "opacity-100"
-                          : "opacity-100 sm:opacity-20 sm:group-hover:opacity-100"
+                      className={`relative flex items-center gap-1.5 mt-1 shrink-0 ${
+                        isSellerMsg ? "justify-end" : "justify-start"
                       }`}
                     >
                       {isConfirmDel ? (
@@ -367,7 +365,7 @@ export default function EnquiryDetail({
                               setDeleteConfirmMsgId("");
                               setReactPickerMsgId((prev) => (prev === m.id ? "" : m.id));
                             }}
-                            className="w-6 h-6 rounded-full bg-white/95 border border-[#DDE7CE] text-[#3E5A48] hover:bg-[#ECF8E5] hover:text-[#11472C] flex items-center justify-center shadow-2xs cursor-pointer"
+                            className="w-7 h-7 rounded-full bg-white border border-[#D8E7CF] text-[#3E5A48] hover:bg-[#ECF8E5] hover:text-[#11472C] flex items-center justify-center shadow-2xs cursor-pointer"
                           >
                             <Smile className="w-3.5 h-3.5" />
                           </button>
@@ -383,9 +381,9 @@ export default function EnquiryDetail({
                                   setEditingMsgId(m.id);
                                   setEditDraft(String(m.message || ""));
                                 }}
-                                className="w-6 h-6 rounded-full bg-white/95 border border-[#DDE7CE] text-[#3E5A48] hover:bg-[#ECF8E5] hover:text-[#11472C] flex items-center justify-center shadow-2xs cursor-pointer"
+                                className="w-7 h-7 rounded-full bg-white border border-[#D8E7CF] text-[#3E5A48] hover:bg-[#ECF8E5] hover:text-[#11472C] flex items-center justify-center shadow-2xs cursor-pointer"
                               >
-                                <Pencil className="w-3 h-3" />
+                                <Pencil className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -396,9 +394,9 @@ export default function EnquiryDetail({
                                   setEditingMsgId("");
                                   setDeleteConfirmMsgId((prev) => (prev === m.id ? "" : m.id));
                                 }}
-                                className="w-6 h-6 rounded-full bg-white/95 border border-[#DDE7CE] text-[#3E5A48] hover:bg-red-50 hover:text-red-600 hover:border-red-200 flex items-center justify-center shadow-2xs cursor-pointer"
+                                className="w-7 h-7 rounded-full bg-white border border-[#D8E7CF] text-[#3E5A48] hover:bg-red-50 hover:text-red-600 hover:border-red-200 flex items-center justify-center shadow-2xs cursor-pointer"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </>
                           )}
@@ -445,7 +443,6 @@ export default function EnquiryDetail({
                           isSellerMsg ? "justify-end" : "justify-start"
                         }`}
                       >
-                        {isSellerMsg && actionBar}
                         <div
                           className={`px-3 py-1.5 text-[12.5px] leading-relaxed shadow-2xs min-w-[90px] ${
                             isDeleted
@@ -514,8 +511,8 @@ export default function EnquiryDetail({
                             {isSellerMsg && !isDeleted && <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />}
                           </div>
                         </div>
-                        {!isSellerMsg && actionBar}
                       </div>
+                      {actionBar}
 
                       {reactionEntries.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-0.5">
