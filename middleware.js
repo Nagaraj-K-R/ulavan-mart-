@@ -63,6 +63,22 @@ export function middleware(request) {
     return NextResponse.next();
   }
 
+  // Validate dynamic product/seller IDs strictly to block tampered URLs
+  const VALID_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+  const isValidDynamicRoute = (path, prefix) => {
+    if (!path.startsWith(prefix)) return false;
+    const rest = path.slice(prefix.length);
+    if (!rest || rest.includes("/")) return false;
+    try {
+      return VALID_ID_RE.test(decodeURIComponent(rest));
+    } catch {
+      return false;
+    }
+  };
+  const isBuyerExploreRoute =
+    pathname === "/buyer/explore" ||
+    isValidDynamicRoute(pathname, "/buyer/explore/product/");
+
   // Protect Buyer, Seller, Onboarding & Get Started routes with HttpOnly token + session cookies
   // and block direct URL-bar /<directory> access on both local and Vercel
   if (
@@ -75,31 +91,42 @@ export function middleware(request) {
       return NextResponse.redirect(new URL("/login", request.url));
     }
 
-    // Strict active-portal URL lock: prevent manually typing /buyer while on Seller side (and vice-versa)
+    // Block tampered/malformed product IDs or seller query params immediately to /login
+    if (
+      pathname.startsWith("/buyer/product/") &&
+      !isValidDynamicRoute(pathname, "/buyer/product/")
+    ) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    if (pathname.startsWith("/buyer/explore/") && !isBuyerExploreRoute) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    if (pathname.startsWith("/buyer/seller-products")) {
+      const sellerParam = nextUrl.searchParams.get("seller");
+      if (sellerParam && !VALID_ID_RE.test(sellerParam)) {
+        return NextResponse.redirect(new URL("/login", request.url));
+      }
+    }
+
+    // Strict active-portal URL lock: any cross-portal or unauthorized URL attempt redirects to /login
     const rawRoleCookie = request.cookies.get("ulavan_role")?.value || "";
     const activePortal = decodeURIComponent(rawRoleCookie).trim().toLowerCase();
 
     if (pathname.startsWith("/buyer")) {
-      if (activePortal === "seller") {
-        return NextResponse.redirect(new URL("/seller/dashboard", request.url));
+      if (activePortal === "seller" || activePortal === "seller_home") {
+        return NextResponse.redirect(new URL("/login", request.url));
       }
-      if (activePortal === "seller_home") {
-        return NextResponse.redirect(new URL("/seller/home", request.url));
-      }
-      if (activePortal === "buyer_explore" && pathname !== "/buyer/explore") {
-        return NextResponse.redirect(new URL("/buyer/explore", request.url));
+      if (activePortal === "buyer_explore" && !isBuyerExploreRoute) {
+        return NextResponse.redirect(new URL("/login", request.url));
       }
     }
 
     if (pathname.startsWith("/seller")) {
-      if (activePortal === "buyer") {
-        return NextResponse.redirect(new URL("/buyer", request.url));
-      }
-      if (activePortal === "buyer_explore") {
-        return NextResponse.redirect(new URL("/buyer/explore", request.url));
+      if (activePortal === "buyer" || activePortal === "buyer_explore") {
+        return NextResponse.redirect(new URL("/login", request.url));
       }
       if (activePortal === "seller_home" && pathname !== "/seller/home" && pathname !== "/seller") {
-        return NextResponse.redirect(new URL("/seller/home", request.url));
+        return NextResponse.redirect(new URL("/login", request.url));
       }
     }
 

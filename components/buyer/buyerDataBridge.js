@@ -288,11 +288,16 @@ export function createBuyerBackendBridge(navigate) {
       let isActiveSeller = false;
       try {
         const res = await fetchCurrentUserProfile().catch(() => null);
-        if (res?.success && res.user && res.user.sellerPaid && res.user.sellerApproved) {
-          isActiveSeller = true;
+        const uLive = res?.success && res.user ? res.user : null;
+        if (uLive) {
+          const sNorm = String(uLive.sellerStatus || uLive.sellerData?.status || "").trim().toLowerCase();
+          const isApprovedLive = uLive.sellerApproved === true || sNorm === "approved" || sNorm === "active";
+          if (uLive.sellerPaid && isApprovedLive) isActiveSeller = true;
         } else {
           const u = getSessionUserSnapshot();
-          if (u?.sellerPaid && u?.sellerApproved) isActiveSeller = true;
+          const sNorm = String(u?.sellerStatus || u?.sellerData?.status || "").trim().toLowerCase();
+          const isApprovedMem = u?.sellerApproved === true || sNorm === "approved" || sNorm === "active";
+          if (u?.sellerPaid && isApprovedMem) isActiveSeller = true;
         }
       } catch {
         // default onboarding
