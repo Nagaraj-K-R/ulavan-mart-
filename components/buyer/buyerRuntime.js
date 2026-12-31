@@ -323,6 +323,11 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
+    var curBuyerUid = (u && (u.id || u.userId)) || (S.userProfile && S.userProfile.user && (S.userProfile.user.id || S.userProfile.user.userId)) || "";
+    if (curBuyerUid && String(p[3]) === String(curBuyerUid)) {
+      toast("This is your own product listing.");
+      return;
+    }
 
     var dup = sellersUsed().has(p[3]);
     if (S.isExpired && !dup) {
@@ -380,6 +385,11 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
     }
     var p = P.find(function (x) { return x[0] == id; });
     if (!p) return;
+    var curChatUid = (u && (u.id || u.userId)) || (S.userProfile && S.userProfile.user && (S.userProfile.user.id || S.userProfile.user.userId)) || "";
+    if (curChatUid && String(p[3]) === String(curChatUid)) {
+      toast("This is your own product listing.");
+      return;
+    }
     var hasExistingWithSeller = Boolean(
       (S.enqIdByProduct && S.enqIdByProduct[id]) ||
       sellersUsed().has(p[3]) ||
@@ -4658,14 +4668,37 @@ const BUYER_LIVE_ADAPTER_SCRIPT = String.raw`
 
     var wasHydrated = Boolean(S._hydrated);
     S._hydrated = true;
+    var validIdRe = /^[A-Za-z0-9_-]{1,80}$/;
     if (window.__BUYER_PENDING_PID__) {
-      S.pid = window.__BUYER_PENDING_PID__;
-      S.page = "product";
+      var pendingPid = String(window.__BUYER_PENDING_PID__).trim();
       window.__BUYER_PENDING_PID__ = null;
+      if (!validIdRe.test(pendingPid)) {
+        window.location.replace("/login");
+        return;
+      }
+      var hasPendingProd = P.some(function (row) { return String(row[0]) === pendingPid; });
+      if (hasPendingProd) {
+        S.pid = pendingPid;
+        S.page = "product";
+      } else {
+        S.pid = null;
+        S.page = "home";
+        var safeFallbackPath = window.__BUYER_PRE_ONBOARD_ONLY__ ? "/buyer/explore" : "/buyer";
+        try {
+          window.history.replaceState({ buyerPage: "home", pid: null, sid: null }, "", safeFallbackPath);
+          document.cookie = "ulavan_active_path=" + encodeURIComponent(safeFallbackPath) + "; path=/; SameSite=Lax";
+        } catch (e) {}
+        if (typeof toast === "function") toast("Product not found.");
+      }
     } else if (window.__BUYER_PENDING_SELLER_ID__) {
-      S.sellerViewId = window.__BUYER_PENDING_SELLER_ID__;
-      S.page = "seller-products";
+      var pendingSid = String(window.__BUYER_PENDING_SELLER_ID__).trim();
       window.__BUYER_PENDING_SELLER_ID__ = null;
+      if (!validIdRe.test(pendingSid)) {
+        window.location.replace("/login");
+        return;
+      }
+      S.sellerViewId = pendingSid;
+      S.page = "seller-products";
     } else if (!wasHydrated && window.__BUYER_INITIAL_PAGE__) {
       S.page = window.__BUYER_INITIAL_PAGE__;
     }
@@ -5065,11 +5098,19 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
     window.__wireBuyerSearch();
   }
 
-  // Sync buyer section state <-> URL pathname so browser refresh stays on the exact active page
-  if (!window.__BUYER_ROUTE_SYNC_WRAPPED__ && !window.__BUYER_PRE_ONBOARD_ONLY__) {
+  // Sync buyer section state <-> URL pathname (for BOTH /buyer and /buyer/explore)
+  // so every product/view gets its own URL and browser refresh stays on the exact active page
+  if (!window.__BUYER_ROUTE_SYNC_WRAPPED__) {
     window.__BUYER_ROUTE_SYNC_WRAPPED__ = true;
+    const VALID_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
     const getBuyerUrlForPage = (page, pid, sid) => {
+      if (window.__BUYER_PRE_ONBOARD_ONLY__) {
+        if (page === "product" && pid && VALID_ID_RE.test(String(pid))) {
+          return "/buyer/explore/product/" + encodeURIComponent(String(pid));
+        }
+        return "/buyer/explore";
+      }
       if (page === "discover") return "/buyer/discover";
       if (page === "enquiries") return "/buyer/enquiries";
       if (page === "saved") return "/buyer/saved";
@@ -5078,9 +5119,11 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
       if (page === "access") return "/buyer/plan";
       if (page === "terms") return "/buyer/terms";
       if (page === "help") return "/buyer/help";
-      if (page === "product" && pid) return "/buyer/product/" + encodeURIComponent(String(pid));
+      if (page === "product" && pid && VALID_ID_RE.test(String(pid))) {
+        return "/buyer/product/" + encodeURIComponent(String(pid));
+      }
       if (page === "seller-products") {
-        return "/buyer/seller-products" + (sid ? "?seller=" + encodeURIComponent(String(sid)) : "");
+        return "/buyer/seller-products" + (sid && VALID_ID_RE.test(String(sid)) ? "?seller=" + encodeURIComponent(String(sid)) : "");
       }
       return "/buyer";
     };
@@ -5093,6 +5136,10 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
       const curSid = typeof window.__getBuyerSellerId === "function" ? window.__getBuyerSellerId() : null;
       const targetUrl = getBuyerUrlForPage(curPage, curPid, curSid);
       const currentUrl = window.location.pathname + window.location.search;
+      const targetPath = targetUrl.split("?")[0];
+      try {
+        document.cookie = `ulavan_active_path=${encodeURIComponent(targetPath)}; path=/; SameSite=Lax`;
+      } catch { }
       if (currentUrl !== targetUrl) {
         if (replace) {
           window.history.replaceState({ buyerPage: curPage, pid: curPid, sid: curSid }, "", targetUrl);
@@ -5114,7 +5161,12 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
     if (typeof window.view === "function") {
       const prevViewSync = window.view;
       window.view = function (pid, ...rest) {
-        const res = prevViewSync.call(this, pid, ...rest);
+        const cleanPid = String(pid || "").trim();
+        if (!VALID_ID_RE.test(cleanPid)) {
+          window.location.replace("/login");
+          return;
+        }
+        const res = prevViewSync.call(this, cleanPid, ...rest);
         syncUrlToCurrentState(false);
         return res;
       };
@@ -5131,9 +5183,47 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
 
     window.addEventListener("popstate", () => {
       const p = window.location.pathname;
+      if (window.__BUYER_PRE_ONBOARD_ONLY__) {
+        if (p === "/buyer/explore") {
+          window.__BUYER_SUPPRESS_URL_SYNC__ = true;
+          try {
+            if (typeof window.go === "function") window.go("home");
+          } finally {
+            window.__BUYER_SUPPRESS_URL_SYNC__ = false;
+          }
+          try {
+            document.cookie = `ulavan_active_path=${encodeURIComponent(p)}; path=/; SameSite=Lax`;
+          } catch { }
+          return;
+        }
+        if (p.startsWith("/buyer/explore/product/")) {
+          let targetPid = "";
+          try {
+            targetPid = decodeURIComponent(p.replace("/buyer/explore/product/", "").split("/")[0] || "").trim();
+          } catch { }
+          if (!targetPid || p.slice("/buyer/explore/product/".length).includes("/") || !VALID_ID_RE.test(targetPid)) {
+            window.location.replace("/login");
+            return;
+          }
+          window.__BUYER_SUPPRESS_URL_SYNC__ = true;
+          try {
+            if (typeof window.view === "function") window.view(targetPid);
+          } finally {
+            window.__BUYER_SUPPRESS_URL_SYNC__ = false;
+          }
+          try {
+            document.cookie = `ulavan_active_path=${encodeURIComponent(p)}; path=/; SameSite=Lax`;
+          } catch { }
+          return;
+        }
+        window.location.replace("/login");
+        return;
+      }
+
       let targetPage = "home";
       let targetPid = null;
-      if (p.startsWith("/buyer/discover")) targetPage = "discover";
+      if (p === "/buyer" || p === "/buyer/home") targetPage = "home";
+      else if (p.startsWith("/buyer/discover")) targetPage = "discover";
       else if (p.startsWith("/buyer/enquiries")) targetPage = "enquiries";
       else if (p.startsWith("/buyer/saved")) targetPage = "saved";
       else if (p.startsWith("/buyer/notifications")) targetPage = "notifs";
@@ -5145,11 +5235,24 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
         targetPage = "seller-products";
         try {
           const sid = new URLSearchParams(window.location.search).get("seller");
+          if (sid && !VALID_ID_RE.test(sid)) {
+            window.location.replace("/login");
+            return;
+          }
           if (sid && typeof window.__setBuyerSellerId === "function") window.__setBuyerSellerId(sid);
         } catch { }
       } else if (p.startsWith("/buyer/product/")) {
         targetPage = "product";
-        targetPid = decodeURIComponent(p.replace("/buyer/product/", "").split("/")[0] || "");
+        try {
+          targetPid = decodeURIComponent(p.replace("/buyer/product/", "").split("/")[0] || "").trim();
+        } catch { }
+        if (!targetPid || p.slice("/buyer/product/".length).includes("/") || !VALID_ID_RE.test(targetPid)) {
+          window.location.replace("/login");
+          return;
+        }
+      } else {
+        window.location.replace("/login");
+        return;
       }
 
       window.__BUYER_SUPPRESS_URL_SYNC__ = true;
@@ -5162,6 +5265,9 @@ export function initBuyerRuntime(initialPage = "home", initialProductId = null, 
       } finally {
         window.__BUYER_SUPPRESS_URL_SYNC__ = false;
       }
+      try {
+        document.cookie = `ulavan_active_path=${encodeURIComponent(p)}; path=/; SameSite=Lax`;
+      } catch { }
     });
   }
 

@@ -39,18 +39,32 @@ export default function BuyerAuthGuard({ children }) {
           if (u && typeof u === "object") {
             setSessionUser(u);
             const path = typeof window !== "undefined" ? window.location.pathname : "";
+            const isExploreRoute =
+              path === "/buyer/explore" ||
+              /^\/buyer\/explore\/product\/[A-Za-z0-9_-]{1,80}$/.test(path);
             const sellerState = getSellerVerificationState(u);
 
-            // If user is NOT a paid buyer, block direct access to /buyer routes
+            // Reject malformed product IDs immediately to /login
+            if (
+              path.startsWith("/buyer/product/") &&
+              !/^\/buyer\/product\/[A-Za-z0-9_-]{1,80}$/.test(path)
+            ) {
+              router.replace("/login");
+              return;
+            }
+            if (path.startsWith("/buyer/explore/") && !isExploreRoute) {
+              router.replace("/login");
+              return;
+            }
+
+            // If user is NOT a paid buyer, block direct access to paid /buyer routes
             if (!u.buyerPaid) {
-              if (sellerState.isActiveSeller && path !== "/buyer/explore") {
-                await setActivePortal("seller");
-                router.replace("/seller/dashboard");
+              if (sellerState.isActiveSeller && !isExploreRoute) {
+                router.replace("/login");
                 return;
               }
-              if (path !== "/buyer/explore") {
-                await setActivePortal("buyer", { preview: true });
-                router.replace("/buyer/explore");
+              if (!isExploreRoute) {
+                router.replace("/login");
                 return;
               }
             }
