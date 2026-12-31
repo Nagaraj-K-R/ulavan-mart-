@@ -79,9 +79,10 @@ export const getBuyerAccessState = async (buyerId) => {
   const planStartedAt = profile?.categoryDetails?.planStartedAt
     ? new Date(profile.categoryDetails.planStartedAt)
     : null;
+  const validAccessedRows = accessedRows.filter((r) => r.sellerId && String(r.sellerId) !== String(buyerId));
   const currentCycleRows = planStartedAt
-    ? accessedRows.filter((r) => r.createdAt && new Date(r.createdAt).getTime() >= planStartedAt.getTime())
-    : accessedRows;
+    ? validAccessedRows.filter((r) => r.createdAt && new Date(r.createdAt).getTime() >= planStartedAt.getTime())
+    : validAccessedRows;
 
   // Authoritative reconciliation: sum dynamic sellerSlots for every CONFIRMED BUYER_TOPUP_10 payment in current cycle
   const [planRows, topupPayments] = await Promise.all([
@@ -221,6 +222,14 @@ export const ensureBuyerCanAccessSeller = async ({ buyerId, sellerId, paymentId 
   if (!buyerId || !sellerId) {
     const error = new Error('Buyer ID and Seller ID are required.');
     error.statusCode = 400;
+    throw error;
+  }
+
+  // Dual-role protection: never unlock or consume a buyer slot on the user's own seller listing
+  if (String(buyerId) === String(sellerId)) {
+    const error = new Error('You cannot unlock or contact your own seller listing.');
+    error.statusCode = 400;
+    error.code = 'SELF_ACCESS_NOT_ALLOWED';
     throw error;
   }
 

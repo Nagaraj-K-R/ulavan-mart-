@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import { eq, and, desc, ilike, or, inArray, sql } from 'drizzle-orm';
 import { db, queryClient } from '../config/db.js';
 import { products, productCategories, productReviews, enquiries, sellerProfiles, buyerProfiles, users } from '../models/schema.js';
+import { signObjectUrlsDeep, normalizeCertsForStorage } from '../utils/storageSigner.js';
+
+const CERTIFICATES_BUCKET = 'product_certificates';
 
 /**
  * Repository: Product Data Access Layer
@@ -15,10 +18,16 @@ import { products, productCategories, productReviews, enquiries, sellerProfiles,
  */
 export const create = async (productData) => {
   const now = new Date();
+  const normalizedData = {
+    ...productData,
+    ...(Array.isArray(productData?.certifications)
+      ? { certifications: normalizeCertsForStorage(productData.certifications, CERTIFICATES_BUCKET) }
+      : {}),
+  };
   const [created] = await db
     .insert(products)
     .values({
-      ...productData,
+      ...normalizedData,
       createdAt: now,
       updatedAt: now,
     })
@@ -77,14 +86,14 @@ export const findBySeller = async (sellerId, filters = {}) => {
   const results = await query;
 
   // Filter availability in-memory or from moq JSONB if specified
-  if (filters.availability && filters.availability !== 'All') {
-    return results.filter((p) => {
-      const avail = p.moq?.availability || '';
-      return avail.toLowerCase() === filters.availability.toLowerCase();
-    });
-  }
+  const finalList = filters.availability && filters.availability !== 'All'
+    ? results.filter((p) => {
+        const avail = p.moq?.availability || '';
+        return avail.toLowerCase() === filters.availability.toLowerCase();
+      })
+    : results;
 
-  return results;
+  return signObjectUrlsDeep(finalList, CERTIFICATES_BUCKET, 3600);
 };
 
 /**
@@ -364,7 +373,7 @@ export const findPublicApproved = async (filters = {}) => {
     });
   }
 
-  return mapped;
+  return signObjectUrlsDeep(mapped, CERTIFICATES_BUCKET, 3600);
 };
 
 /**
@@ -399,7 +408,9 @@ export const findPublicById = async (productId, { includeSellerContact = false }
     )
     .limit(1);
 
-  return rows[0] ? mapPublicProductRow(rows[0], { includeSellerContact }) : null;
+  return rows[0]
+    ? signObjectUrlsDeep(mapPublicProductRow(rows[0], { includeSellerContact }), CERTIFICATES_BUCKET, 3600)
+    : null;
 };
 
 /**
@@ -429,11 +440,12 @@ export const findAllForAdmin = async (filters = {}) => {
     ? await query.where(and(...conditions)).orderBy(desc(products.createdAt))
     : await query.orderBy(desc(products.createdAt));
 
-  return rows.map((row) => ({
+  const mappedAdmin = rows.map((row) => ({
     ...mapPublicProductRow(row),
     sellerEmail: row.sellerEmail || '',
     sellerMobile: row.sellerMobile || '',
   }));
+  return signObjectUrlsDeep(mappedAdmin, CERTIFICATES_BUCKET, 3600);
 };
 
 /**
@@ -478,6 +490,9 @@ const ensureProductReviewsTable = async () => {
 export const hasBuyerReviewAccess = async (productId, buyerId) => {
   if (!productId || !buyerId) return false;
   const prod = await findById(productId);
+  if (prod?.sellerId && String(prod.sellerId) === String(buyerId)) {
+    return false;
+  }
   const matchCondition = prod?.sellerId
     ? or(eq(enquiries.productId, productId), eq(enquiries.sellerId, prod.sellerId))
     : eq(enquiries.productId, productId);
@@ -539,6 +554,13 @@ export const upsertProductReview = async ({ productId, buyerId, rating, comment,
   if (!product) {
     const err = new Error('Product not found.');
     err.statusCode = 404;
+    throw err;
+  }
+
+  if (String(product.sellerId) === String(buyerId)) {
+    const err = new Error('You cannot post a review on your own product listing.');
+    err.statusCode = 403;
+    err.code = 'SELF_REVIEW_NOT_ALLOWED';
     throw err;
   }
 

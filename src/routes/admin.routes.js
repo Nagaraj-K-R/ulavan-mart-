@@ -21,7 +21,7 @@ import {
   getAllEnquiries,
 } from '../controllers/admin.controller.js';
 import { getUserDocuments, viewDocument } from '../controllers/document.controller.js';
-import { adminLoginRateLimiter } from '../middleware/rateLimiter.js';
+import { adminLoginRateLimiter, uploadRateLimiter } from '../middleware/rateLimiter.js';
 import { verifyAdmin } from '../middleware/auth.middleware.js';
 import { upload } from '../middleware/upload.middleware.js';
 // Add to imports at top of src/routes/admin.routes.js
@@ -116,7 +116,7 @@ router.patch('/plans/:id', updateAdminPlan);
 // Add before export default router;
 // Route: Admin Category & Dynamic Form Schema Management
 router.get('/categories', getAllCategoriesAdmin);
-router.post('/categories/upload-image', upload.single('file'), uploadCategoryImage);
+router.post('/categories/upload-image', uploadRateLimiter, upload.single('file'), uploadCategoryImage);
 router.post('/categories', createCategory);
 router.put('/categories/:id', updateCategory);
 router.patch('/categories/:id/status', toggleCategoryStatus);

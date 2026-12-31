@@ -3,6 +3,7 @@ import * as documentRepository from '../repositories/document.repository.js';
 import * as userRepository from '../repositories/user.repository.js';
 import * as profileRepository from '../repositories/profile.repository.js';
 import { supabase } from '../config/supabase.js';
+import { signSinglePath, signBucketPaths } from '../utils/storageSigner.js';
 
 const BUCKET_NAME = 'user_documents';
 
@@ -117,12 +118,13 @@ export const uploadDocumentService = async ({ file, documentType, user } = {}) =
     throw error;
   }
 
-  // 3. Obtain permanent public URL
+  // 3. Keep canonical path record in DB and return a short-lived signed URL (bucket is private)
   const { data: publicUrlData } = supabase.storage
     .from(BUCKET_NAME)
     .getPublicUrl(storagePath);
 
-  const fileUrl = publicUrlData.publicUrl;
+  const canonicalRef = publicUrlData.publicUrl;
+  const signedUrl = await signSinglePath(BUCKET_NAME, storagePath, 3600);
 
   // 4. Save metadata record into database via documentRepository & link seller_profile_id if available
   const documentId = `DOC_${crypto.randomInt(100000, 999999)}`;
@@ -135,7 +137,7 @@ export const uploadDocumentService = async ({ file, documentType, user } = {}) =
     sellerProfileId: sellerProfile?.id || null,
     documentType: cleanDocType,
     fileName: file.originalname,
-    fileUrl: fileUrl,
+    fileUrl: canonicalRef,
     storagePath: storagePath,
     fileSize: String(file.size),
     mimeType: file.mimetype,
@@ -145,17 +147,23 @@ export const uploadDocumentService = async ({ file, documentType, user } = {}) =
 
   console.log(`[DOC_REPO] Document record saved: ${docRecord.id} (${docRecord.documentType}) for user ${user.id}`);
 
+  const previewUrl = `/api/v1/documents/${encodeURIComponent(docRecord.id)}/view?userId=${encodeURIComponent(user.id)}`;
+
   return {
     success: true,
     message: 'Document uploaded successfully',
     documentId: docRecord.id,
-    url: docRecord.fileUrl,
+    url: signedUrl || previewUrl,
+    signedUrl,
+    previewUrl,
     fileName: docRecord.fileName,
     documentType: docRecord.documentType,
     data: {
       documentId: docRecord.id,
       sellerProfileId: docRecord.sellerProfileId || null,
-      url: docRecord.fileUrl,
+      url: signedUrl || previewUrl,
+      signedUrl,
+      previewUrl,
       fileName: docRecord.fileName,
       documentType: docRecord.documentType,
       storagePath: docRecord.storagePath,
@@ -193,17 +201,13 @@ export const getUserDocumentsService = async (userId) => {
   const seenPaths = new Set();
   const resolvedDocs = [];
 
+  const dbPaths = dbDocs.map((d) => d.storagePath).filter(Boolean);
+  const signedMap = await signBucketPaths(BUCKET_NAME, dbPaths, 3600);
+
   for (const doc of dbDocs) {
     if (doc.storagePath) seenPaths.add(doc.storagePath);
 
-    let signedUrl = null;
-    if (doc.storagePath) {
-      const { data: signedData } = await supabase.storage
-        .from(BUCKET_NAME)
-        .createSignedUrl(doc.storagePath, 3600);
-      signedUrl = signedData?.signedUrl || null;
-    }
-
+    const signedUrl = doc.storagePath ? (signedMap.get(doc.storagePath) || null) : null;
     const mimeType = doc.mimeType || inferMimeType(doc.fileName || doc.storagePath);
     const previewUrl = `/api/v1/documents/${encodeURIComponent(doc.id)}/view?userId=${encodeURIComponent(cleanUserId)}`;
 
@@ -222,8 +226,7 @@ export const getUserDocumentsService = async (userId) => {
       status: doc.status || 'UPLOADED',
       authority: 'Verified Upload',
       validity: doc.status || 'Uploaded',
-      url: signedUrl || doc.fileUrl,
-      publicUrl: doc.fileUrl,
+      url: signedUrl || previewUrl,
       signedUrl,
       previewUrl,
       createdAt: doc.createdAt,
@@ -247,13 +250,7 @@ export const getUserDocumentsService = async (userId) => {
         const ownerRecord = await documentRepository.findByStoragePath(storagePath);
         if (ownerRecord && ownerRecord.userId !== cleanUserId) continue;
 
-        const { data: publicUrlData } = supabase.storage
-          .from(BUCKET_NAME)
-          .getPublicUrl(storagePath);
-        const { data: signedData } = await supabase.storage
-          .from(BUCKET_NAME)
-          .createSignedUrl(storagePath, 3600);
-
+        const signedUrl = await signSinglePath(BUCKET_NAME, storagePath, 3600);
         const mimeType = fileObj.metadata?.mimetype || inferMimeType(fileObj.name);
         const previewUrl = `/api/v1/documents/storage/view?userId=${encodeURIComponent(cleanUserId)}&path=${encodeURIComponent(storagePath)}`;
 
@@ -271,9 +268,8 @@ export const getUserDocumentsService = async (userId) => {
           status: 'STORED',
           authority: 'User Documents Bucket',
           validity: 'Stored',
-          url: signedData?.signedUrl || publicUrlData.publicUrl,
-          publicUrl: publicUrlData.publicUrl,
-          signedUrl: signedData?.signedUrl || null,
+          url: signedUrl || previewUrl,
+          signedUrl,
           previewUrl,
           createdAt: fileObj.created_at || null,
         });

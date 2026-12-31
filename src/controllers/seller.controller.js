@@ -11,6 +11,7 @@ import { assertAuthenticated, assertAuthorized } from '../utils/authGuard.js';
 import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.repository.js';
 import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
 import * as categoryRepository from '../repositories/category.repository.js';
+import { signObjectUrlsDeep } from '../utils/storageSigner.js';
 /**
  * Controller: Get Seller Dashboard (Gate 2 Guarded)
  * @route GET /api/v1/seller/dashboard
@@ -552,9 +553,10 @@ export const getSellerCategoryUnlockRequests = async (req, res) => {
   try {
     const authUser = await assertAuthorized(req, { requireSellerOnboarded: true });
     const rows = await categoryRequestRepository.findUnlockRequestsByUserId(authUser.id);
+    const signedRows = await signObjectUrlsDeep(rows, 'user_documents', 3600);
     return res.status(200).json({
       success: true,
-      data: rows,
+      data: signedRows,
     });
   } catch (err) {
     return res.status(err.statusCode || 500).json({

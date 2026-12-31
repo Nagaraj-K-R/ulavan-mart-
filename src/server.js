@@ -107,7 +107,11 @@ if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
     console.log(`[SERVER] Running & Listening on ALL Interfaces (0.0.0.0:${PORT})`);
     console.log(`  Local Machine:     http://localhost:${PORT}`);
     console.log(`  Active Network IP: http://${activeIp}:${PORT}`);
-    console.log(`[CORS] UNIVERSAL: Accepting requests from ANY IP & ANY ORIGIN`);
+    console.log(
+      process.env.NODE_ENV === 'production'
+        ? `[CORS] STRICT: Allowing only configured CLIENT_URL origins`
+        : `[CORS] DEV MODE: Allowing local LAN / dev origins`
+    );
     console.log(`=============================================================\n`);
 
     await verifyMailConnection();

@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { verifyToken, optionalVerifyToken } from '../middleware/auth.middleware.js';
+import { verifyToken, verifyAdmin, optionalVerifyToken } from '../middleware/auth.middleware.js';
 import { upload } from '../middleware/upload.middleware.js';
+import { uploadRateLimiter } from '../middleware/rateLimiter.js';
 import {
   createProduct,
   getSellerProducts,
@@ -27,7 +28,7 @@ const router = Router();
 router.get('/categories', getCategories);
 
 // 2. Fetch Public Approved Products & Authenticated Reviews
-router.post('/reviews/upload-image', verifyToken, upload.single('file'), uploadReviewImage);
+router.post('/reviews/upload-image', verifyToken, uploadRateLimiter, upload.single('file'), uploadReviewImage);
 router.post('/:id/view', optionalVerifyToken, trackProductView);
 router.get('/public/:id/reviews', optionalVerifyToken, getProductReviews);
 router.post('/public/:id/reviews', verifyToken, submitProductReview);
@@ -41,6 +42,7 @@ router.get('/public', getPublicMarketplaceProducts);
 router.post(
   '/upload-image',
   verifyToken,
+  uploadRateLimiter,
   upload.single('file'),
   uploadProductImage
 );
@@ -50,6 +52,7 @@ router.post(
 router.post(
   '/upload-certificate',
   verifyToken,
+  uploadRateLimiter,
   upload.single('file'),
   uploadProductCertificate
 );
@@ -66,7 +69,7 @@ router.post('/', verifyToken, createProduct);
 // 7. List All Seller Products OR Public Marketplace Products OR Admin All Products
 router.get('/', optionalVerifyToken, (req, res, next) => {
   if (req.baseUrl && req.baseUrl.includes('admin')) {
-    return getAdminAllProducts(req, res, next);
+    return verifyAdmin(req, res, () => getAdminAllProducts(req, res, next));
   }
   if (req.baseUrl && req.baseUrl.includes('marketplace')) {
     return getPublicMarketplaceProducts(req, res, next);

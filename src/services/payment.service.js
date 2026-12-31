@@ -378,7 +378,7 @@ export const createRazorpayOrderService = async ({ userId, planId, categories })
       }
 
       const [latestCategoryRequest, buyerProfileSnapshot] = await Promise.all([
-        categoryRequestRepository.findLatestByUserId(userId),
+        categoryRequestRepository.findLatestBuyerByUserId(userId),
         profileRepository.findBuyerByUserId(userId),
       ]);
       let buyerResolvedAlready =

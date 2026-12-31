@@ -7,6 +7,7 @@ import * as sellerCategoryAccessRepo from '../repositories/sellerCategoryAccess.
 import * as buyerRepository from '../repositories/buyer.repository.js';
 import { supabase } from '../config/supabase.js';
 import * as autoBotService from './autoBot.service.js';
+import { signObjectUrlsDeep, signSinglePath, normalizeCertsForStorage } from '../utils/storageSigner.js';
 
 const IMAGES_BUCKET = 'product_images';
 const CERTIFICATES_BUCKET = 'product_certificates';
@@ -299,15 +300,17 @@ export const createProductService = async (sellerId, payload = {}) => {
     }
   }
 
+  const signedProduct = await signObjectUrlsDeep(finalProduct, CERTIFICATES_BUCKET, 3600);
+
   return {
     success: true,
     message:
-      finalProduct.status === 'PUBLISHED' || finalProduct.status === 'APPROVED'
+      signedProduct.status === 'PUBLISHED' || signedProduct.status === 'APPROVED'
         ? 'Product auto-approved and published by Unattended Bot.'
         : status === 'SUBMITTED'
           ? 'Product submitted for review successfully.'
           : 'Product saved as draft.',
-    product: finalProduct,
+    product: signedProduct,
   };
 };
 
@@ -367,9 +370,11 @@ export const getProductByIdService = async (id, sellerId) => {
     throw error;
   }
 
+  const signedProduct = await signObjectUrlsDeep(product, CERTIFICATES_BUCKET, 3600);
+
   return {
     success: true,
-    product,
+    product: signedProduct,
   };
 };
 
@@ -426,7 +431,9 @@ export const updateProductService = async (id, sellerId, payload = {}) => {
   if (payload.specifications) updateData.specifications = payload.specifications;
   if (payload.otherAttributes) updateData.otherAttributes = payload.otherAttributes;
   if (payload.images) updateData.images = payload.images;
-  if (payload.certifications) updateData.certifications = payload.certifications;
+  if (payload.certifications) {
+    updateData.certifications = normalizeCertsForStorage(payload.certifications, CERTIFICATES_BUCKET);
+  }
 
   const updated = await productRepository.update(id, sellerId, updateData);
 
@@ -441,13 +448,15 @@ export const updateProductService = async (id, sellerId, payload = {}) => {
     }
   }
 
+  const signedUpdated = await signObjectUrlsDeep(finalUpdated, CERTIFICATES_BUCKET, 3600);
+
   return {
     success: true,
     message:
-      finalUpdated?.status === 'PUBLISHED' || finalUpdated?.status === 'APPROVED'
+      signedUpdated?.status === 'PUBLISHED' || signedUpdated?.status === 'APPROVED'
         ? 'Product auto-approved and published by Unattended Bot.'
         : 'Product updated successfully.',
-    product: finalUpdated,
+    product: signedUpdated,
   };
 };
 
@@ -536,10 +545,12 @@ export const updateProductStatusService = async (id, { status, adminComments, re
 
   console.log(`[PRODUCT STATUS] Product ${id} status updated to ${normalizedStatus}`);
 
+  const signedUpdated = await signObjectUrlsDeep(updated, CERTIFICATES_BUCKET, 3600);
+
   return {
     success: true,
     message: `Product status successfully updated to ${normalizedStatus}.`,
-    product: updated,
+    product: signedUpdated,
   };
 };
 
@@ -584,9 +595,11 @@ export const getPublicMarketplaceProductByIdService = async (productId, viewer =
     ? await productRepository.findPublicById(productId, { includeSellerContact: true })
     : baseProduct;
 
+  const signedProduct = await signObjectUrlsDeep(product, CERTIFICATES_BUCKET, 3600);
+
   return {
     success: true,
-    product,
+    product: signedProduct,
   };
 };
 
@@ -597,6 +610,30 @@ export const getPublicMarketplaceProductByIdService = async (productId, viewer =
  * @param {string} input.sellerId
  * @returns {Promise<object>}
  */
+const matchesImageMagicBytes = (buffer) => {
+  if (!buffer || buffer.length < 4) return false;
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return true;
+  // PNG: 89 50 4E 47
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return true;
+  // WEBP: RIFF....WEBP
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const matchesCertMagicBytes = (buffer) => {
+  if (matchesImageMagicBytes(buffer)) return true;
+  // PDF: %PDF
+  if (buffer && buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii') === '%PDF') return true;
+  return false;
+};
+
 export const uploadProductImageService = async ({ file, sellerId } = {}) => {
   if (!file) {
     const error = new Error('No image file attached. Please select an image.');
@@ -604,13 +641,19 @@ export const uploadProductImageService = async ({ file, sellerId } = {}) => {
     throw error;
   }
 
-  const allowedMimeTypes = new Set(['image/jpeg', 'image/jpg', 'image/png']);
+  const allowedMimeTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
   const mime = String(file.mimetype || '').toLowerCase();
-  const extMatch = /\.(png|jpe?g)$/i.test(String(file.originalname || ''));
+  const extMatch = /\.(png|jpe?g|webp)$/i.test(String(file.originalname || ''));
   if (!allowedMimeTypes.has(mime) || !extMatch) {
     const error = new Error(
-      'Only PNG and JPG/JPEG image formats are allowed. Document, Word, PDF, or other files cannot be uploaded.'
+      'Only PNG, JPG/JPEG, and WEBP image formats are allowed. Document, Word, PDF, or other files cannot be uploaded.'
     );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!matchesImageMagicBytes(file.buffer)) {
+    const error = new Error('Invalid image file contents. Please upload a genuine PNG, JPG, or WEBP image.');
     error.statusCode = 400;
     throw error;
   }
@@ -624,7 +667,8 @@ export const uploadProductImageService = async ({ file, sellerId } = {}) => {
   const cleanSellerId = String(sellerId || 'seller').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
   const cleanOriginalName = String(file.originalname || 'product.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
   const timestamp = Date.now();
-  const storagePath = `sellers/${cleanSellerId}/${timestamp}_${cleanOriginalName}`;
+  const nonce = crypto.randomBytes(4).toString('hex');
+  const storagePath = `sellers/${cleanSellerId}/${timestamp}_${nonce}_${cleanOriginalName}`;
 
   console.log(`[STORAGE] Uploading image to bucket '${IMAGES_BUCKET}': ${storagePath}`);
 
@@ -678,10 +722,32 @@ export const uploadProductCertificateService = async ({ file, sellerId } = {}) =
     throw error;
   }
 
+  const allowedCertMimeTypes = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+  const certMime = String(file.mimetype || '').toLowerCase();
+  const certExtMatch = /\.(pdf|png|jpe?g|webp)$/i.test(String(file.originalname || ''));
+  if (!allowedCertMimeTypes.has(certMime) || !certExtMatch) {
+    const error = new Error('Only PDF, PNG, JPG/JPEG, and WEBP certificate documents are allowed.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (!matchesCertMagicBytes(file.buffer)) {
+    const error = new Error('Invalid certificate file contents. Only genuine PDF, PNG, JPG, or WEBP files are allowed.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (Number(file.size || 0) > 5 * 1024 * 1024) {
+    const error = new Error('Certificate file size must be 5 MB or less.');
+    error.statusCode = 400;
+    throw error;
+  }
+
   const cleanSellerId = String(sellerId || 'seller').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
   const cleanOriginalName = String(file.originalname || 'certificate.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
   const timestamp = Date.now();
-  const storagePath = `sellers/${cleanSellerId}/${timestamp}_${cleanOriginalName}`;
+  const nonce = crypto.randomBytes(4).toString('hex');
+  const storagePath = `sellers/${cleanSellerId}/${timestamp}_${nonce}_${cleanOriginalName}`;
 
   console.log(`[STORAGE] Uploading certificate to bucket '${CERTIFICATES_BUCKET}': ${storagePath}`);
 
@@ -699,11 +765,12 @@ export const uploadProductCertificateService = async ({ file, sellerId } = {}) =
     throw error;
   }
 
+  const signedUrl = await signSinglePath(CERTIFICATES_BUCKET, storagePath, 3600);
   const { data: publicUrlData } = supabase.storage
     .from(CERTIFICATES_BUCKET)
     .getPublicUrl(storagePath);
 
-  const fileUrl = publicUrlData.publicUrl;
+  const fileUrl = signedUrl || publicUrlData.publicUrl;
   const certDocId = `cert_${crypto.randomInt(100000, 999999)}`;
 
   return {
@@ -712,6 +779,7 @@ export const uploadProductCertificateService = async ({ file, sellerId } = {}) =
     data: {
       id: certDocId,
       url: fileUrl,
+      signedUrl,
       fileName: file.originalname,
       storagePath,
       fileSize: file.size,

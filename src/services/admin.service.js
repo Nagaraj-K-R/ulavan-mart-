@@ -11,6 +11,7 @@ import * as applicationRepository from '../repositories/application.repository.j
 import * as planRepository from '../repositories/plan.repository.js';
 import * as categoryService from './category.service.js';
 import { extractSellerComplianceFromDetails } from '../utils/sellerCompliance.js';
+import { signObjectUrlsDeep } from '../utils/storageSigner.js';
 
 const buildInvoiceNumber = (paymentRow) => {
   if (!paymentRow?.id) return null;
@@ -211,7 +212,7 @@ export const getAllBuyersService = async () => {
   const adminBaseBuyerSlots = Math.max(1, Number(buyerAnnualPlanRow?.sellerSlots) || 10);
   const adminTopupBuyerSlots = Math.max(1, Number(buyerTopupPlanRow?.sellerSlots) || 10);
   const buyerCategoryRequestByUser = await categoryRequestRepository
-    .findLatestByUserIds(buyers.map((b) => b.userId).filter(Boolean))
+    .findLatestByUserIds(buyers.map((b) => b.userId).filter(Boolean), 'BUYER')
     .catch(() => ({}));
 
   const latestBuyerAppByUser = new Map();
@@ -533,7 +534,7 @@ export const getAllBuyersService = async () => {
     }
   }
 
-  return formattedBuyers;
+  return signObjectUrlsDeep(formattedBuyers, 'user_documents', 3600);
 };
 
 /**
@@ -888,7 +889,7 @@ export const getAllSellersService = async () => {
     ...onboardedSellerUsers.map((u) => u.id),
   ];
   const [categoryRequestByUser, unlockRequestsByUser] = await Promise.all([
-    categoryRequestRepository.findLatestByUserIds(allLookupUserIds).catch(() => ({})),
+    categoryRequestRepository.findLatestByUserIds(allLookupUserIds, 'SELLER').catch(() => ({})),
     categoryRequestRepository.findUnlockRequestsByUserIds(allLookupUserIds).catch(() => ({})),
   ]);
 
@@ -1199,7 +1200,7 @@ export const getAllSellersService = async () => {
     }
   }
 
-  return formattedSellers;
+  return signObjectUrlsDeep(formattedSellers, 'user_documents', 3600);
 };
 
 /**
@@ -1354,7 +1355,7 @@ export const resolveSellerCategoryRequestService = async (sellerId, payload = {}
   const userId = existingSeller.userId;
   let catRequest = payload.requestId
     ? await categoryRequestRepository.findById(payload.requestId)
-    : await categoryRequestRepository.findLatestByUserId(userId);
+    : await categoryRequestRepository.findLatestSellerByUserId(userId);
 
   const requestedNameFallback =
     catRequest?.requestedName ||
@@ -1805,7 +1806,7 @@ export const resolveBuyerCategoryRequestService = async (buyerId, payload = {}, 
   const userId = existingBuyer.userId;
   let catRequest = payload.requestId
     ? await categoryRequestRepository.findById(payload.requestId)
-    : await categoryRequestRepository.findLatestByUserId(userId);
+    : await categoryRequestRepository.findLatestBuyerByUserId(userId);
 
   const requestedNameFallback =
     catRequest?.requestedName ||

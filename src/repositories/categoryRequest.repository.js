@@ -3,10 +3,23 @@ import { eq, desc, inArray, sql } from 'drizzle-orm';
 import { db } from '../config/db.js';
 import { categoryRequests } from '../models/schema.js';
 
+const getRequestRole = (row) =>
+  String(row?.businessContext?.role || '').trim().toUpperCase() === 'BUYER'
+    ? 'BUYER'
+    : 'SELLER';
+
+const isCategoryUnlockRow = (row) =>
+  String(row?.businessContext?.flow || '').trim().toUpperCase() === 'CATEGORY_UNLOCK';
+
+const matchesRoleFilter = (row, role) => {
+  if (!role) return true;
+  const target = String(role).trim().toUpperCase() === 'BUYER' ? 'BUYER' : 'SELLER';
+  return getRequestRole(row) === target;
+};
+
 /**
- * Create or update a seller's PENDING "Other" category request.
- * If the seller already has a PENDING request (e.g. resubmitting / editing before review),
- * update it in place so Admin always audits a clean single pending request per seller.
+ * Create or update a seller's or buyer's PENDING "Other" category request.
+ * Scoped strictly by role (BUYER vs SELLER) so dual-role accounts never overwrite each other.
  */
 export const upsertPendingRequest = async ({
   userId,
@@ -16,14 +29,29 @@ export const upsertPendingRequest = async ({
   description = '',
   businessContext = {},
 }) => {
+  const incomingRole =
+    String(businessContext?.role || '').trim().toUpperCase() === 'BUYER'
+      ? 'BUYER'
+      : 'SELLER';
+
   const existing = await db
     .select()
     .from(categoryRequests)
     .where(eq(categoryRequests.userId, userId))
     .orderBy(desc(categoryRequests.createdAt));
 
-  const pendingRow = existing.find((row) => String(row.status || '').toUpperCase() === 'PENDING');
+  const pendingRow = existing.find(
+    (row) =>
+      String(row.status || '').toUpperCase() === 'PENDING' &&
+      !isCategoryUnlockRow(row) &&
+      getRequestRole(row) === incomingRole
+  );
   const now = new Date();
+
+  const normalizedContext = {
+    ...(businessContext || {}),
+    role: incomingRole,
+  };
 
   if (pendingRow) {
     const [updated] = await db
@@ -33,7 +61,7 @@ export const upsertPendingRequest = async ({
         applicationId: applicationId || pendingRow.applicationId,
         requestedName: String(requestedName || '').trim(),
         description: String(description || '').trim(),
-        businessContext: businessContext || {},
+        businessContext: normalizedContext,
         updatedAt: now,
       })
       .where(eq(categoryRequests.id, pendingRow.id))
@@ -50,7 +78,7 @@ export const upsertPendingRequest = async ({
       applicationId,
       requestedName: String(requestedName || '').trim(),
       description: String(description || '').trim(),
-      businessContext: businessContext || {},
+      businessContext: normalizedContext,
       status: 'PENDING',
       createdAt: now,
       updatedAt: now,
@@ -61,33 +89,29 @@ export const upsertPendingRequest = async ({
 };
 
 /**
- * Find the most recent category request for a specific user.
+ * Find the most recent non-unlock category request for a specific user (optionally scoped by role).
  */
-export const findLatestByUserId = async (userId) => {
+export const findLatestByUserId = async (userId, role = null) => {
   const rows = await db
     .select()
     .from(categoryRequests)
     .where(eq(categoryRequests.userId, userId))
     .orderBy(desc(categoryRequests.createdAt));
-  return rows[0] || null;
+  return rows.find((row) => !isCategoryUnlockRow(row) && matchesRoleFilter(row, role)) || null;
 };
 
 /**
- * Find the most recent SELLER category request for a specific user (excluding BUYER requests).
+ * Find the most recent SELLER category request for a specific user (excluding BUYER & unlock requests).
  */
 export const findLatestSellerByUserId = async (userId) => {
-  const rows = await db
-    .select()
-    .from(categoryRequests)
-    .where(eq(categoryRequests.userId, userId))
-    .orderBy(desc(categoryRequests.createdAt));
-  return (
-    rows.find(
-      (row) =>
-        String(row.businessContext?.role || '').toUpperCase() !== 'BUYER' &&
-        String(row.businessContext?.flow || '').toUpperCase() !== 'CATEGORY_UNLOCK'
-    ) || null
-  );
+  return findLatestByUserId(userId, 'SELLER');
+};
+
+/**
+ * Find the most recent BUYER category request for a specific user (excluding SELLER & unlock requests).
+ */
+export const findLatestBuyerByUserId = async (userId) => {
+  return findLatestByUserId(userId, 'BUYER');
 };
 
 /**
@@ -102,9 +126,9 @@ export const findById = async (id) => {
 };
 
 /**
- * Fetch the latest category request per userId for a batch of users (for Admin sellers table/dossier).
+ * Fetch the latest category request per userId for a batch of users (optionally scoped by role).
  */
-export const findLatestByUserIds = async (userIds = []) => {
+export const findLatestByUserIds = async (userIds = [], role = null) => {
   const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
   if (uniqueIds.length === 0) return {};
 
@@ -116,7 +140,8 @@ export const findLatestByUserIds = async (userIds = []) => {
 
   const latestMap = {};
   for (const row of rows) {
-    if (String(row.businessContext?.flow || '').toUpperCase() === 'CATEGORY_UNLOCK') continue;
+    if (isCategoryUnlockRow(row)) continue;
+    if (!matchesRoleFilter(row, role)) continue;
     if (!latestMap[row.userId]) {
       latestMap[row.userId] = row;
     }

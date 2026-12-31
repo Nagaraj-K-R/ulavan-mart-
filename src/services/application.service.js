@@ -959,7 +959,7 @@ export const getApplicationStatusService = async ({ applicationId, user } = {}) 
       app.role === 'SELLER' ? profileRepository.findSellerWithCategories(app.userId) : Promise.resolve(null),
       app.role === 'BUYER' ? profileRepository.findBuyerByUserId(app.userId) : Promise.resolve(null),
       app.role === 'BUYER' ? categoryRepository.findAllActiveWithPlans('buyer').catch(() => []) : Promise.resolve([]),
-      categoryRequestRepository.findLatestByUserId(app.userId),
+      categoryRequestRepository.findLatestByUserId(app.userId, app.role),
     ]);
     const matchedBuyerCategory =
       app.role === 'BUYER' && buyerProfileRecord

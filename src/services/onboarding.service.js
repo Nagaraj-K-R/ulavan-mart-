@@ -9,6 +9,7 @@ import * as planRepository from '../repositories/plan.repository.js';
 import * as categoryRequestRepository from '../repositories/categoryRequest.repository.js';
 import * as otpRepository from '../repositories/otp.repository.js';
 import * as paymentService from './payment.service.js';
+import { signObjectUrlsDeep } from '../utils/storageSigner.js';
 import {
   extractSellerProfile,
   extractBuyerProfile,
@@ -176,7 +177,7 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
     normRole === 'SELLER' ? profileRepository.findSellerWithCategories(userId) : Promise.resolve(null),
     normRole === 'BUYER' ? profileRepository.findBuyerByUserId(userId) : Promise.resolve(null),
     applicationRepository.findLatestByUserIdAndRole(userId, normRole),
-    categoryRequestRepository.findLatestByUserId(userId),
+    categoryRequestRepository.findLatestByUserId(userId, normRole),
     normRole === 'SELLER'
       ? planRepository.getDefaultPlan('SELLER')
       : planRepository.findActiveById('BUYER_ANNUAL').then((p) => p || planRepository.getDefaultPlan('BUYER')),
@@ -242,6 +243,12 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
       ? Math.round(connectedTotalPaise / 100)
       : Math.max(1, sellerTypes.length) * unitPriceRupees;
 
+    const signedSellerPayload = await signObjectUrlsDeep(
+      { sellerData: mergedSellerData, documents: docsMap },
+      'user_documents',
+      3600
+    );
+
     return {
       success: true,
       data: {
@@ -249,10 +256,10 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
         applicationId: latestApp?.id || null,
         overallStatus: latestApp?.overallStatus || null,
         selectedSellerTypes: sellerTypes,
-        sellerData: mergedSellerData,
+        sellerData: signedSellerPayload.sellerData,
         categoryRequest: latestCategoryRequest || null,
         resolvedCategoryMapping: sellerProfile?.categoryDetails?.resolvedCategoryMapping || null,
-        documents: docsMap,
+        documents: signedSellerPayload.documents,
         payableAmount,
       },
     };
@@ -282,6 +289,12 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
       : {}),
   };
 
+  const signedBuyerPayload = await signObjectUrlsDeep(
+    { buyerData: mergedBuyerData, documents: docsMap },
+    'user_documents',
+    3600
+  );
+
   return {
     success: true,
     data: {
@@ -289,9 +302,9 @@ export const getOnboardingDraftService = async (userId, requestedRole = 'seller'
       applicationId: latestApp?.id || null,
       overallStatus: latestApp?.overallStatus || null,
       buyerType: buyerProfile?.buyerType || latestApp?.subType || mergedBuyerData.buyerType || null,
-      buyerData: mergedBuyerData,
+      buyerData: signedBuyerPayload.buyerData,
       resolvedCategoryMapping: buyerProfile?.categoryDetails?.resolvedCategoryMapping || null,
-      documents: docsMap,
+      documents: signedBuyerPayload.documents,
       payableAmount: buyerPayableAmount,
       categoryRequest: latestBuyerCategoryRequest || null,
     },
