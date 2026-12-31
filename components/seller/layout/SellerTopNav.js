@@ -7,8 +7,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   getSessionUserSnapshot,
   logoutSession,
-  setActivePortal,
-  syncAuthCookies,
 } from "@/services/sessionAuth";
 import {
   LayoutDashboard,
@@ -24,7 +22,11 @@ import {
   ChevronDown,
   Plus,
 } from "lucide-react";
-import { fetchCurrentUserProfile } from "@/services/paymentApi";
+import {
+  fetchBuyerRegistrationFlag,
+  isBuyerRegistered,
+  navigateToBuyerPortal,
+} from "@/utils/portalSwitch";
 
 export default function SellerTopNav({
   sellerName = "Seller",
@@ -36,7 +38,20 @@ export default function SellerTopNav({
   const pathname = usePathname() || "/seller/dashboard";
   const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [hasBuyerAccount, setHasBuyerAccount] = useState(() =>
+    isBuyerRegistered(getSessionUserSnapshot())
+  );
   const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchBuyerRegistrationFlag().then((flag) => {
+      if (active) setHasBuyerAccount(flag);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const handleOutside = (e) => {
@@ -62,27 +77,8 @@ export default function SellerTopNav({
   };
 
   const handleSwitchToBuyer = async () => {
-    let isBuyerReady = false;
-    try {
-      const res = await fetchCurrentUserProfile();
-      if (res?.success && res.user) {
-        isBuyerReady = Boolean(res.user.buyerPaid);
-      }
-    } catch {
-      // fallback to in-memory session state
-    }
-    if (!isBuyerReady) {
-      const u = getSessionUserSnapshot();
-      isBuyerReady = Boolean(u?.buyerPaid);
-    }
-    if (isBuyerReady) {
-      syncAuthCookies({ role: "buyer" });
-      await setActivePortal("buyer");
-    } else {
-      await setActivePortal("buyer", { preview: true });
-    }
     setProfileOpen(false);
-    router.push(isBuyerReady ? "/buyer" : "/onboarding?role=buyer&step=1");
+    await navigateToBuyerPortal(router);
   };
 
   const mainNav = [
@@ -161,15 +157,23 @@ export default function SellerTopNav({
             </nav>
           </div>
 
-          {/* Right: Notification Icon, Profile Dropdown */}
+          {/* Right: Become a Buyer Button, Notification Icon, Profile Dropdown */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleSwitchToBuyer}
+              className="inline-flex items-center justify-center gap-1.5 h-8 sm:h-[42px] px-2.5 sm:px-4 rounded-full bg-[#D4F54A] hover:bg-[#c8eb3c] border border-[#b8dc2f] text-[#11472C] text-[11px] sm:text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-[#11472C] shrink-0" />
+              <span>{hasBuyerAccount ? "Buyer Marketplace" : "Become a Buyer"}</span>
+            </button>
 
             {/* Notifications Icon */}
             <Link
               href="/seller/notifications"
               title="Notifications"
               aria-label="Notifications"
-              className={`relative w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all shrink-0 ${
+              className={`relative w-8 h-8 sm:w-[42px] sm:h-[42px] rounded-full flex items-center justify-center transition-all shrink-0 ${
                 isNavActive("/seller/notifications")
                   ? "bg-[#11472C] text-white ring-2 ring-[#68B82B]/40"
                   : "bg-[#D4F54A] text-[#11472C] hover:brightness-95"
@@ -190,10 +194,10 @@ export default function SellerTopNav({
                 onClick={() => setProfileOpen((prev) => !prev)}
                 aria-expanded={profileOpen}
                 aria-label="Account menu"
-                className={`inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 h-8 sm:h-[42px] pl-1 pr-2.5 rounded-full border transition-all cursor-pointer ${
                   profileOpen || isProfileMenuActive
-                    ? "bg-[#E6F4DE] border-[#68B82B] text-[#11472C]"
-                    : "bg-[#F4FAF0] border-[#D6E8CA] text-[#11472C] hover:bg-[#E6F4DE]"
+                    ? "bg-[#D8EECC] border-[#68B82B] text-[#11472C]"
+                    : "bg-[#E6F4DE] border-[#68B82B] text-[#11472C] hover:bg-[#D8EECC]"
                 }`}
               >
                 <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#11472C] to-[#55A62B] text-white font-extrabold text-xs flex items-center justify-center shrink-0">
@@ -240,15 +244,6 @@ export default function SellerTopNav({
                   </div>
 
                   <div className="my-1.5 border-t border-[#EEF5EA]" />
-
-                  <button
-                    type="button"
-                    onClick={handleSwitchToBuyer}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-bold text-[#11472C] hover:bg-[#F4FAF0] transition-colors cursor-pointer text-left"
-                  >
-                    <ShoppingBag className="w-4 h-4 text-[#68B82B] shrink-0" />
-                    <span>Switch to Buyer Portal</span>
-                  </button>
 
                   <button
                     type="button"

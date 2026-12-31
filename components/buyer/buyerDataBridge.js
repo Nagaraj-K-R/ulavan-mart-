@@ -40,6 +40,102 @@ import {
   filterPaymentsByRole,
 } from "@/services/paymentApi";
 import { loadRazorpayScript } from "@/utils/loadRazorpay";
+import { buildPaymentReceiptPdfBlob } from "@/utils/receiptPdf";
+import { isSellerRegistered } from "@/utils/portalSwitch";
+
+function normalizePhoneLast10(val) {
+  const digits = String(val || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
+function isOwnSellerProduct(prod, currentUser) {
+  if (!prod || !currentUser || typeof currentUser !== "object") return false;
+
+  const userIds = new Set(
+    [
+      currentUser.id,
+      currentUser._id,
+      currentUser.userId,
+      currentUser.sellerId,
+      currentUser.seller?.id,
+      currentUser.sellerData?.id,
+      currentUser.sellerData?.sellerId,
+    ]
+      .filter(Boolean)
+      .map((v) => String(v).trim())
+  );
+
+  const prodSellerObj =
+    prod.seller && typeof prod.seller === "object" ? prod.seller : {};
+  const prodSellerUser =
+    prodSellerObj.user && typeof prodSellerObj.user === "object"
+      ? prodSellerObj.user
+      : {};
+
+  const prodOwnerIds = [
+    prod.sellerId,
+    prod.userId,
+    prod.sellerUserId,
+    prod.ownerId,
+    prod.createdBy,
+    prodSellerObj.id,
+    prodSellerObj._id,
+    prodSellerObj.userId,
+    prodSellerUser.id,
+    prodSellerUser._id,
+  ]
+    .filter(Boolean)
+    .map((v) => String(v).trim());
+
+  if (prodOwnerIds.some((id) => userIds.has(id))) {
+    return true;
+  }
+
+  const userEmail = String(
+    currentUser.email || currentUser.sellerData?.email || ""
+  )
+    .trim()
+    .toLowerCase();
+  const prodEmails = [
+    prod.sellerEmail,
+    prod.email,
+    prodSellerObj.email,
+    prodSellerUser.email,
+  ]
+    .filter(Boolean)
+    .map((e) => String(e).trim().toLowerCase());
+
+  if (userEmail && prodEmails.includes(userEmail)) {
+    return true;
+  }
+
+  const userPhone = normalizePhoneLast10(
+    currentUser.mobile ||
+      currentUser.phone ||
+      currentUser.sellerData?.mobile ||
+      currentUser.sellerData?.phone
+  );
+  const prodPhones = [
+    prod.sellerMobile,
+    prod.sellerPhone,
+    prod.mobileNumber,
+    prod.mobile,
+    prod.phone,
+    prodSellerObj.mobile,
+    prodSellerObj.phone,
+    prodSellerObj.mobileNumber,
+    prodSellerUser.mobile,
+    prodSellerUser.phone,
+  ]
+    .map(normalizePhoneLast10)
+    .filter(Boolean);
+
+  if (userPhone && prodPhones.includes(userPhone)) {
+    return true;
+  }
+
+  return false;
+}
 
 export function createBuyerBackendBridge(navigate) {
   const fetchInitialBundle = async () => {
@@ -77,11 +173,17 @@ export function createBuyerBackendBridge(navigate) {
       ? buyerCatsRes.data.categories
       : [];
 
+    const currentUser = getSessionUserSnapshot() || {};
     const rawProducts = Array.isArray(prodsRes?.products) ? prodsRes.products : [];
     const products = rawProducts.filter((prod) => {
       const st = String(prod?.status || "").trim().toUpperCase();
-      if (!st) return true;
-      return st === "PUBLISHED" || st === "APPROVED" || st === "ACTIVE";
+      if (st && st !== "PUBLISHED" && st !== "APPROVED" && st !== "ACTIVE") {
+        return false;
+      }
+      if (isOwnSellerProduct(prod, currentUser)) {
+        return false;
+      }
+      return true;
     });
     const access = accessRes?.success && accessRes.data ? accessRes.data : {};
     const savedProductIds =
@@ -100,7 +202,19 @@ export function createBuyerBackendBridge(navigate) {
       buyerTopupSlots: Math.max(1, Number(plansRes?.buyerTopupSlots) || 10),
     };
 
-    return {
+    const getSellerRegistrationStatus = async () => {
+    try {
+      const res = await fetchCurrentUserProfile().catch(() => null);
+      if (res?.success && res.user) {
+        return isSellerRegistered(res.user);
+      }
+    } catch {
+      // fallback to session snapshot
+    }
+    return isSellerRegistered(getSessionUserSnapshot());
+  };
+
+  return {
       categories,
       buyerCategories,
       products,
@@ -284,7 +398,7 @@ export function createBuyerBackendBridge(navigate) {
 
   const openSellerPortal = async () => {
     if (typeof window !== "undefined") {
-      let target = "/onboarding?role=seller&step=1";
+      let target = "/seller/home";
       let isActiveSeller = false;
       try {
         const res = await fetchCurrentUserProfile().catch(() => null);
@@ -295,19 +409,31 @@ export function createBuyerBackendBridge(navigate) {
           if (u?.sellerPaid && u?.sellerApproved) isActiveSeller = true;
         }
       } catch {
-        // default onboarding
+        // default to seller landing page
       }
       if (isActiveSeller) {
         syncAuthCookies({ role: "seller" });
         await setActivePortal("seller");
         target = "/seller/dashboard";
       } else {
+        syncAuthCookies({ role: "seller_home" });
         await setActivePortal("seller", { preview: true });
+        target = "/seller/home";
       }
-      if (typeof navigate === "function") {
-        navigate(target);
-      }
+      window.location.assign(target);
     }
+  };
+
+  const getSellerRegistrationStatus = async () => {
+    try {
+      const res = await fetchCurrentUserProfile().catch(() => null);
+      if (res?.success && res.user) {
+        return isSellerRegistered(res.user);
+      }
+    } catch {
+      // fallback to session snapshot
+    }
+    return isSellerRegistered(getSessionUserSnapshot());
   };
 
   return {
@@ -325,13 +451,38 @@ export function createBuyerBackendBridge(navigate) {
     renewMonthlyPlan,
     logout,
     openSellerPortal,
+    getSellerRegistrationStatus,
     fetchReviews: fetchProductReviews,
     submitReview: submitProductReview,
     uploadReviewImage,
     recordQuantityAccess: recordBuyerQuantityAccess,
     unlockSellerAccess: unlockBuyerSellerAccess,
     hasReviewAccessFromEnquiry,
-    fetchProductDetail: fetchMarketplaceProductById,
+    fetchProductDetail: async (productId) => {
+      const res = await fetchMarketplaceProductById(productId);
+      const currentUser = getSessionUserSnapshot() || {};
+      if (res?.product && isOwnSellerProduct(res.product, currentUser)) {
+        const getSellerRegistrationStatus = async () => {
+    try {
+      const res = await fetchCurrentUserProfile().catch(() => null);
+      if (res?.success && res.user) {
+        return isSellerRegistered(res.user);
+      }
+    } catch {
+      // fallback to session snapshot
+    }
+    return isSellerRegistered(getSessionUserSnapshot());
+  };
+
+  return {
+          success: false,
+          product: null,
+          error: "Your own seller products are hidden in Buyer mode.",
+        };
+      }
+      return res;
+    },
+    buildReceiptPdfBlob: buildPaymentReceiptPdfBlob,
     trackProductView: trackMarketplaceProductView,
   };
 }

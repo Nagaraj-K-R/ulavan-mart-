@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   CheckCircle2,
   AlertCircle,
-  ArrowRightLeft,
   LogOut,
   HelpCircle,
   FileText,
@@ -113,14 +112,6 @@ export default function BuyerRoleAndChannelsCard({
             Preferences &amp; notifications
           </h2>
         </div>
-
-        <Link
-          href="/get-started"
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F5F7EC] hover:bg-[#ECF9C4] border border-[#DDE7CE] text-[11px] font-bold text-[#0B3C26] transition-colors"
-        >
-          <ArrowRightLeft className="w-3 h-3 text-[#2D8A3E]" />
-          <span>Switch role</span>
-        </Link>
       </div>
 
       <SwitchRow

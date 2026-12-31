@@ -12422,6 +12422,24 @@ footer .in {
   margin-left: 0 !important;
 }
 
+.pibi-pre-become-seller {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid #b8dc2f;
+  background: #D4F54A;
+  color: #11472C;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.pibi-pre-become-seller:hover {
+  background: #c8eb3c;
+}
+
 .pibi-pre-get-started {
   height: 40px;
   padding: 0 20px;
@@ -12604,6 +12622,12 @@ footer .in {
     order: 4 !important;
     gap: 6px !important;
     flex-shrink: 0 !important;
+  }
+
+  #hd.pre-onboard-hd .pibi-pre-become-seller {
+    height: 32px !important;
+    padding: 0 10px !important;
+    font-size: 11px !important;
   }
 
   #hd.pre-onboard-hd .pibi-pre-get-started {
@@ -13247,10 +13271,22 @@ footer .in {
   }
 }
 
-/* Hide Discover breadcrumb pill and Become a Seller button */
-.bc2,
-#bsl {
+/* Hide Discover breadcrumb pill */
+.bc2 {
   display: none !important;
+}
+
+#bsl {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #D4F54A !important;
+  color: #11472C !important;
+  border: 1px solid #b8dc2f !important;
+}
+
+#bsl:hover {
+  background: #c8eb3c !important;
 }
 
 .m-sort-select-wrap,

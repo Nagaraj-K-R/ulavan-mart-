@@ -7,13 +7,6 @@ import { Plus } from "lucide-react";
 export default function SellerHeader({ showAddProduct = true }) {
   return (
     <div className="flex items-center flex-wrap sm:justify-end gap-2 sm:gap-2.5">
-      <Link
-        href="/get-started"
-        className="inline-flex items-center justify-center px-3.5 py-2 bg-white hover:bg-[#F4FAF0] text-[#11472C] text-[11px] sm:text-xs font-semibold rounded-full border border-[#D6E8CA] transition-colors shadow-2xs"
-      >
-        Switch role
-      </Link>
-
       {showAddProduct && (
         <Link
           href="/seller/products/add"

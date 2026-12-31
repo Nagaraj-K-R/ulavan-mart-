@@ -426,13 +426,6 @@ function ApplicationStatusContent() {
               <span>Print</span>
             </button>
           </div>
-
-          <Link
-            href="/get-started"
-            className="px-4 py-2 rounded-lg border border-[#174B35] text-[#174B35] hover:bg-[#EEF6F0] font-semibold text-xs transition-colors"
-          >
-            Switch Role
-          </Link>
         </div>
       </div>
     </div>
